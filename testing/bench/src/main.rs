@@ -11,10 +11,12 @@
 //!   10k ConfigMaps, in process. Until M4 a fork is the store fork alone
 //!   (ADR 0002); databases and volumes join it then.
 //!
-//! Exits 1 when a metric is over budget, or idle RSS is more than
-//! [`MAX_RSS_GROWTH`] over the baseline. Times are gated by budget only:
-//! the baseline comes from another machine, and shared CI runners are too
-//! noisy for tighter time gates. `--record` prints a new `baseline.json`.
+//! Exits 1 when a metric is over budget. Idle RSS more than
+//! [`MAX_RSS_GROWTH`] over the baseline is reported, not gated: the
+//! baseline comes from another machine, and shared CI runners differ by
+//! more than that between runs (README §12.4). Gating against a baseline
+//! waits for the self-hosted runners (ADR 0008). `--record` prints a new
+//! `baseline.json`.
 
 use std::io::{BufRead, BufReader};
 use std::net::SocketAddr;
@@ -152,9 +154,9 @@ fn main() -> ExitCode {
         if m.value > m.budget {
             verdict = "OVER BUDGET";
         } else if m.name == "idle_rss_mib" && base.is_some_and(|b| m.value > b * MAX_RSS_GROWTH) {
-            verdict = "REGRESSED";
+            verdict = "ok (above baseline)";
         }
-        ok &= verdict == "ok";
+        ok &= verdict != "OVER BUDGET";
         println!(
             "{:<24} {:>10.3} {:>10} {:>10}  {verdict}",
             m.name,

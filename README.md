@@ -334,7 +334,7 @@ For the next agent; each is a deliberate deferral.
 - **No `kube-root-ca.crt` ConfigMap** (needs TLS). The `kubernetes` Service exists in `default` with the Service CIDR's first IP, but has no endpoints until pod networking (§12.3 step 6).
 - **Single cluster per `kubemu up`**, plain HTTP, no auth (ADR 0011).
 - **Informer harness is not replayable**: faults are seeded, but their interleaving with the real server is not, so a failing seed may not repeat. It runs on every merge for 20 s; long nightly runs wait for the nightly pipeline. Periodic bookmarks (once a minute) are not reached in 20 s; only `initial-events-end` bookmarks are.
-- **Benchmarks gate time by budget only**; RSS also against the baseline (+25%). A per-runner trend report waits for the self-hosted runners (ADR 0008).
+- **Benchmarks gate by budget only**; RSS more than 25% over the baseline is reported, not gated, because shared runners differ by more than that. Baseline gates and a per-runner trend report wait for the self-hosted runners (ADR 0008).
 
 ---
 
@@ -367,7 +367,7 @@ M2 follows ADRs [0003](docs/adr/0003-pod-networking.md) (netns+veth, per-cluster
 Open action items from a project review. Tick them off here as they land.
 
 **CI and test infrastructure**
-- [ ] **Flaky bench RSS gate.** `a1511a1` (docs only) failed with `idle_rss_mib` 5.160 against a baseline of 4.109, over the +25% `MAX_RSS_GROWTH`; the baseline is from another machine. Re-record it on `ubuntu-latest`, or gate RSS by budget only until self-hosted runners exist. Done when 10 runs in a row on `main` pass the bench job.
+- [ ] **Flaky bench RSS gate.** *(Addressed after `d1e6969` hit 5.445 on CI: RSS is gated by budget only and reported against the baseline. Tick once 10 runs in a row pass.)* `a1511a1` (docs only) failed with `idle_rss_mib` 5.160 against a baseline of 4.109, over the +25% `MAX_RSS_GROWTH`; the baseline is from another machine. Re-record it on `ubuntu-latest`, or gate RSS by budget only until self-hosted runners exist. Done when 10 runs in a row on `main` pass the bench job.
 - [ ] **Privileged CI job** (ADR 0004, ADR 0008 as amended), needed by steps 5–6. Done when a job creates and cleans up a netns and a veth pair.
 - [ ] **Nightly workflow** (§10, §11): long DST sweeps, long fuzz runs and long informer runs, with failing seeds filed as issues. No `schedule:` workflow exists yet.
 - [ ] **Regression seeds.** AGENTS.md says a failing DST seed becomes a regression test, but nothing stores or replays saved seeds. Add a seed list that `cargo test` replays.
