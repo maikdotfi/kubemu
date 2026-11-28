@@ -25,6 +25,7 @@ mod http;
 mod meta;
 pub mod object;
 mod read;
+mod scale;
 mod selector;
 mod services;
 mod status;
@@ -350,6 +351,9 @@ impl Api {
                 "the server does not allow this method on the requested resource ({} {})",
                 req.method, req.path
             )));
+        }
+        if ctx.subresource.as_deref() == Some("scale") {
+            return self.scale(&ctx, verb, req).map(Reply::Response);
         }
         let ok = |status, v| Ok(Reply::Response(HttpResponse::json(status, v)));
         match verb {

@@ -602,7 +602,11 @@ fn discovery_and_routing() {
     assert!(r.content_type.contains("apidiscovery.k8s.io"));
     assert_eq!(t.get("/api/v1").1["groupVersion"], "v1");
     assert_eq!(t.get("/version").1["minor"], "37");
-    assert_eq!(t.get("/apis/apps/v1/namespaces/default/deployments").0, 404);
+    assert_eq!(
+        t.get("/apis/networking.k8s.io/v1/namespaces/default/ingresses")
+            .0,
+        404
+    );
     assert_eq!(
         t.get("/api/v1/namespaces/default/nodes").0,
         404,
@@ -1043,4 +1047,154 @@ fn service_cluster_ips() {
         .response();
     assert_eq!(r.status, 422);
     assert_eq!(t.api.network("f"), t.api.network("c"));
+}
+
+fn deployment(name: &str, image: &str) -> Value {
+    json!({
+        "apiVersion": "apps/v1", "kind": "Deployment",
+        "metadata": {"name": name},
+        "spec": {
+            "selector": {"matchLabels": {"app": name}},
+            "template": {
+                "metadata": {"labels": {"app": name}},
+                "spec": {"containers": [{"name": "app", "image": image}]},
+            },
+        },
+    })
+}
+
+#[test]
+fn workloads_generation_and_status() {
+    let mut t = T::new();
+    let base = "/apis/apps/v1/namespaces/default/deployments";
+    let (s, d) = t.post(base, deployment("web", "nginx:1"));
+    assert_eq!(s, 201, "{d}");
+    assert_eq!(d["metadata"]["generation"], 1);
+    assert_eq!(d["status"], json!({}));
+    assert_eq!(d["spec"]["strategy"]["rollingUpdate"]["maxSurge"], "25%");
+    assert_eq!(d["spec"]["template"]["spec"]["dnsPolicy"], "ClusterFirst");
+
+    // A template that the selector does not select is refused.
+    let mut bad = deployment("api", "nginx");
+    bad["spec"]["template"]["metadata"]["labels"]["app"] = json!("other");
+    let (s, e) = t.post(base, bad);
+    assert_eq!(s, 422);
+    assert_eq!(
+        e["details"]["causes"][0]["message"],
+        "Invalid value: {\"app\":\"other\"}: `selector` does not match template `labels`"
+    );
+
+    // Status writes leave the generation; spec writes bump it.
+    let mut st = d.clone();
+    st["status"] = json!({"replicas": 2, "observedGeneration": 1});
+    let (s, d) = t.put(&format!("{base}/web/status"), st);
+    assert_eq!((s, &d["metadata"]["generation"]), (200, &json!(1)));
+    let (s, d) = t.patch(
+        &format!("{base}/web"),
+        "application/strategic-merge-patch+json",
+        json!({"spec": {"template": {"spec": {"containers": [{"name": "app", "image": "nginx:2"}]}}}}),
+    );
+    assert_eq!((s, &d["metadata"]["generation"]), (200, &json!(2)));
+    assert_eq!(d["status"]["replicas"], 2);
+
+    // The selector may not change.
+    let (s, _) = t.patch(
+        &format!("{base}/web"),
+        "application/merge-patch+json",
+        json!({"spec": {"selector": {"matchLabels": {"app": "web", "x": "y"}}}}),
+    );
+    assert_eq!(s, 422);
+}
+
+#[test]
+fn scale_subresource() {
+    let mut t = T::new();
+    let base = "/apis/apps/v1/namespaces/default/deployments";
+    t.post(base, deployment("web", "nginx"));
+    let (s, sc) = t.get(&format!("{base}/web/scale"));
+    assert_eq!(s, 200);
+    assert_eq!(sc["apiVersion"], "autoscaling/v1");
+    assert_eq!(sc["spec"]["replicas"], 1);
+    assert_eq!(sc["status"]["selector"], "app=web");
+    // kubectl scale sends a merge patch.
+    let (s, sc) = t.patch(
+        &format!("{base}/web/scale"),
+        "application/merge-patch+json",
+        json!({"spec": {"replicas": 3}}),
+    );
+    assert_eq!((s, &sc["spec"]["replicas"]), (200, &json!(3)));
+    let (_, d) = t.get(&format!("{base}/web"));
+    assert_eq!(d["spec"]["replicas"], 3);
+    assert_eq!(d["metadata"]["generation"], 2);
+    // A stale resourceVersion conflicts; a negative count is invalid.
+    let mut stale = sc.clone();
+    stale["metadata"]["resourceVersion"] = json!("1");
+    assert_eq!(t.put(&format!("{base}/web/scale"), stale).0, 409);
+    let mut neg = sc.clone();
+    neg["spec"]["replicas"] = json!(-1);
+    let (s, e) = t.put(&format!("{base}/web/scale"), neg);
+    assert_eq!((s, &e["details"]["kind"]), (422, &json!("Scale")));
+    // Kinds without the subresource do not serve it.
+    assert_eq!(
+        t.get("/apis/apps/v1/namespaces/default/daemonsets/x/scale")
+            .0,
+        404
+    );
+}
+
+#[test]
+fn job_selector_and_orphaning_delete() {
+    let mut t = T::new();
+    let base = "/apis/batch/v1/namespaces/default/jobs";
+    let (s, j) = t.post(
+        base,
+        json!({"apiVersion": "batch/v1", "kind": "Job", "metadata": {"name": "pi"},
+               "spec": {"template": {"spec": {"restartPolicy": "Never",
+                   "containers": [{"name": "pi", "image": "perl"}]}}}}),
+    );
+    assert_eq!(s, 201, "{j}");
+    let uid = j["metadata"]["uid"].as_str().unwrap();
+    assert_eq!(
+        j["spec"]["selector"],
+        json!({"matchLabels": {"batch.kubernetes.io/controller-uid": uid}})
+    );
+    let labels = &j["spec"]["template"]["metadata"]["labels"];
+    assert_eq!(labels["job-name"], "pi");
+    assert_eq!(labels["controller-uid"], uid);
+    // batch/v1 orphans a Job's pods unless the client says otherwise.
+    let (s, j) = t.delete(&format!("{base}/pi"));
+    assert_eq!(s, 200);
+    assert_eq!(j["metadata"]["finalizers"], json!(["orphan"]));
+}
+
+#[test]
+fn daemonset_template_generation() {
+    let mut t = T::new();
+    let base = "/apis/apps/v1/namespaces/default/daemonsets";
+    let mut ds = deployment("agent", "busybox");
+    ds["kind"] = json!("DaemonSet");
+    let (s, d) = t.post(base, ds);
+    assert_eq!(s, 201, "{d}");
+    let tg = |d: &Value| {
+        d["metadata"]["annotations"]["deprecated.daemonset.template.generation"].clone()
+    };
+    assert_eq!(tg(&d), "1");
+    let (_, d) = t.patch(
+        &format!("{base}/agent"),
+        "application/merge-patch+json",
+        json!({"spec": {"minReadySeconds": 5}}),
+    );
+    assert_eq!(
+        (tg(&d), &d["metadata"]["generation"]),
+        (json!("1"), &json!(2))
+    );
+    let (_, d) = t.patch(
+        &format!("{base}/agent"),
+        "application/merge-patch+json",
+        json!({"spec": {"template": {"metadata": {"labels": {"app": "agent", "v": "2"}}}}}),
+    );
+    assert_eq!(
+        (tg(&d), &d["metadata"]["generation"]),
+        (json!("2"), &json!(3))
+    );
 }

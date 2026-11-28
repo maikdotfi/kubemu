@@ -91,6 +91,15 @@ expect "$(k -n smoke get cm typed -o jsonpath='{.data.a}')" "b" "typed create co
 k -n smoke create secret generic typed --from-literal=p=q >/dev/null
 expect "$(k -n smoke get secret typed -o jsonpath='{.data.p}')" "cQ==" "typed create secret"
 expect "$(k auth can-i create pods)" "yes" "auth can-i"
+# apps/v1 and batch/v1 (README §12.3 step 2): typed creates, the scale
+# subresource, a generated Job selector, category `all`.
+k -n smoke create deployment web --image=nginx --replicas=2 >/dev/null
+expect "$(k -n smoke get deploy web -o jsonpath='{.spec.replicas}/{.metadata.generation}')" "2/1" "typed create deployment"
+k -n smoke scale deploy web --replicas=3 >/dev/null
+expect "$(k -n smoke get deploy web -o jsonpath='{.spec.replicas}/{.metadata.generation}')" "3/2" "kubectl scale"
+k -n smoke create job pi --image=perl -- perl -e 1 >/dev/null
+expect "$(k -n smoke get job pi -o jsonpath='{.spec.template.metadata.labels.job-name}')" "pi" "generated job labels"
+k -n smoke get all -o name | grep -q '^deployment.apps/web$' || fail "get all lists deployments"
 # --validate=false: for create-only kinds kubectl's validation lists CRDs,
 # which kubemu does not serve yet (M3).
 expect "$(printf '%s' '{"apiVersion":"authorization.k8s.io/v1","kind":"SelfSubjectAccessReview","spec":{"resourceAttributes":{"verb":"create","resource":"pods"}}}' \

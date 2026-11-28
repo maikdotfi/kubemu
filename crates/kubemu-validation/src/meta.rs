@@ -20,6 +20,7 @@ pub fn name_rule(group: &str, resource: &str) -> NameRule {
         ("", "namespaces") => NameRule::Dns1123Label,
         // RelaxedServiceNameValidation (GA in 1.37): labels, not DNS-1035.
         ("", "services") => NameRule::Dns1123Label,
+        ("apps", "statefulsets") => NameRule::Dns1123Label,
         _ => NameRule::Dns1123Subdomain,
     }
 }
@@ -135,23 +136,41 @@ pub fn validate_labels(
             causes.push(invalid(field, k, &e));
         }
         let v = v.as_str().unwrap_or_default();
-        if v.len() > 63 {
-            causes.push(invalid(field, v, "must be no more than 63 characters"));
-        }
-        if !v.is_empty() && !is_name_part(v) {
-            causes.push(invalid(field, v, LABEL_VALUE_MSG));
+        for e in label_value_errors(v) {
+            causes.push(invalid(field, v, &e));
         }
     }
+}
+
+/// `IsValidLabelValue`.
+pub(crate) fn label_value_errors(v: &str) -> Vec<String> {
+    let mut errs = Vec::new();
+    if v.len() > 63 {
+        errs.push("must be no more than 63 characters".to_owned());
+    }
+    if !v.is_empty() && !is_name_part(v) {
+        errs.push(LABEL_VALUE_MSG.to_owned());
+    }
+    errs
 }
 
 pub fn validate_annotations(
     ann: &serde_json::Map<String, serde_json::Value>,
     causes: &mut Vec<Cause>,
 ) {
+    validate_annotations_at(ann, "metadata.annotations", causes);
+}
+
+/// [`validate_annotations`] of annotations at `field` (a pod template's).
+pub fn validate_annotations_at(
+    ann: &serde_json::Map<String, serde_json::Value>,
+    field: &str,
+    causes: &mut Vec<Cause>,
+) {
     let mut total = 0;
     for (k, v) in ann {
         for e in qualified_name_errors(&k.to_lowercase()) {
-            causes.push(invalid("metadata.annotations", k, &e));
+            causes.push(invalid(field, k, &e));
         }
         total += k.len() + v.as_str().map_or(0, str::len);
     }
@@ -159,7 +178,7 @@ pub fn validate_annotations(
         causes.push(Cause {
             reason: "FieldValueTooLong",
             message: format!("Too long: may not be more than {} bytes", 256 * 1024),
-            field: "metadata.annotations".into(),
+            field: field.into(),
         });
     }
 }

@@ -11,10 +11,12 @@ use std::process::{Child, ChildStdin, ChildStdout};
 mod proto;
 mod service;
 mod validation;
+mod workloads;
 
 pub use proto::{openapi_v2_pb, proto_case};
 pub use service::service_case;
 pub use validation::{default_case, quantity_case, strategy_case, validate_case};
+pub use workloads::workload_case;
 
 use kubemu_api_types::{RESOURCES, Schema, Ty};
 use kubemu_env::Xoshiro256StarStar;

@@ -286,6 +286,16 @@ pub(crate) fn stored_kind(g: &mut Gen) -> &'static kubemu_api_types::ResourceInf
         ("", "serviceaccounts"),
         ("", "events"),
         ("discovery.k8s.io", "endpointslices"),
+        ("apps", "deployments"),
+        ("apps", "deployments"),
+        ("apps", "replicasets"),
+        ("apps", "statefulsets"),
+        ("apps", "statefulsets"),
+        ("apps", "daemonsets"),
+        ("apps", "controllerrevisions"),
+        ("batch", "jobs"),
+        ("batch", "jobs"),
+        ("batch", "cronjobs"),
     ]);
     kubemu_api_types::resource(group, "v1", plural).expect("served")
 }
@@ -348,7 +358,7 @@ pub fn strategy_case(oracle: &mut Oracle, seed: u64) -> CaseResult {
 }
 
 /// A pick that is usually the first (valid) choice.
-fn mostly<'a, T>(g: &mut Gen, items: &'a [T]) -> &'a T {
+pub(crate) fn mostly<'a, T>(g: &mut Gen, items: &'a [T]) -> &'a T {
     if g.chance(3, 4) {
         &items[0]
     } else {
@@ -378,7 +388,7 @@ fn resources(g: &mut Gen) -> Value {
 
 /// A pod that is valid unless the dice say otherwise, touching only
 /// ported rules (`kubemu_validation::validation`).
-fn pod(g: &mut Gen) -> Value {
+pub(crate) fn pod(g: &mut Gen) -> Value {
     let mut volumes = Vec::new();
     let mut vol_names = Vec::new();
     for _ in 0..g.below(3) {
@@ -626,7 +636,7 @@ fn service(g: &mut Gen) -> Value {
     })
 }
 
-fn sorted_causes(v: &Value) -> Vec<(String, String, String)> {
+pub(crate) fn sorted_causes(v: &Value) -> Vec<(String, String, String)> {
     let mut out: Vec<(String, String, String)> = v
         .as_array()
         .into_iter()

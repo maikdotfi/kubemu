@@ -34,6 +34,13 @@ import (
 	genericapirequest "k8s.io/apiserver/pkg/endpoints/request"
 	"k8s.io/apiserver/pkg/registry/rest"
 	"k8s.io/kubernetes/pkg/api/legacyscheme"
+	"k8s.io/kubernetes/pkg/registry/apps/controllerrevision"
+	"k8s.io/kubernetes/pkg/registry/apps/daemonset"
+	"k8s.io/kubernetes/pkg/registry/apps/deployment"
+	"k8s.io/kubernetes/pkg/registry/apps/replicaset"
+	"k8s.io/kubernetes/pkg/registry/apps/statefulset"
+	"k8s.io/kubernetes/pkg/registry/batch/cronjob"
+	"k8s.io/kubernetes/pkg/registry/batch/job"
 	"k8s.io/kubernetes/pkg/registry/core/configmap"
 	"k8s.io/kubernetes/pkg/registry/core/endpoint"
 	"k8s.io/kubernetes/pkg/registry/core/event"
@@ -46,6 +53,8 @@ import (
 	"k8s.io/kubernetes/pkg/registry/discovery/endpointslice"
 	kjson "sigs.k8s.io/json"
 
+	_ "k8s.io/kubernetes/pkg/apis/apps/install"
+	_ "k8s.io/kubernetes/pkg/apis/batch/install"
 	_ "k8s.io/kubernetes/pkg/apis/core/install"
 	_ "k8s.io/kubernetes/pkg/apis/discovery/install"
 )
@@ -71,6 +80,13 @@ var strategies = map[string]struct {
 	"/Service":                       {"services", service.Strategy},
 	"/ServiceAccount":                {"serviceaccounts", serviceaccount.Strategy},
 	"discovery.k8s.io/EndpointSlice": {"endpointslices", endpointslice.Strategy},
+	"apps/ControllerRevision":        {"controllerrevisions", controllerrevision.Strategy},
+	"apps/DaemonSet":                 {"daemonsets", daemonset.Strategy},
+	"apps/Deployment":                {"deployments", deployment.Strategy},
+	"apps/ReplicaSet":                {"replicasets", replicaset.Strategy},
+	"apps/StatefulSet":               {"statefulsets", statefulset.Strategy},
+	"batch/CronJob":                  {"cronjobs", cronjob.Strategy},
+	"batch/Job":                      {"jobs", job.Strategy},
 }
 
 type quantityPayload struct {

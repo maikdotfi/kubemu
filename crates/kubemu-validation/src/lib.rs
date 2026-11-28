@@ -11,6 +11,7 @@ mod image;
 pub mod meta;
 pub mod quantity;
 pub mod validation;
+mod workloads;
 
 pub use defaults::default;
 pub use field::Cause;

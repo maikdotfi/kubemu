@@ -40,13 +40,35 @@ pub fn returns_deleted_object(r: &ResourceInfo) -> bool {
 /// Whether `metadata.generation` is maintained: set to 1 on create, bumped
 /// when [`generation_changes`] says so.
 pub fn tracks_generation(r: &ResourceInfo) -> bool {
-    is(r, "", "pods") || is(r, "discovery.k8s.io", "endpointslices")
+    is(r, "", "pods") || is(r, "discovery.k8s.io", "endpointslices") || is_workload(r)
 }
 
-/// Whether an update bumps `metadata.generation`: a pod's spec changed; an
-/// endpoint slice changed anywhere outside metadata, or in its labels.
+/// The `apps/v1` and `batch/v1` kinds with a spec and a status.
+pub fn is_workload(r: &ResourceInfo) -> bool {
+    matches!(r.group, "apps" | "batch") && r.plural != "controllerrevisions"
+}
+
+/// `DefaultGarbageCollectionPolicy`: a DELETE without a propagation policy
+/// orphans a Job's pods (batch/v1 kept the old default); everything else
+/// deletes dependents in the background.
+pub fn orphans_by_default(r: &ResourceInfo) -> bool {
+    is(r, "batch", "jobs")
+}
+
+/// Where `apps/v1` keeps a DaemonSet's internal `spec.templateGeneration`.
+pub const DAEMONSET_TEMPLATE_GENERATION: &str = "deprecated.daemonset.template.generation";
+
+/// Whether an update bumps `metadata.generation`: the spec of a pod or a
+/// workload changed (or a Deployment's annotations, which it copies to its
+/// ReplicaSets); an endpoint slice changed anywhere outside metadata, or
+/// in its labels.
 fn generation_changes(r: &ResourceInfo, new: &Value, old: &Value) -> bool {
-    if is(r, "", "pods") {
+    if is(r, "apps", "deployments")
+        && new["metadata"].get("annotations") != old["metadata"].get("annotations")
+    {
+        return true;
+    }
+    if is(r, "", "pods") || is_workload(r) {
         return new.get("spec") != old.get("spec");
     }
     let strip = |v: &Value| {
@@ -95,8 +117,77 @@ pub fn prepare_for_create(r: &ResourceInfo, obj: &mut Value) {
         ("", "services") => {
             obj["status"] = json!({"loadBalancer": {}});
         }
+        ("batch", "jobs") => generate_job_selector(obj),
+        ("apps", "daemonsets") => {
+            let g = template_generation(obj).max(1);
+            set_template_generation(obj, g);
+        }
         _ => {}
     }
+    if is_workload(r) {
+        obj["status"] = json!({});
+    }
+}
+
+/// The internal `spec.templateGeneration` of a DaemonSet, from its
+/// annotation (0 when absent or not a number).
+fn template_generation(obj: &Value) -> i64 {
+    obj["metadata"]["annotations"][DAEMONSET_TEMPLATE_GENERATION]
+        .as_str()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0)
+}
+
+fn set_template_generation(obj: &mut Value, g: i64) {
+    let m = meta_mut(obj);
+    let a = m.entry("annotations").or_insert_with(|| json!({}));
+    if !a.is_object() {
+        *a = json!({});
+    }
+    a[DAEMONSET_TEMPLATE_GENERATION] = json!(g.to_string());
+}
+
+/// `generateSelectorIfNeeded`: unless `spec.manualSelector`, a Job's pods
+/// are labelled with its name and UID, and it selects them by UID. Labels
+/// the user set are kept (validation then refuses a mismatch).
+fn generate_job_selector(obj: &mut Value) {
+    if obj["spec"]["manualSelector"] == json!(true) || !obj["spec"].is_object() {
+        return;
+    }
+    let name = crate::object::name(obj).to_owned();
+    let uid = crate::object::uid(obj).unwrap_or_default().to_owned();
+    let tmpl = &mut obj["spec"]["template"];
+    if !tmpl.is_object() {
+        *tmpl = json!({});
+    }
+    if !tmpl["metadata"].is_object() {
+        tmpl["metadata"] = json!({});
+    }
+    let labels = &mut tmpl["metadata"]["labels"];
+    if !labels.is_object() {
+        *labels = json!({});
+    }
+    let l = labels.as_object_mut().expect("set above");
+    for (k, v) in [
+        ("job-name", &name),
+        ("batch.kubernetes.io/job-name", &name),
+        ("controller-uid", &uid),
+        ("batch.kubernetes.io/controller-uid", &uid),
+    ] {
+        l.entry(k).or_insert_with(|| json!(v));
+    }
+    let sel = &mut obj["spec"]["selector"];
+    if !sel.is_object() {
+        *sel = json!({});
+    }
+    if !sel["matchLabels"].is_object() {
+        sel["matchLabels"] = json!({});
+    }
+    sel["matchLabels"]
+        .as_object_mut()
+        .expect("set above")
+        .entry("batch.kubernetes.io/controller-uid")
+        .or_insert_with(|| json!(uid));
 }
 
 /// `Canonicalize`, after validation: a namespace's name label, which
@@ -190,6 +281,12 @@ pub fn prepare_for_update(r: &ResourceInfo, new: &mut Value, old: &Value, sub: O
     if is(r, "", "namespaces") {
         // spec.finalizers changes only through /finalize.
         new["spec"] = old.get("spec").cloned().unwrap_or(json!({}));
+    }
+    if is(r, "apps", "daemonsets") {
+        // templateGeneration is the system's; a template change bumps it.
+        let g = template_generation(old);
+        let bump = new["spec"].get("template") != old["spec"].get("template");
+        set_template_generation(new, if bump { g + 1 } else { g });
     }
     if tracks_generation(r) {
         let g = old["metadata"]["generation"].as_i64().unwrap_or(1);

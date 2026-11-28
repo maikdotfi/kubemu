@@ -98,9 +98,167 @@ pub fn default(group: &str, kind: &str, obj: &mut Value) {
                 default_ptr(p, "protocol", json!("TCP"));
             }
         }
-        // ConfigMap's `data = {}` is invisible in JSON (omitempty).
+        ("apps", "Deployment") => deployment(m),
+        ("apps", "ReplicaSet") => {
+            let spec = child(m, "spec");
+            default_ptr(spec, "replicas", json!(1));
+            pod_template(spec);
+        }
+        ("apps", "StatefulSet") => stateful_set(m),
+        ("apps", "DaemonSet") => daemon_set(m),
+        ("batch", "Job") => job(m),
+        ("batch", "CronJob") => cron_job(m),
+        // ConfigMap's `data = {}` is invisible in JSON (omitempty);
+        // ControllerRevision has no defaults.
         _ => {}
     }
+}
+
+/// `m[key]` as an object, created when absent or not an object: Go's
+/// non-pointer structs always exist.
+fn child<'a>(m: &'a mut Obj, key: &str) -> &'a mut Obj {
+    let v = m.entry(key).or_insert_with(|| json!({}));
+    if !v.is_object() {
+        *v = json!({});
+    }
+    v.as_object_mut().expect("set above")
+}
+
+/// `SetObjectDefaults` for the pod template at `spec.template`: the pod
+/// spec's defaults without `SetDefaults_Pod`.
+fn pod_template(spec: &mut Obj) {
+    let pod = child(child(spec, "template"), "spec");
+    pod_spec(pod);
+    resource_list(pod, "overhead");
+    resources(pod, "resources");
+}
+
+fn deployment(m: &mut Obj) {
+    let spec = child(m, "spec");
+    default_ptr(spec, "replicas", json!(1));
+    let strategy = child(spec, "strategy");
+    default_str(strategy, "type", "RollingUpdate");
+    if strategy.get("type").and_then(Value::as_str) == Some("RollingUpdate") {
+        let ru = child(strategy, "rollingUpdate");
+        default_ptr(ru, "maxUnavailable", json!("25%"));
+        default_ptr(ru, "maxSurge", json!("25%"));
+    }
+    default_ptr(spec, "revisionHistoryLimit", json!(10));
+    default_ptr(spec, "progressDeadlineSeconds", json!(600));
+    pod_template(spec);
+}
+
+fn daemon_set(m: &mut Obj) {
+    let spec = child(m, "spec");
+    let strategy = child(spec, "updateStrategy");
+    default_str(strategy, "type", "RollingUpdate");
+    if strategy.get("type").and_then(Value::as_str) == Some("RollingUpdate") {
+        let ru = child(strategy, "rollingUpdate");
+        default_ptr(ru, "maxUnavailable", json!(1));
+        default_ptr(ru, "maxSurge", json!(0));
+    }
+    default_ptr(spec, "revisionHistoryLimit", json!(10));
+    pod_template(spec);
+}
+
+fn stateful_set(m: &mut Obj) {
+    let spec = child(m, "spec");
+    default_str(spec, "podManagementPolicy", "OrderedReady");
+    let strategy = child(spec, "updateStrategy");
+    if is_unset_str(strategy.get("type")) {
+        strategy.insert("type".into(), json!("RollingUpdate"));
+        default_ptr(strategy, "rollingUpdate", json!({}));
+    }
+    if strategy.get("type").and_then(Value::as_str) == Some("RollingUpdate")
+        && let Some(ru) = obj(strategy, "rollingUpdate")
+    {
+        default_ptr(ru, "partition", json!(0));
+        // MaxUnavailableStatefulSet: beta, on by default in 1.37.
+        default_ptr(ru, "maxUnavailable", json!(1));
+    }
+    let retention = child(spec, "persistentVolumeClaimRetentionPolicy");
+    default_str(retention, "whenDeleted", "Retain");
+    default_str(retention, "whenScaled", "Retain");
+    default_ptr(spec, "replicas", json!(1));
+    default_ptr(spec, "revisionHistoryLimit", json!(10));
+    pod_template(spec);
+    for pvc in each(spec, "volumeClaimTemplates") {
+        let status = child(pvc, "status");
+        default_str(status, "phase", "Pending");
+        resource_list(status, "capacity");
+        resource_list(status, "allocatedResources");
+        let s = child(pvc, "spec");
+        default_ptr(s, "volumeMode", json!("Filesystem"));
+        resources(s, "resources");
+    }
+}
+
+/// `SetDefaults_PodFailurePolicyOnPodConditionsPattern`.
+fn pod_failure_policy(spec: &mut Obj) {
+    if let Some(p) = obj(spec, "podFailurePolicy") {
+        for rule in each(p, "rules") {
+            for c in each(rule, "onPodConditions") {
+                default_str(c, "status", "True");
+            }
+        }
+    }
+}
+
+fn job(m: &mut Obj) {
+    let spec = child(m, "spec");
+    let unset = |s: &Obj, k: &str| s.get(k).is_none_or(Value::is_null);
+    if unset(spec, "completions") && unset(spec, "parallelism") {
+        spec.insert("completions".into(), json!(1));
+    }
+    default_ptr(spec, "parallelism", json!(1));
+    if unset(spec, "backoffLimit") {
+        let limit = if unset(spec, "backoffLimitPerIndex") {
+            6
+        } else {
+            i64::from(i32::MAX)
+        };
+        spec.insert("backoffLimit".into(), json!(limit));
+    }
+    default_ptr(spec, "completionMode", json!("NonIndexed"));
+    default_ptr(spec, "suspend", json!(false));
+    let replacement = if unset(spec, "podFailurePolicy") {
+        "TerminatingOrFailed"
+    } else {
+        "Failed"
+    };
+    default_ptr(spec, "podReplacementPolicy", json!(replacement));
+    default_ptr(spec, "manualSelector", json!(false));
+    pod_failure_policy(spec);
+    pod_template(spec);
+    // Labels default to the template's (an empty map stays invisible).
+    let tmpl_labels = spec
+        .get("template")
+        .and_then(|t| t.get("metadata"))
+        .and_then(|md| md.get("labels"))
+        .and_then(Value::as_object)
+        .filter(|l| !l.is_empty())
+        .cloned();
+    if let Some(l) = tmpl_labels {
+        let md = child(m, "metadata");
+        let empty = md
+            .get("labels")
+            .and_then(Value::as_object)
+            .is_none_or(Map::is_empty);
+        if empty {
+            md.insert("labels".into(), Value::Object(l));
+        }
+    }
+}
+
+fn cron_job(m: &mut Obj) {
+    let spec = child(m, "spec");
+    default_str(spec, "concurrencyPolicy", "Allow");
+    default_ptr(spec, "suspend", json!(false));
+    default_ptr(spec, "successfulJobsHistoryLimit", json!(3));
+    default_ptr(spec, "failedJobsHistoryLimit", json!(1));
+    let job_spec = child(child(spec, "jobTemplate"), "spec");
+    pod_failure_policy(job_spec);
+    pod_template(job_spec);
 }
 
 fn namespace(m: &mut Obj) {

@@ -10,6 +10,7 @@
 //! ports (names, numbers, protocols, target ports), type, session
 //! affinity, selector, external names, node ports on ClusterIP services,
 //! cluster IPs and IP families (on create, and that they do not change).
+//! For the `apps/v1` and `batch/v1` kinds, see `workloads`.
 //! Everything else is listed in [`UNPORTED`] and accepted unchecked.
 
 use std::collections::BTreeSet;
@@ -60,6 +61,30 @@ pub const UNPORTED: &[(&str, &str)] = &[
     ("Secret", "type-specific keys; data key names"),
     ("ConfigMap", "data key names and size"),
     ("ServiceAccount", "everything but metadata"),
+    (
+        "Deployment",
+        "rollbackTo; updates: what the create rules do not cover",
+    ),
+    ("ReplicaSet", "updates: what the create rules do not cover"),
+    (
+        "StatefulSet",
+        "volumeClaimTemplates' own fields and immutability; Recreate strategy",
+    ),
+    ("DaemonSet", "updates: templateGeneration rules"),
+    (
+        "Job",
+        "podFailurePolicy, successPolicy and scheduling rules; Indexed limits; managedBy",
+    ),
+    (
+        "Job",
+        "updates: immutable template, completions, completion mode and policies",
+    ),
+    ("CronJob", "schedule syntax, timeZone; updates"),
+    ("ControllerRevision", "everything but metadata"),
+    (
+        "*",
+        "pod templates: the pod spec rules not ported for pods (see Pod)",
+    ),
 ];
 
 /// Validates `obj`, an object of `r` about to be created: metadata first,
@@ -76,28 +101,33 @@ pub fn validate_update(r: &ResourceInfo, obj: &Value, old: &Value) -> Vec<Cause>
 
 fn validate_with(r: &ResourceInfo, obj: &Value, old: Option<&Value>) -> Vec<Cause> {
     let mut c = Vec::new();
-    object_meta(r, obj, &mut c);
+    object_meta(r, obj, old.is_none(), &mut c);
     let spec = obj.get("spec").and_then(Value::as_object);
     let empty = Map::new();
     match (r.group, r.kind) {
-        ("", "Pod") => pod_spec(spec.unwrap_or(&empty), &mut c),
+        ("", "Pod") => pod_spec(spec.unwrap_or(&empty), "spec", &mut c),
         ("", "Service") => {
             let old_spec = old.map(|o| o.get("spec").and_then(Value::as_object).unwrap_or(&empty));
             service_spec(spec.unwrap_or(&empty), old_spec, &mut c)
         }
+        ("apps" | "batch", kind) => crate::workloads::validate(kind, obj, old, &mut c),
         _ => {}
     }
     c
 }
 
-fn object_meta(r: &ResourceInfo, obj: &Value, c: &mut Vec<Cause>) {
+/// `ValidateObjectMeta`; an update (`ValidateObjectMetaUpdate`) does not
+/// check the name again, as it cannot change.
+fn object_meta(r: &ResourceInfo, obj: &Value, check_name: bool, c: &mut Vec<Cause>) {
     let m = obj.get("metadata").and_then(Value::as_object);
     let s = |k: &str| {
         m.and_then(|m| m.get(k))
             .and_then(Value::as_str)
             .unwrap_or("")
     };
-    meta::validate_name(s("name"), name_rule(r.group, r.plural), c);
+    if check_name {
+        meta::validate_name(s("name"), name_rule(r.group, r.plural), c);
+    }
     if r.namespaced {
         meta::validate_namespace_name(s("namespace"), c);
     }
@@ -109,11 +139,11 @@ fn object_meta(r: &ResourceInfo, obj: &Value, c: &mut Vec<Cause>) {
     }
 }
 
-fn str_of<'a>(m: &'a Map<String, Value>, k: &str) -> &'a str {
+pub(crate) fn str_of<'a>(m: &'a Map<String, Value>, k: &str) -> &'a str {
     m.get(k).and_then(Value::as_str).unwrap_or("")
 }
 
-fn int_of(m: &Map<String, Value>, k: &str) -> i64 {
+pub(crate) fn int_of(m: &Map<String, Value>, k: &str) -> i64 {
     m.get(k).and_then(Value::as_i64).unwrap_or(0)
 }
 
@@ -184,37 +214,42 @@ fn protocol(p: &Map<String, Value>, path: &str, c: &mut Vec<Cause>) {
 }
 
 /// `ValidatePodSpec`, the ported part.
-fn pod_spec(spec: &Map<String, Value>, c: &mut Vec<Cause>) {
+/// `path` is where the spec is: `spec` in a pod, `spec.template.spec` in
+/// a workload.
+pub(crate) fn pod_spec(spec: &Map<String, Value>, path: &str, c: &mut Vec<Cause>) {
     if !spec.contains_key("terminationGracePeriodSeconds") {
-        c.push(required("spec.terminationGracePeriodSeconds", ""));
+        c.push(required(
+            &format!("{path}.terminationGracePeriodSeconds"),
+            "",
+        ));
     }
-    let volumes = volumes(spec, c);
-    containers(spec, &volumes, c);
+    let volumes = volumes(spec, path, c);
+    containers(spec, &volumes, path, c);
     match str_of(spec, "restartPolicy") {
         "Always" | "OnFailure" | "Never" => {}
-        "" => c.push(required("spec.restartPolicy", "")),
+        "" => c.push(required(&format!("{path}.restartPolicy"), "")),
         other => c.push(not_supported(
-            "spec.restartPolicy",
+            &format!("{path}.restartPolicy"),
             other,
             &["Always", "OnFailure", "Never"],
         )),
     }
     match str_of(spec, "dnsPolicy") {
         "ClusterFirstWithHostNet" | "ClusterFirst" | "Default" | "None" => {}
-        "" => c.push(required("spec.dnsPolicy", "")),
+        "" => c.push(required(&format!("{path}.dnsPolicy"), "")),
         other => c.push(not_supported(
-            "spec.dnsPolicy",
+            &format!("{path}.dnsPolicy"),
             other,
             &["ClusterFirstWithHostNet", "ClusterFirst", "Default", "None"],
         )),
     }
     if let Some(Value::Object(sel)) = spec.get("nodeSelector") {
-        meta::validate_labels(sel, "spec.nodeSelector", c);
+        meta::validate_labels(sel, &format!("{path}.nodeSelector"), c);
     }
     for k in ["hostname", "subdomain"] {
         let v = str_of(spec, k);
         if !v.is_empty() {
-            dns1123_label(v, &format!("spec.{k}"), c);
+            dns1123_label(v, &format!("{path}.{k}"), c);
         }
     }
 }
@@ -255,10 +290,10 @@ const VOLUME_SOURCES: &[(&str, &str)] = &[
 ];
 
 /// `ValidateVolumes`: the names of the volumes that are valid.
-fn volumes(spec: &Map<String, Value>, c: &mut Vec<Cause>) -> BTreeSet<String> {
+fn volumes(spec: &Map<String, Value>, spec_path: &str, c: &mut Vec<Cause>) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     for (i, v) in objects(spec, "volumes").enumerate() {
-        let path = format!("spec.volumes[{i}]");
+        let path = format!("{spec_path}.volumes[{i}]");
         let mut el = Vec::new();
         let mut n = 0;
         for (key, seg) in VOLUME_SOURCES {
@@ -295,15 +330,20 @@ fn volumes(spec: &Map<String, Value>, c: &mut Vec<Cause>) -> BTreeSet<String> {
 }
 
 /// `validateContainers` for regular containers.
-fn containers(spec: &Map<String, Value>, volumes: &BTreeSet<String>, c: &mut Vec<Cause>) {
+fn containers(
+    spec: &Map<String, Value>,
+    volumes: &BTreeSet<String>,
+    spec_path: &str,
+    c: &mut Vec<Cause>,
+) {
     let list: Vec<&Map<String, Value>> = objects(spec, "containers").collect();
     if list.is_empty() {
-        c.push(required("spec.containers", ""));
+        c.push(required(&format!("{spec_path}.containers"), ""));
         return;
     }
     let mut names = BTreeSet::new();
     for (i, ctr) in list.into_iter().enumerate() {
-        let path = format!("spec.containers[{i}]");
+        let path = format!("{spec_path}.containers[{i}]");
         container_common(ctr, volumes, &path, c);
         let name = str_of(ctr, "name");
         if !names.insert(name) {

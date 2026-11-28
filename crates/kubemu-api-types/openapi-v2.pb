@@ -1,8 +1,7 @@
 
 2.0
 
-KubernetesunversionedBçÖ
-Ó
+KubernetesunversionedB‰€Ó
 /api/‰·
 coreget available API versions*getCoreAPIVersions2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJl
 Q
@@ -3238,7 +3237,2237 @@ A
 
 401
 
-UnauthorizedRhttpsê
+UnauthorizedRhttpsÓ
+/apis/apps/ﬁ€
+appsget information of a group*getAppsAPIGroup2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJi
+N
+200G
+E
+OK?
+=
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.APIGroup
+
+401
+
+UnauthorizedRhttps˛
+/apis/apps/v1/ÎË
+apps_v1get available resources*getAppsV1APIResources2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJp
+U
+200N
+L
+OKF
+D
+B#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.APIResourceList
+
+401
+
+UnauthorizedRhttps£
+!/apis/apps/v1/controllerrevisions˝ñ
+apps_v10list or watch objects of kind ControllerRevision*,listAppsV1ControllerRevisionForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Je
+J
+200C
+A
+OK;
+9
+7#/definitions/io.k8s.api.apps.v1.ControllerRevisionList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jV
+x-kubernetes-group-version-kind31group: apps
+kind: ControllerRevision
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKˆ
+/apis/apps/v1/daemonsetsŸÚ
+apps_v1'list or watch objects of kind DaemonSet*#listAppsV1DaemonSetForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*J\
+A
+200:
+8
+OK2
+0
+.#/definitions/io.k8s.api.apps.v1.DaemonSetList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jM
+x-kubernetes-group-version-kind*(group: apps
+kind: DaemonSet
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK˚
+/apis/apps/v1/deployments›ˆ
+apps_v1(list or watch objects of kind Deployment*$listAppsV1DeploymentForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*J]
+B
+200;
+9
+OK3
+1
+/#/definitions/io.k8s.api.apps.v1.DeploymentList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: Deployment
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK¿"
+8/apis/apps/v1/namespaces/{namespace}/controllerrevisionsÉ"“
+apps_v10list or watch objects of kind ControllerRevision*&listAppsV1NamespacedControllerRevision2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JB" 
+#/parameters/continue-QfD61s0iB'%
+##/parameters/fieldSelector-xIcQKXFGB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCB
+#/parameters/watch-XNNPZGbKJe
+J
+200C
+A
+OK;
+9
+7#/definitions/io.k8s.api.apps.v1.ControllerRevisionList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jV
+x-kubernetes-group-version-kind31group: apps
+kind: ControllerRevision
+version: v1
+"°
+apps_v1create a ControllerRevision*(createAppsV1NamespacedControllerRevision2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BI
+G
+Ebodybody *5
+3#/definitions/io.k8s.api.apps.v1.ControllerRevisionBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J¸
+F
+200?
+=
+OK7
+5
+3#/definitions/io.k8s.api.apps.v1.ControllerRevision
+K
+201D
+B
+Created7
+5
+3#/definitions/io.k8s.api.apps.v1.ControllerRevision
+L
+202E
+C
+Accepted7
+5
+3#/definitions/io.k8s.api.apps.v1.ControllerRevision
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+jV
+x-kubernetes-group-version-kind31group: apps
+kind: ControllerRevision
+version: v1
+*¿
+
+apps_v1'delete collection of ControllerRevision*2deleteAppsV1CollectionNamespacedControllerRevision2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQB" 
+#/parameters/continue-QfD61s0iBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B'%
+##/parameters/fieldSelector-xIcQKXFGB,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCJg
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj*
+x-kubernetes-actiondeletecollection
+jV
+x-kubernetes-group-version-kind31group: apps
+kind: ControllerRevision
+version: v1
+J#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngÕ+
+?/apis/apps/v1/namespaces/{namespace}/controllerrevisions/{name}â+ô
+apps_v1%read the specified ControllerRevision*&readAppsV1NamespacedControllerRevision2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Ja
+F
+200?
+=
+OK7
+5
+3#/definitions/io.k8s.api.apps.v1.ControllerRevision
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jV
+x-kubernetes-group-version-kind31group: apps
+kind: ControllerRevision
+version: v1
+‡
+apps_v1(replace the specified ControllerRevision*)replaceAppsV1NamespacedControllerRevision2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BI
+G
+Ebodybody *5
+3#/definitions/io.k8s.api.apps.v1.ControllerRevisionBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†JÆ
+F
+200?
+=
+OK7
+5
+3#/definitions/io.k8s.api.apps.v1.ControllerRevision
+K
+201D
+B
+Created7
+5
+3#/definitions/io.k8s.api.apps.v1.ControllerRevision
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jV
+x-kubernetes-group-version-kind31group: apps
+kind: ControllerRevision
+version: v1
+*É
+apps_v1delete a ControllerRevision*(deleteAppsV1NamespacedControllerRevision2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOJª
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+R
+202K
+I
+Accepted=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj 
+x-kubernetes-action	delete
+jV
+x-kubernetes-group-version-kind31group: apps
+kind: ControllerRevision
+version: v1
+B˘
+apps_v11partially update the specified ControllerRevision*'patchAppsV1NamespacedControllerRevision2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJÆ
+F
+200?
+=
+OK7
+5
+3#/definitions/io.k8s.api.apps.v1.ControllerRevision
+K
+201D
+B
+Created7
+5
+3#/definitions/io.k8s.api.apps.v1.ControllerRevision
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jV
+x-kubernetes-group-version-kind31group: apps
+kind: ControllerRevision
+version: v1
+J?
+=;"9pathname of the ControllerRevision"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngπ!
+//apis/apps/v1/namespaces/{namespace}/daemonsetsÖ!Æ
+apps_v1'list or watch objects of kind DaemonSet*listAppsV1NamespacedDaemonSet2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JB" 
+#/parameters/continue-QfD61s0iB'%
+##/parameters/fieldSelector-xIcQKXFGB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCB
+#/parameters/watch-XNNPZGbKJ\
+A
+200:
+8
+OK2
+0
+.#/definitions/io.k8s.api.apps.v1.DaemonSetList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jM
+x-kubernetes-group-version-kind*(group: apps
+kind: DaemonSet
+version: v1
+"‚
+apps_v1create a DaemonSet*createAppsV1NamespacedDaemonSet2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B@
+>
+<bodybody *,
+*#/definitions/io.k8s.api.apps.v1.DaemonSetBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J·
+=
+2006
+4
+OK.
+,
+*#/definitions/io.k8s.api.apps.v1.DaemonSet
+B
+201;
+9
+Created.
+,
+*#/definitions/io.k8s.api.apps.v1.DaemonSet
+C
+202<
+:
+Accepted.
+,
+*#/definitions/io.k8s.api.apps.v1.DaemonSet
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+jM
+x-kubernetes-group-version-kind*(group: apps
+kind: DaemonSet
+version: v1
+*•
+
+apps_v1delete collection of DaemonSet*)deleteAppsV1CollectionNamespacedDaemonSet2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQB" 
+#/parameters/continue-QfD61s0iBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B'%
+##/parameters/fieldSelector-xIcQKXFGB,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCJg
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj*
+x-kubernetes-actiondeletecollection
+jM
+x-kubernetes-group-version-kind*(group: apps
+kind: DaemonSet
+version: v1
+J#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngô*
+6/apis/apps/v1/namespaces/{namespace}/daemonsets/{name}ﬁ)ı
+apps_v1read the specified DaemonSet*readAppsV1NamespacedDaemonSet2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*JX
+=
+2006
+4
+OK.
+,
+*#/definitions/io.k8s.api.apps.v1.DaemonSet
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jM
+x-kubernetes-group-version-kind*(group: apps
+kind: DaemonSet
+version: v1
+™
+apps_v1replace the specified DaemonSet* replaceAppsV1NamespacedDaemonSet2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B@
+>
+<bodybody *,
+*#/definitions/io.k8s.api.apps.v1.DaemonSetBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†Jú
+=
+2006
+4
+OK.
+,
+*#/definitions/io.k8s.api.apps.v1.DaemonSet
+B
+201;
+9
+Created.
+,
+*#/definitions/io.k8s.api.apps.v1.DaemonSet
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jM
+x-kubernetes-group-version-kind*(group: apps
+kind: DaemonSet
+version: v1
+*Ë
+apps_v1delete a DaemonSet*deleteAppsV1NamespacedDaemonSet2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOJª
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+R
+202K
+I
+Accepted=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj 
+x-kubernetes-action	delete
+jM
+x-kubernetes-group-version-kind*(group: apps
+kind: DaemonSet
+version: v1
+BÃ
+apps_v1(partially update the specified DaemonSet*patchAppsV1NamespacedDaemonSet2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJú
+=
+2006
+4
+OK.
+,
+*#/definitions/io.k8s.api.apps.v1.DaemonSet
+B
+201;
+9
+Created.
+,
+*#/definitions/io.k8s.api.apps.v1.DaemonSet
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jM
+x-kubernetes-group-version-kind*(group: apps
+kind: DaemonSet
+version: v1
+J6
+42"0pathname of the DaemonSet"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngÂ"
+=/apis/apps/v1/namespaces/{namespace}/daemonsets/{name}/status£"Ö
+apps_v1&read status of the specified DaemonSet*#readAppsV1NamespacedDaemonSetStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*JX
+=
+2006
+4
+OK.
+,
+*#/definitions/io.k8s.api.apps.v1.DaemonSet
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jM
+x-kubernetes-group-version-kind*(group: apps
+kind: DaemonSet
+version: v1
+∫
+apps_v1)replace status of the specified DaemonSet*&replaceAppsV1NamespacedDaemonSetStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B@
+>
+<bodybody *,
+*#/definitions/io.k8s.api.apps.v1.DaemonSetBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†Jú
+=
+2006
+4
+OK.
+,
+*#/definitions/io.k8s.api.apps.v1.DaemonSet
+B
+201;
+9
+Created.
+,
+*#/definitions/io.k8s.api.apps.v1.DaemonSet
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jM
+x-kubernetes-group-version-kind*(group: apps
+kind: DaemonSet
+version: v1
+B‹
+apps_v12partially update status of the specified DaemonSet*$patchAppsV1NamespacedDaemonSetStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJú
+=
+2006
+4
+OK.
+,
+*#/definitions/io.k8s.api.apps.v1.DaemonSet
+B
+201;
+9
+Created.
+,
+*#/definitions/io.k8s.api.apps.v1.DaemonSet
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jM
+x-kubernetes-group-version-kind*(group: apps
+kind: DaemonSet
+version: v1
+J6
+42"0pathname of the DaemonSet"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ng»!
+0/apis/apps/v1/namespaces/{namespace}/deploymentsì!≤
+apps_v1(list or watch objects of kind Deployment*listAppsV1NamespacedDeployment2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JB" 
+#/parameters/continue-QfD61s0iB'%
+##/parameters/fieldSelector-xIcQKXFGB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCB
+#/parameters/watch-XNNPZGbKJ]
+B
+200;
+9
+OK3
+1
+/#/definitions/io.k8s.api.apps.v1.DeploymentList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: Deployment
+version: v1
+"È
+apps_v1create a Deployment* createAppsV1NamespacedDeployment2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BA
+?
+=bodybody *-
++#/definitions/io.k8s.api.apps.v1.DeploymentBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J‰
+>
+2007
+5
+OK/
+-
++#/definitions/io.k8s.api.apps.v1.Deployment
+C
+201<
+:
+Created/
+-
++#/definitions/io.k8s.api.apps.v1.Deployment
+D
+202=
+;
+Accepted/
+-
++#/definitions/io.k8s.api.apps.v1.Deployment
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: Deployment
+version: v1
+*®
+
+apps_v1delete collection of Deployment**deleteAppsV1CollectionNamespacedDeployment2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQB" 
+#/parameters/continue-QfD61s0iBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B'%
+##/parameters/fieldSelector-xIcQKXFGB,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCJg
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj*
+x-kubernetes-actiondeletecollection
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: Deployment
+version: v1
+J#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ng≠*
+7/apis/apps/v1/namespaces/{namespace}/deployments/{name}Ò)˘
+apps_v1read the specified Deployment*readAppsV1NamespacedDeployment2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*JY
+>
+2007
+5
+OK/
+-
++#/definitions/io.k8s.api.apps.v1.Deployment
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: Deployment
+version: v1
+∞
+apps_v1 replace the specified Deployment*!replaceAppsV1NamespacedDeployment2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BA
+?
+=bodybody *-
++#/definitions/io.k8s.api.apps.v1.DeploymentBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†Jû
+>
+2007
+5
+OK/
+-
++#/definitions/io.k8s.api.apps.v1.Deployment
+C
+201<
+:
+Created/
+-
++#/definitions/io.k8s.api.apps.v1.Deployment
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: Deployment
+version: v1
+*Î
+apps_v1delete a Deployment* deleteAppsV1NamespacedDeployment2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOJª
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+R
+202K
+I
+Accepted=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj 
+x-kubernetes-action	delete
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: Deployment
+version: v1
+B—
+apps_v1)partially update the specified Deployment*patchAppsV1NamespacedDeployment2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJû
+>
+2007
+5
+OK/
+-
++#/definitions/io.k8s.api.apps.v1.Deployment
+C
+201<
+:
+Created/
+-
++#/definitions/io.k8s.api.apps.v1.Deployment
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: Deployment
+version: v1
+J7
+53"1pathname of the Deployment"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ng¸"
+=/apis/apps/v1/namespaces/{namespace}/deployments/{name}/scale∫"ã
+apps_v1&read scale of the specified Deployment*#readAppsV1NamespacedDeploymentScale2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*J[
+@
+2009
+7
+OK1
+/
+-#/definitions/io.k8s.api.autoscaling.v1.Scale
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jP
+x-kubernetes-group-version-kind-+group: autoscaling
+kind: Scale
+version: v1
+∆
+apps_v1)replace scale of the specified Deployment*&replaceAppsV1NamespacedDeploymentScale2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BC
+A
+?bodybody */
+-#/definitions/io.k8s.api.autoscaling.v1.ScaleBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J¢
+@
+2009
+7
+OK1
+/
+-#/definitions/io.k8s.api.autoscaling.v1.Scale
+E
+201>
+<
+Created1
+/
+-#/definitions/io.k8s.api.autoscaling.v1.Scale
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jP
+x-kubernetes-group-version-kind-+group: autoscaling
+kind: Scale
+version: v1
+BÂ
+apps_v12partially update scale of the specified Deployment*$patchAppsV1NamespacedDeploymentScale2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJ¢
+@
+2009
+7
+OK1
+/
+-#/definitions/io.k8s.api.autoscaling.v1.Scale
+E
+201>
+<
+Created1
+/
+-#/definitions/io.k8s.api.autoscaling.v1.Scale
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jP
+x-kubernetes-group-version-kind-+group: autoscaling
+kind: Scale
+version: v1
+J2
+0.",pathname of the Scale"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngˆ"
+>/apis/apps/v1/namespaces/{namespace}/deployments/{name}/status≥"â
+apps_v1'read status of the specified Deployment*$readAppsV1NamespacedDeploymentStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*JY
+>
+2007
+5
+OK/
+-
++#/definitions/io.k8s.api.apps.v1.Deployment
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: Deployment
+version: v1
+¿
+apps_v1*replace status of the specified Deployment*'replaceAppsV1NamespacedDeploymentStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BA
+?
+=bodybody *-
++#/definitions/io.k8s.api.apps.v1.DeploymentBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†Jû
+>
+2007
+5
+OK/
+-
++#/definitions/io.k8s.api.apps.v1.Deployment
+C
+201<
+:
+Created/
+-
++#/definitions/io.k8s.api.apps.v1.Deployment
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: Deployment
+version: v1
+B·
+apps_v13partially update status of the specified Deployment*%patchAppsV1NamespacedDeploymentStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJû
+>
+2007
+5
+OK/
+-
++#/definitions/io.k8s.api.apps.v1.Deployment
+C
+201<
+:
+Created/
+-
++#/definitions/io.k8s.api.apps.v1.Deployment
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: Deployment
+version: v1
+J7
+53"1pathname of the Deployment"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ng»!
+0/apis/apps/v1/namespaces/{namespace}/replicasetsì!≤
+apps_v1(list or watch objects of kind ReplicaSet*listAppsV1NamespacedReplicaSet2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JB" 
+#/parameters/continue-QfD61s0iB'%
+##/parameters/fieldSelector-xIcQKXFGB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCB
+#/parameters/watch-XNNPZGbKJ]
+B
+200;
+9
+OK3
+1
+/#/definitions/io.k8s.api.apps.v1.ReplicaSetList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: ReplicaSet
+version: v1
+"È
+apps_v1create a ReplicaSet* createAppsV1NamespacedReplicaSet2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BA
+?
+=bodybody *-
++#/definitions/io.k8s.api.apps.v1.ReplicaSetBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J‰
+>
+2007
+5
+OK/
+-
++#/definitions/io.k8s.api.apps.v1.ReplicaSet
+C
+201<
+:
+Created/
+-
++#/definitions/io.k8s.api.apps.v1.ReplicaSet
+D
+202=
+;
+Accepted/
+-
++#/definitions/io.k8s.api.apps.v1.ReplicaSet
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: ReplicaSet
+version: v1
+*®
+
+apps_v1delete collection of ReplicaSet**deleteAppsV1CollectionNamespacedReplicaSet2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQB" 
+#/parameters/continue-QfD61s0iBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B'%
+##/parameters/fieldSelector-xIcQKXFGB,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCJg
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj*
+x-kubernetes-actiondeletecollection
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: ReplicaSet
+version: v1
+J#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ng≠*
+7/apis/apps/v1/namespaces/{namespace}/replicasets/{name}Ò)˘
+apps_v1read the specified ReplicaSet*readAppsV1NamespacedReplicaSet2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*JY
+>
+2007
+5
+OK/
+-
++#/definitions/io.k8s.api.apps.v1.ReplicaSet
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: ReplicaSet
+version: v1
+∞
+apps_v1 replace the specified ReplicaSet*!replaceAppsV1NamespacedReplicaSet2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BA
+?
+=bodybody *-
++#/definitions/io.k8s.api.apps.v1.ReplicaSetBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†Jû
+>
+2007
+5
+OK/
+-
++#/definitions/io.k8s.api.apps.v1.ReplicaSet
+C
+201<
+:
+Created/
+-
++#/definitions/io.k8s.api.apps.v1.ReplicaSet
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: ReplicaSet
+version: v1
+*Î
+apps_v1delete a ReplicaSet* deleteAppsV1NamespacedReplicaSet2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOJª
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+R
+202K
+I
+Accepted=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj 
+x-kubernetes-action	delete
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: ReplicaSet
+version: v1
+B—
+apps_v1)partially update the specified ReplicaSet*patchAppsV1NamespacedReplicaSet2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJû
+>
+2007
+5
+OK/
+-
++#/definitions/io.k8s.api.apps.v1.ReplicaSet
+C
+201<
+:
+Created/
+-
++#/definitions/io.k8s.api.apps.v1.ReplicaSet
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: ReplicaSet
+version: v1
+J7
+53"1pathname of the ReplicaSet"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ng¸"
+=/apis/apps/v1/namespaces/{namespace}/replicasets/{name}/scale∫"ã
+apps_v1&read scale of the specified ReplicaSet*#readAppsV1NamespacedReplicaSetScale2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*J[
+@
+2009
+7
+OK1
+/
+-#/definitions/io.k8s.api.autoscaling.v1.Scale
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jP
+x-kubernetes-group-version-kind-+group: autoscaling
+kind: Scale
+version: v1
+∆
+apps_v1)replace scale of the specified ReplicaSet*&replaceAppsV1NamespacedReplicaSetScale2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BC
+A
+?bodybody */
+-#/definitions/io.k8s.api.autoscaling.v1.ScaleBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J¢
+@
+2009
+7
+OK1
+/
+-#/definitions/io.k8s.api.autoscaling.v1.Scale
+E
+201>
+<
+Created1
+/
+-#/definitions/io.k8s.api.autoscaling.v1.Scale
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jP
+x-kubernetes-group-version-kind-+group: autoscaling
+kind: Scale
+version: v1
+BÂ
+apps_v12partially update scale of the specified ReplicaSet*$patchAppsV1NamespacedReplicaSetScale2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJ¢
+@
+2009
+7
+OK1
+/
+-#/definitions/io.k8s.api.autoscaling.v1.Scale
+E
+201>
+<
+Created1
+/
+-#/definitions/io.k8s.api.autoscaling.v1.Scale
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jP
+x-kubernetes-group-version-kind-+group: autoscaling
+kind: Scale
+version: v1
+J2
+0.",pathname of the Scale"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngˆ"
+>/apis/apps/v1/namespaces/{namespace}/replicasets/{name}/status≥"â
+apps_v1'read status of the specified ReplicaSet*$readAppsV1NamespacedReplicaSetStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*JY
+>
+2007
+5
+OK/
+-
++#/definitions/io.k8s.api.apps.v1.ReplicaSet
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: ReplicaSet
+version: v1
+¿
+apps_v1*replace status of the specified ReplicaSet*'replaceAppsV1NamespacedReplicaSetStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BA
+?
+=bodybody *-
++#/definitions/io.k8s.api.apps.v1.ReplicaSetBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†Jû
+>
+2007
+5
+OK/
+-
++#/definitions/io.k8s.api.apps.v1.ReplicaSet
+C
+201<
+:
+Created/
+-
++#/definitions/io.k8s.api.apps.v1.ReplicaSet
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: ReplicaSet
+version: v1
+B·
+apps_v13partially update status of the specified ReplicaSet*%patchAppsV1NamespacedReplicaSetStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJû
+>
+2007
+5
+OK/
+-
++#/definitions/io.k8s.api.apps.v1.ReplicaSet
+C
+201<
+:
+Created/
+-
++#/definitions/io.k8s.api.apps.v1.ReplicaSet
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: ReplicaSet
+version: v1
+J7
+53"1pathname of the ReplicaSet"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ng◊!
+1/apis/apps/v1/namespaces/{namespace}/statefulsets°!∂
+apps_v1)list or watch objects of kind StatefulSet*listAppsV1NamespacedStatefulSet2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JB" 
+#/parameters/continue-QfD61s0iB'%
+##/parameters/fieldSelector-xIcQKXFGB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCB
+#/parameters/watch-XNNPZGbKJ^
+C
+200<
+:
+OK4
+2
+0#/definitions/io.k8s.api.apps.v1.StatefulSetList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jO
+x-kubernetes-group-version-kind,*group: apps
+kind: StatefulSet
+version: v1
+"
+apps_v1create a StatefulSet*!createAppsV1NamespacedStatefulSet2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BB
+@
+>bodybody *.
+,#/definitions/io.k8s.api.apps.v1.StatefulSetBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†JÁ
+?
+2008
+6
+OK0
+.
+,#/definitions/io.k8s.api.apps.v1.StatefulSet
+D
+201=
+;
+Created0
+.
+,#/definitions/io.k8s.api.apps.v1.StatefulSet
+E
+202>
+<
+Accepted0
+.
+,#/definitions/io.k8s.api.apps.v1.StatefulSet
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+jO
+x-kubernetes-group-version-kind,*group: apps
+kind: StatefulSet
+version: v1
+*´
+
+apps_v1 delete collection of StatefulSet*+deleteAppsV1CollectionNamespacedStatefulSet2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQB" 
+#/parameters/continue-QfD61s0iBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B'%
+##/parameters/fieldSelector-xIcQKXFGB,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCJg
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj*
+x-kubernetes-actiondeletecollection
+jO
+x-kubernetes-group-version-kind,*group: apps
+kind: StatefulSet
+version: v1
+J#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ng¡*
+8/apis/apps/v1/namespaces/{namespace}/statefulsets/{name}Ñ*˝
+apps_v1read the specified StatefulSet*readAppsV1NamespacedStatefulSet2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*JZ
+?
+2008
+6
+OK0
+.
+,#/definitions/io.k8s.api.apps.v1.StatefulSet
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jO
+x-kubernetes-group-version-kind,*group: apps
+kind: StatefulSet
+version: v1
+∂
+apps_v1!replace the specified StatefulSet*"replaceAppsV1NamespacedStatefulSet2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BB
+@
+>bodybody *.
+,#/definitions/io.k8s.api.apps.v1.StatefulSetBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J†
+?
+2008
+6
+OK0
+.
+,#/definitions/io.k8s.api.apps.v1.StatefulSet
+D
+201=
+;
+Created0
+.
+,#/definitions/io.k8s.api.apps.v1.StatefulSet
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jO
+x-kubernetes-group-version-kind,*group: apps
+kind: StatefulSet
+version: v1
+*Ó
+apps_v1delete a StatefulSet*!deleteAppsV1NamespacedStatefulSet2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOJª
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+R
+202K
+I
+Accepted=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj 
+x-kubernetes-action	delete
+jO
+x-kubernetes-group-version-kind,*group: apps
+kind: StatefulSet
+version: v1
+B÷
+apps_v1*partially update the specified StatefulSet* patchAppsV1NamespacedStatefulSet2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJ†
+?
+2008
+6
+OK0
+.
+,#/definitions/io.k8s.api.apps.v1.StatefulSet
+D
+201=
+;
+Created0
+.
+,#/definitions/io.k8s.api.apps.v1.StatefulSet
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jO
+x-kubernetes-group-version-kind,*group: apps
+kind: StatefulSet
+version: v1
+J8
+64"2pathname of the StatefulSet"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngÉ#
+>/apis/apps/v1/namespaces/{namespace}/statefulsets/{name}/scale¿"ç
+apps_v1'read scale of the specified StatefulSet*$readAppsV1NamespacedStatefulSetScale2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*J[
+@
+2009
+7
+OK1
+/
+-#/definitions/io.k8s.api.autoscaling.v1.Scale
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jP
+x-kubernetes-group-version-kind-+group: autoscaling
+kind: Scale
+version: v1
+»
+apps_v1*replace scale of the specified StatefulSet*'replaceAppsV1NamespacedStatefulSetScale2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BC
+A
+?bodybody */
+-#/definitions/io.k8s.api.autoscaling.v1.ScaleBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J¢
+@
+2009
+7
+OK1
+/
+-#/definitions/io.k8s.api.autoscaling.v1.Scale
+E
+201>
+<
+Created1
+/
+-#/definitions/io.k8s.api.autoscaling.v1.Scale
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jP
+x-kubernetes-group-version-kind-+group: autoscaling
+kind: Scale
+version: v1
+BÁ
+apps_v13partially update scale of the specified StatefulSet*%patchAppsV1NamespacedStatefulSetScale2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJ¢
+@
+2009
+7
+OK1
+/
+-#/definitions/io.k8s.api.autoscaling.v1.Scale
+E
+201>
+<
+Created1
+/
+-#/definitions/io.k8s.api.autoscaling.v1.Scale
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jP
+x-kubernetes-group-version-kind-+group: autoscaling
+kind: Scale
+version: v1
+J2
+0.",pathname of the Scale"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngá#
+?/apis/apps/v1/namespaces/{namespace}/statefulsets/{name}/status√"ç
+apps_v1(read status of the specified StatefulSet*%readAppsV1NamespacedStatefulSetStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*JZ
+?
+2008
+6
+OK0
+.
+,#/definitions/io.k8s.api.apps.v1.StatefulSet
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jO
+x-kubernetes-group-version-kind,*group: apps
+kind: StatefulSet
+version: v1
+∆
+apps_v1+replace status of the specified StatefulSet*(replaceAppsV1NamespacedStatefulSetStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BB
+@
+>bodybody *.
+,#/definitions/io.k8s.api.apps.v1.StatefulSetBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J†
+?
+2008
+6
+OK0
+.
+,#/definitions/io.k8s.api.apps.v1.StatefulSet
+D
+201=
+;
+Created0
+.
+,#/definitions/io.k8s.api.apps.v1.StatefulSet
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jO
+x-kubernetes-group-version-kind,*group: apps
+kind: StatefulSet
+version: v1
+BÊ
+apps_v14partially update status of the specified StatefulSet*&patchAppsV1NamespacedStatefulSetStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJ†
+?
+2008
+6
+OK0
+.
+,#/definitions/io.k8s.api.apps.v1.StatefulSet
+D
+201=
+;
+Created0
+.
+,#/definitions/io.k8s.api.apps.v1.StatefulSet
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jO
+x-kubernetes-group-version-kind,*group: apps
+kind: StatefulSet
+version: v1
+J8
+64"2pathname of the StatefulSet"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ng˚
+/apis/apps/v1/replicasets›ˆ
+apps_v1(list or watch objects of kind ReplicaSet*$listAppsV1ReplicaSetForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*J]
+B
+200;
+9
+OK3
+1
+/#/definitions/io.k8s.api.apps.v1.ReplicaSetList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: ReplicaSet
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKÄ
+/apis/apps/v1/statefulsets·˙
+apps_v1)list or watch objects of kind StatefulSet*%listAppsV1StatefulSetForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*J^
+C
+200<
+:
+OK4
+2
+0#/definitions/io.k8s.api.apps.v1.StatefulSetList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jO
+x-kubernetes-group-version-kind,*group: apps
+kind: StatefulSet
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKá	
+'/apis/apps/v1/watch/controllerrevisions€Ù
+apps_v1~watch individual changes to a list of ControllerRevision. deprecated: use the 'watch' parameter with a list operation instead.*1watchAppsV1ControllerRevisionListForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jV
+x-kubernetes-group-version-kind31group: apps
+kind: ControllerRevision
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK„
+/apis/apps/v1/watch/daemonsets¿Ÿ
+apps_v1uwatch individual changes to a list of DaemonSet. deprecated: use the 'watch' parameter with a list operation instead.*(watchAppsV1DaemonSetListForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jM
+x-kubernetes-group-version-kind*(group: apps
+kind: DaemonSet
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKÁ
+/apis/apps/v1/watch/deployments√‹
+apps_v1vwatch individual changes to a list of Deployment. deprecated: use the 'watch' parameter with a list operation instead.*)watchAppsV1DeploymentListForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: Deployment
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKΩ	
+>/apis/apps/v1/watch/namespaces/{namespace}/controllerrevisions˙Ó
+apps_v1~watch individual changes to a list of ControllerRevision. deprecated: use the 'watch' parameter with a list operation instead.*+watchAppsV1NamespacedControllerRevisionList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jV
+x-kubernetes-group-version-kind31group: apps
+kind: ControllerRevision
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKπ
+
+E/apis/apps/v1/watch/namespaces/{namespace}/controllerrevisions/{name}Ô	¢
+apps_v1πwatch changes to an object of kind ControllerRevision. deprecated: use the 'watch' parameter with a list operation instead, filtered to a single item with the 'fieldSelector' parameter.*'watchAppsV1NamespacedControllerRevision2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionwatch
+jV
+x-kubernetes-group-version-kind31group: apps
+kind: ControllerRevision
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ?
+=;"9pathname of the ControllerRevision"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKô	
+5/apis/apps/v1/watch/namespaces/{namespace}/daemonsetsﬂ”
+apps_v1uwatch individual changes to a list of DaemonSet. deprecated: use the 'watch' parameter with a list operation instead.*"watchAppsV1NamespacedDaemonSetList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jM
+x-kubernetes-group-version-kind*(group: apps
+kind: DaemonSet
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKå
+
+</apis/apps/v1/watch/namespaces/{namespace}/daemonsets/{name}À	á
+apps_v1∞watch changes to an object of kind DaemonSet. deprecated: use the 'watch' parameter with a list operation instead, filtered to a single item with the 'fieldSelector' parameter.*watchAppsV1NamespacedDaemonSet2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionwatch
+jM
+x-kubernetes-group-version-kind*(group: apps
+kind: DaemonSet
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ6
+42"0pathname of the DaemonSet"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKù	
+6/apis/apps/v1/watch/namespaces/{namespace}/deployments‚÷
+apps_v1vwatch individual changes to a list of Deployment. deprecated: use the 'watch' parameter with a list operation instead.*#watchAppsV1NamespacedDeploymentList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: Deployment
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKë
+
+=/apis/apps/v1/watch/namespaces/{namespace}/deployments/{name}œ	ä
+apps_v1±watch changes to an object of kind Deployment. deprecated: use the 'watch' parameter with a list operation instead, filtered to a single item with the 'fieldSelector' parameter.*watchAppsV1NamespacedDeployment2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionwatch
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: Deployment
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ7
+53"1pathname of the Deployment"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKù	
+6/apis/apps/v1/watch/namespaces/{namespace}/replicasets‚÷
+apps_v1vwatch individual changes to a list of ReplicaSet. deprecated: use the 'watch' parameter with a list operation instead.*#watchAppsV1NamespacedReplicaSetList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: ReplicaSet
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKë
+
+=/apis/apps/v1/watch/namespaces/{namespace}/replicasets/{name}œ	ä
+apps_v1±watch changes to an object of kind ReplicaSet. deprecated: use the 'watch' parameter with a list operation instead, filtered to a single item with the 'fieldSelector' parameter.*watchAppsV1NamespacedReplicaSet2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionwatch
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: ReplicaSet
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ7
+53"1pathname of the ReplicaSet"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK°	
+7/apis/apps/v1/watch/namespaces/{namespace}/statefulsetsÂŸ
+apps_v1wwatch individual changes to a list of StatefulSet. deprecated: use the 'watch' parameter with a list operation instead.*$watchAppsV1NamespacedStatefulSetList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jO
+x-kubernetes-group-version-kind,*group: apps
+kind: StatefulSet
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKñ
+
+>/apis/apps/v1/watch/namespaces/{namespace}/statefulsets/{name}”	ç
+apps_v1≤watch changes to an object of kind StatefulSet. deprecated: use the 'watch' parameter with a list operation instead, filtered to a single item with the 'fieldSelector' parameter.* watchAppsV1NamespacedStatefulSet2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionwatch
+jO
+x-kubernetes-group-version-kind,*group: apps
+kind: StatefulSet
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ8
+64"2pathname of the StatefulSet"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKÁ
+/apis/apps/v1/watch/replicasets√‹
+apps_v1vwatch individual changes to a list of ReplicaSet. deprecated: use the 'watch' parameter with a list operation instead.*)watchAppsV1ReplicaSetListForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jN
+x-kubernetes-group-version-kind+)group: apps
+kind: ReplicaSet
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKÎ
+ /apis/apps/v1/watch/statefulsets∆ﬂ
+apps_v1wwatch individual changes to a list of StatefulSet. deprecated: use the 'watch' parameter with a list operation instead.**watchAppsV1StatefulSetListForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jO
+x-kubernetes-group-version-kind,*group: apps
+kind: StatefulSet
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKê
 /apis/authorization.k8s.io/Ì
 authorizationget information of a group*getAuthorizationAPIGroup2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJi
 N
@@ -3336,7 +5565,850 @@ Jû
 õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†J&$
 "#/parameters/fieldManager-Qy4HdaTWJ‹
 Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J 
-#/parameters/pretty-tJGM1-ngÑ
+#/parameters/pretty-tJGM1-ngÒ
+/apis/batch/‡›
+batchget information of a group*getBatchAPIGroup2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJi
+N
+200G
+E
+OK?
+=
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.APIGroup
+
+401
+
+UnauthorizedRhttpsÅ
+/apis/batch/v1/ÌÍ
+batch_v1get available resources*getBatchV1APIResources2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJp
+U
+200N
+L
+OKF
+D
+B#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.APIResourceList
+
+401
+
+UnauthorizedRhttpsÒ
+/apis/batch/v1/cronjobs’Ó
+batch_v1%list or watch objects of kind CronJob*"listBatchV1CronJobForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*J[
+@
+2009
+7
+OK1
+/
+-#/definitions/io.k8s.api.batch.v1.CronJobList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jL
+x-kubernetes-group-version-kind)'group: batch
+kind: CronJob
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK›
+/apis/batch/v1/jobs≈ﬁ
+batch_v1!list or watch objects of kind Job*listBatchV1JobForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*JW
+<
+2005
+3
+OK-
++
+)#/definitions/io.k8s.api.batch.v1.JobList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jH
+x-kubernetes-group-version-kind%#group: batch
+kind: Job
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK™!
+./apis/batch/v1/namespaces/{namespace}/cronjobs˜ ™
+batch_v1%list or watch objects of kind CronJob*listBatchV1NamespacedCronJob2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JB" 
+#/parameters/continue-QfD61s0iB'%
+##/parameters/fieldSelector-xIcQKXFGB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCB
+#/parameters/watch-XNNPZGbKJ[
+@
+2009
+7
+OK1
+/
+-#/definitions/io.k8s.api.batch.v1.CronJobList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jL
+x-kubernetes-group-version-kind)'group: batch
+kind: CronJob
+version: v1
+"€
+batch_v1create a CronJob*createBatchV1NamespacedCronJob2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B?
+=
+;bodybody *+
+)#/definitions/io.k8s.api.batch.v1.CronJobBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†Jﬁ
+<
+2005
+3
+OK-
++
+)#/definitions/io.k8s.api.batch.v1.CronJob
+A
+201:
+8
+Created-
++
+)#/definitions/io.k8s.api.batch.v1.CronJob
+B
+202;
+9
+Accepted-
++
+)#/definitions/io.k8s.api.batch.v1.CronJob
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+jL
+x-kubernetes-group-version-kind)'group: batch
+kind: CronJob
+version: v1
+*¢
+
+batch_v1delete collection of CronJob*(deleteBatchV1CollectionNamespacedCronJob2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQB" 
+#/parameters/continue-QfD61s0iBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B'%
+##/parameters/fieldSelector-xIcQKXFGB,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCJg
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj*
+x-kubernetes-actiondeletecollection
+jL
+x-kubernetes-group-version-kind)'group: batch
+kind: CronJob
+version: v1
+J#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngÑ*
+5/apis/batch/v1/namespaces/{namespace}/cronjobs/{name} )Ò
+batch_v1read the specified CronJob*readBatchV1NamespacedCronJob2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*JW
+<
+2005
+3
+OK-
++
+)#/definitions/io.k8s.api.batch.v1.CronJob
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jL
+x-kubernetes-group-version-kind)'group: batch
+kind: CronJob
+version: v1
+§
+batch_v1replace the specified CronJob*replaceBatchV1NamespacedCronJob2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B?
+=
+;bodybody *+
+)#/definitions/io.k8s.api.batch.v1.CronJobBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†Jö
+<
+2005
+3
+OK-
++
+)#/definitions/io.k8s.api.batch.v1.CronJob
+A
+201:
+8
+Created-
++
+)#/definitions/io.k8s.api.batch.v1.CronJob
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jL
+x-kubernetes-group-version-kind)'group: batch
+kind: CronJob
+version: v1
+*Â
+batch_v1delete a CronJob*deleteBatchV1NamespacedCronJob2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOJª
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+R
+202K
+I
+Accepted=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj 
+x-kubernetes-action	delete
+jL
+x-kubernetes-group-version-kind)'group: batch
+kind: CronJob
+version: v1
+B«
+batch_v1&partially update the specified CronJob*patchBatchV1NamespacedCronJob2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJö
+<
+2005
+3
+OK-
++
+)#/definitions/io.k8s.api.batch.v1.CronJob
+A
+201:
+8
+Created-
++
+)#/definitions/io.k8s.api.batch.v1.CronJob
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jL
+x-kubernetes-group-version-kind)'group: batch
+kind: CronJob
+version: v1
+J4
+20".pathname of the CronJob"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ng”"
+</apis/batch/v1/namespaces/{namespace}/cronjobs/{name}/statusí"Å
+batch_v1$read status of the specified CronJob*"readBatchV1NamespacedCronJobStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*JW
+<
+2005
+3
+OK-
++
+)#/definitions/io.k8s.api.batch.v1.CronJob
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jL
+x-kubernetes-group-version-kind)'group: batch
+kind: CronJob
+version: v1
+¥
+batch_v1'replace status of the specified CronJob*%replaceBatchV1NamespacedCronJobStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B?
+=
+;bodybody *+
+)#/definitions/io.k8s.api.batch.v1.CronJobBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†Jö
+<
+2005
+3
+OK-
++
+)#/definitions/io.k8s.api.batch.v1.CronJob
+A
+201:
+8
+Created-
++
+)#/definitions/io.k8s.api.batch.v1.CronJob
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jL
+x-kubernetes-group-version-kind)'group: batch
+kind: CronJob
+version: v1
+B◊
+batch_v10partially update status of the specified CronJob*#patchBatchV1NamespacedCronJobStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJö
+<
+2005
+3
+OK-
++
+)#/definitions/io.k8s.api.batch.v1.CronJob
+A
+201:
+8
+Created-
++
+)#/definitions/io.k8s.api.batch.v1.CronJob
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jL
+x-kubernetes-group-version-kind)'group: batch
+kind: CronJob
+version: v1
+J4
+20".pathname of the CronJob"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngÓ 
+*/apis/batch/v1/namespaces/{namespace}/jobsø ö
+batch_v1!list or watch objects of kind Job*listBatchV1NamespacedJob2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JB" 
+#/parameters/continue-QfD61s0iB'%
+##/parameters/fieldSelector-xIcQKXFGB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCB
+#/parameters/watch-XNNPZGbKJW
+<
+2005
+3
+OK-
++
+)#/definitions/io.k8s.api.batch.v1.JobList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jH
+x-kubernetes-group-version-kind%#group: batch
+kind: Job
+version: v1
+"ø
+batch_v1create a Job*createBatchV1NamespacedJob2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B;
+9
+7bodybody *'
+%#/definitions/io.k8s.api.batch.v1.JobBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J“
+8
+2001
+/
+OK)
+'
+%#/definitions/io.k8s.api.batch.v1.Job
+=
+2016
+4
+Created)
+'
+%#/definitions/io.k8s.api.batch.v1.Job
+>
+2027
+5
+Accepted)
+'
+%#/definitions/io.k8s.api.batch.v1.Job
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+jH
+x-kubernetes-group-version-kind%#group: batch
+kind: Job
+version: v1
+*ñ
+
+batch_v1delete collection of Job*$deleteBatchV1CollectionNamespacedJob2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQB" 
+#/parameters/continue-QfD61s0iBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B'%
+##/parameters/fieldSelector-xIcQKXFGB,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCJg
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj*
+x-kubernetes-actiondeletecollection
+jH
+x-kubernetes-group-version-kind%#group: batch
+kind: Job
+version: v1
+J#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ng¥)
+1/apis/batch/v1/namespaces/{namespace}/jobs/{name}˛(·
+batch_v1read the specified Job*readBatchV1NamespacedJob2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*JS
+8
+2001
+/
+OK)
+'
+%#/definitions/io.k8s.api.batch.v1.Job
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jH
+x-kubernetes-group-version-kind%#group: batch
+kind: Job
+version: v1
+å
+batch_v1replace the specified Job*replaceBatchV1NamespacedJob2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B;
+9
+7bodybody *'
+%#/definitions/io.k8s.api.batch.v1.JobBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†Jí
+8
+2001
+/
+OK)
+'
+%#/definitions/io.k8s.api.batch.v1.Job
+=
+2016
+4
+Created)
+'
+%#/definitions/io.k8s.api.batch.v1.Job
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jH
+x-kubernetes-group-version-kind%#group: batch
+kind: Job
+version: v1
+*Ÿ
+batch_v1delete a Job*deleteBatchV1NamespacedJob2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOJª
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+R
+202K
+I
+Accepted=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj 
+x-kubernetes-action	delete
+jH
+x-kubernetes-group-version-kind%#group: batch
+kind: Job
+version: v1
+B≥
+batch_v1"partially update the specified Job*patchBatchV1NamespacedJob2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJí
+8
+2001
+/
+OK)
+'
+%#/definitions/io.k8s.api.batch.v1.Job
+=
+2016
+4
+Created)
+'
+%#/definitions/io.k8s.api.batch.v1.Job
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jH
+x-kubernetes-group-version-kind%#group: batch
+kind: Job
+version: v1
+J0
+.,"*pathname of the Job"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngè"
+8/apis/batch/v1/namespaces/{namespace}/jobs/{name}/status“!Ò
+batch_v1 read status of the specified Job*readBatchV1NamespacedJobStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*JS
+8
+2001
+/
+OK)
+'
+%#/definitions/io.k8s.api.batch.v1.Job
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jH
+x-kubernetes-group-version-kind%#group: batch
+kind: Job
+version: v1
+ú
+batch_v1#replace status of the specified Job*!replaceBatchV1NamespacedJobStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B;
+9
+7bodybody *'
+%#/definitions/io.k8s.api.batch.v1.JobBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†Jí
+8
+2001
+/
+OK)
+'
+%#/definitions/io.k8s.api.batch.v1.Job
+=
+2016
+4
+Created)
+'
+%#/definitions/io.k8s.api.batch.v1.Job
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jH
+x-kubernetes-group-version-kind%#group: batch
+kind: Job
+version: v1
+B√
+batch_v1,partially update status of the specified Job*patchBatchV1NamespacedJobStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJí
+8
+2001
+/
+OK)
+'
+%#/definitions/io.k8s.api.batch.v1.Job
+=
+2016
+4
+Created)
+'
+%#/definitions/io.k8s.api.batch.v1.Job
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jH
+x-kubernetes-group-version-kind%#group: batch
+kind: Job
+version: v1
+J0
+.,"*pathname of the Job"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngﬂ
+/apis/batch/v1/watch/cronjobsΩ÷
+batch_v1swatch individual changes to a list of CronJob. deprecated: use the 'watch' parameter with a list operation instead.*'watchBatchV1CronJobListForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jL
+x-kubernetes-group-version-kind)'group: batch
+kind: CronJob
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKœ
+/apis/batch/v1/watch/jobs± 
+batch_v1owatch individual changes to a list of Job. deprecated: use the 'watch' parameter with a list operation instead.*#watchBatchV1JobListForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jH
+x-kubernetes-group-version-kind%#group: batch
+kind: Job
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKï	
+4/apis/batch/v1/watch/namespaces/{namespace}/cronjobs‹–
+batch_v1swatch individual changes to a list of CronJob. deprecated: use the 'watch' parameter with a list operation instead.*!watchBatchV1NamespacedCronJobList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jL
+x-kubernetes-group-version-kind)'group: batch
+kind: CronJob
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKÜ
+
+;/apis/batch/v1/watch/namespaces/{namespace}/cronjobs/{name}∆	Ñ
+batch_v1Æwatch changes to an object of kind CronJob. deprecated: use the 'watch' parameter with a list operation instead, filtered to a single item with the 'fieldSelector' parameter.*watchBatchV1NamespacedCronJob2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionwatch
+jL
+x-kubernetes-group-version-kind)'group: batch
+kind: CronJob
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ4
+20".pathname of the CronJob"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKÖ	
+0/apis/batch/v1/watch/namespaces/{namespace}/jobs–ƒ
+batch_v1owatch individual changes to a list of Job. deprecated: use the 'watch' parameter with a list operation instead.*watchBatchV1NamespacedJobList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jH
+x-kubernetes-group-version-kind%#group: batch
+kind: Job
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKÚ	
+7/apis/batch/v1/watch/namespaces/{namespace}/jobs/{name}∂	¯
+batch_v1™watch changes to an object of kind Job. deprecated: use the 'watch' parameter with a list operation instead, filtered to a single item with the 'fieldSelector' parameter.*watchBatchV1NamespacedJob2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionwatch
+jH
+x-kubernetes-group-version-kind%#group: batch
+kind: Job
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ0
+.,"*pathname of the Job"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKÑ
 /apis/discovery.k8s.io/ËÂ
 	discoveryget information of a group*getDiscoveryAPIGroup2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJi
 N
@@ -3692,7 +6764,658 @@ J-+
 '#/parameters/sendInitialEvents-rLXlEK_kJ'%
 ##/parameters/shardSelector-Kgyki_3_J(&
 $#/parameters/timeoutSeconds-yvYezaOCJ
-#/parameters/watch-XNNPZGbKJ™Ñ
+#/parameters/watch-XNNPZGbKJ‰≈
+Ñ
+%io.k8s.api.apps.v1.ControllerRevision⁄"±ControllerRevision implements an immutable snapshot of state data. Clients are responsible for serializing and deserializing the objects that contain their internal state. Once a ControllerRevision has been successfully created, it can not be updated. The API Server will fail validation of all requests that attempt to mutate the Data field. ControllerRevisions may, however, be deleted. Note that, due to its use by both the DaemonSet and StatefulSet controllers for update and rollback, this object is beta. However, it may be subject to name and representation changes in future releases, and clients should not depend on its stability. It is primarily for internal use by controllers.ödata≤
+object ±
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+y
+dataq
+:#/definitions/io.k8s.apimachinery.pkg.runtime.RawExtension"3Data is the serialized representation of the state.
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+“
+metadata≈
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"ÉStandard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
+b
+revisionVint64"ARevision indicates the revision of the state represented by Data.≤	
+integer˙\
+x-kubernetes-group-version-kind97- group: apps
+  kind: ControllerRevision
+  version: v1
+
+´	
+)io.k8s.api.apps.v1.ControllerRevisionList˝"UControllerRevisionList is a resource containing a list of ControllerRevision objects.öitems≤
+object ¨
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+w
+itemsn"(Items is the list of ControllerRevisions≤
+array∫7
+5
+3#/definitions/io.k8s.api.apps.v1.ControllerRevision
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+≥
+metadata¶
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"gMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata˙`
+x-kubernetes-group-version-kind=;- group: apps
+  kind: ControllerRevisionList
+  version: v1
+
+ü
+io.k8s.api.apps.v1.DaemonSet˛"7DaemonSet represents the configuration of a daemon set.öspec≤
+object Ÿ
+
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+“
+metadata≈
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"ÉStandard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
+”
+spec 
+.#/definitions/io.k8s.api.apps.v1.DaemonSetSpec"óThe desired behavior of this daemon set. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status
+Æ
+status£
+0#/definitions/io.k8s.api.apps.v1.DaemonSetStatus"ÓThe current status of this daemon set. This data may be out of date by some window of time. Populated by the system. Read-only. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status˙S
+x-kubernetes-group-version-kind0.- group: apps
+  kind: DaemonSet
+  version: v1
+
+º
+%io.k8s.api.apps.v1.DaemonSetConditioní"IDaemonSetCondition describes the state of a DaemonSet at a certain point.≤
+object ∏
+ë
+lastTransitionTime{
+7#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Time"@Last time the condition transitioned from one status to another.
+Y
+messageN"AA human readable message indicating details about the transition.≤
+string
+F
+reason<"/The reason for the condition's last transition.≤
+string
+L
+statusB"5Status of the condition, one of True, False, Unknown.≤
+string
+1
+type)"Type of DaemonSet condition.≤
+string
+Ó
+ io.k8s.api.apps.v1.DaemonSetList…"-DaemonSetList is a collection of daemon sets.öitems≤
+object ©
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+\
+itemsS"A list of daemon sets.≤
+array∫.
+,
+*#/definitions/io.k8s.api.apps.v1.DaemonSet
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+À
+metadataæ
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"Standard list metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata˙W
+x-kubernetes-group-version-kind42- group: apps
+  kind: DaemonSetList
+  version: v1
+
+˜
+ io.k8s.api.apps.v1.DaemonSetSpec“"3DaemonSetSpec is the specification of a daemon set.öselectorötemplate≤
+object ¯
+
+í
+minReadySeconds˛int32"ËThe minimum number of seconds for which a newly created DaemonSet pod should be ready without any of its container crashing, for it to be considered available. Defaults to 0 (pod will be considered available as soon as it is ready).≤	
+integer
+ø
+revisionHistoryLimit¶int32"êThe number of old history to retain to allow rollback. This is a pointer to distinguish between explicit zero and not specified. Defaults to 10.≤	
+integer
+¡
+selector¥
+@#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.LabelSelector"ÔA label query over pods that are managed by the daemon set. Must match in order to be controlled. It must match the pod template's labels. More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/#label-selectors
+ƒ
+template∑
+0#/definitions/io.k8s.api.core.v1.PodTemplateSpec"ÇAn object that describes the pod that will be created. The DaemonSet will create exactly one copy of this pod on every node that matches the template's node selector (or on every node if no node selector is specified). The only allowed template.spec.restartPolicy value is "Always". More info: https://kubernetes.io/docs/concepts/workloads/controllers/replicationcontroller#pod-template
+ì
+updateStrategyÄ
+8#/definitions/io.k8s.api.apps.v1.DaemonSetUpdateStrategy"DAn update strategy to replace existing DaemonSet pods with new pods.
+›
+"io.k8s.api.apps.v1.DaemonSetStatus∂">DaemonSetStatus represents the current status of a daemon set.öcurrentNumberScheduledönumberMisscheduledödesiredNumberScheduledönumberReady≤
+object í
+‰
+collisionCount—int32"ªCount of hash collisions for the DaemonSet. The DaemonSet controller uses this field as a collision avoidance mechanism when it needs to create the name for the newest ControllerRevision.≤	
+integer
+¬
+
+conditions≥"LRepresents the latest available observations of a DaemonSet's current state.≤
+array∫7
+5
+3#/definitions/io.k8s.api.apps.v1.DaemonSetCondition˙'
+x-kubernetes-list-map-keys	- type
+˙ 
+x-kubernetes-list-typemap
+˙'
+x-kubernetes-patch-merge-keytype
+˙'
+x-kubernetes-patch-strategymerge
+
+„
+currentNumberScheduled»int32"≤The number of nodes that are running at least 1 daemon pod and are supposed to run the daemon pod. More info: https://kubernetes.io/docs/concepts/workloads/controllers/daemonset/≤	
+integer
+Ù
+desiredNumberScheduledŸint32"√The total number of nodes that should be running the daemon pod (including nodes correctly running the daemon pod). More info: https://kubernetes.io/docs/concepts/workloads/controllers/daemonset/≤	
+integer
+ 
+numberAvailable∂int32"†The number of nodes that should be running the daemon pod and have one or more of the daemon pod running and available (ready for at least spec.minReadySeconds)≤	
+integer
+›
+numberMisscheduled∆int32"∞The number of nodes that are running the daemon pod, but are not supposed to run the daemon pod. More info: https://kubernetes.io/docs/concepts/workloads/controllers/daemonset/≤	
+integer
+µ
+numberReady•int32"ènumberReady is the number of nodes that should be running the daemon pod and have one or more of the daemon pod running with a Ready Condition.≤	
+integer
+≈
+numberUnavailableØint32"ôThe number of nodes that should be running the daemon pod and have none of the daemon pod running and available (ready for at least spec.minReadySeconds)≤	
+integer
+l
+observedGenerationVint64"AThe most recent generation observed by the daemon set controller.≤	
+integer
+l
+updatedNumberScheduledRint32"=The total number of nodes that are running updated daemon pod≤	
+integer
+û
+*io.k8s.api.apps.v1.DaemonSetUpdateStrategyÔ"XDaemonSetUpdateStrategy is a struct used to control the update strategy for a DaemonSet.≤
+object Ü
+í
+rollingUpdateÄ
+7#/definitions/io.k8s.api.apps.v1.RollingUpdateDaemonSet"ERolling update config params. Present only if type = "RollingUpdate".
+o
+typeg"ZType of daemon set update. Can be "RollingUpdate" or "OnDelete". Default is RollingUpdate.≤
+string
+â
+
+io.k8s.api.apps.v1.DeploymentÁ	"@Deployment enables declarative updates for Pods and ReplicaSets.öspec≤
+object ∏
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+“
+metadata≈
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"ÉStandard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
+s
+speck
+/#/definitions/io.k8s.api.apps.v1.DeploymentSpec"8Specification of the desired behavior of the Deployment.
+o
+statuse
+1#/definitions/io.k8s.api.apps.v1.DeploymentStatus"0Most recently observed status of the Deployment.˙T
+x-kubernetes-group-version-kind1/- group: apps
+  kind: Deployment
+  version: v1
+
+∏
+&io.k8s.api.apps.v1.DeploymentConditionç"KDeploymentCondition describes the state of a deployment at a certain point.≤
+object ±
+ë
+lastTransitionTime{
+7#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Time"@Last time the condition transitioned from one status to another.
+v
+lastUpdateTimed
+7#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Time")The last time this condition was updated.
+Y
+messageN"AA human readable message indicating details about the transition.≤
+string
+F
+reason<"/The reason for the condition's last transition.≤
+string
+L
+statusB"5Status of the condition, one of True, False, Unknown.≤
+string
+2
+type*"Type of deployment condition.≤
+string
+ç
+!io.k8s.api.apps.v1.DeploymentListÁ"(DeploymentList is a list of Deployments.öitems≤
+object À
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+h
+items_"!Items is the list of Deployments.≤
+array∫/
+-
++#/definitions/io.k8s.api.apps.v1.Deployment
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+b
+metadataV
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"Standard list metadata.˙X
+x-kubernetes-group-version-kind53- group: apps
+  kind: DeploymentList
+  version: v1
+
+À
+!io.k8s.api.apps.v1.DeploymentSpec•"NDeploymentSpec is the specification of the desired behavior of the Deployment.öselectorötemplate≤
+object ∞
+É
+minReadySecondsÔint32"ŸMinimum number of seconds for which a newly created pod should be ready without any of its container crashing, for it to be considered available. Defaults to 0 (pod will be considered available as soon as it is ready)≤	
+integer
+@
+paused6"(Indicates that the deployment is paused.≤	
+boolean
+†
+progressDeadlineSecondsÑint32"ÓThe maximum time in seconds for a deployment to make progress before it is considered to be failed. The deployment controller will continue to process failed deployments and a condition with a ProgressDeadlineExceeded reason will be surfaced in the deployment status. Note that progress will not be estimated during the time a deployment is paused. Defaults to 600s.≤	
+integer
+í
+replicasÖint32"pNumber of desired pods. This is a pointer to distinguish between explicit zero and not specified. Defaults to 1.≤	
+integer
+√
+revisionHistoryLimit™int32"îThe number of old ReplicaSets to retain to allow rollback. This is a pointer to distinguish between explicit zero and not specified. Defaults to 10.≤	
+integer
+ˆ
+selectorÈ
+@#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.LabelSelector"§Label selector for pods. Existing ReplicaSets whose pods are selected by this will be the ones affected by this deployment. It must match the pod template's labels.
+π
+strategy¨
+3#/definitions/io.k8s.api.apps.v1.DeploymentStrategy"FThe deployment strategy to use to replace existing pods with new ones.˙,
+x-kubernetes-patch-strategyretainKeys
+
+≤
+template•
+0#/definitions/io.k8s.api.core.v1.PodTemplateSpec"qTemplate describes the pods that will be created. The only allowed template.spec.restartPolicy value is "Always".
+·
+#io.k8s.api.apps.v1.DeploymentStatusπ"HDeploymentStatus is the most recently observed status of the Deployment.≤
+object ‡
+õ
+availableReplicasÖint32"pTotal number of available non-terminating pods (ready for at least minReadySeconds) targeted by this deployment.≤	
+integer
+ﬁ
+collisionCountÀint32"µCount of hash collisions for the Deployment. The Deployment controller uses this field as a collision avoidance mechanism when it needs to create the name for the newest ReplicaSet.≤	
+integer
+ƒ
+
+conditionsµ"MRepresents the latest available observations of a deployment's current state.≤
+array∫8
+6
+4#/definitions/io.k8s.api.apps.v1.DeploymentCondition˙'
+x-kubernetes-list-map-keys	- type
+˙ 
+x-kubernetes-list-typemap
+˙'
+x-kubernetes-patch-merge-keytype
+˙'
+x-kubernetes-patch-strategymerge
+
+`
+observedGenerationJint64"5The generation observed by the deployment controller.≤	
+integer
+~
+readyReplicasmint32"XTotal number of non-terminating pods targeted by this Deployment with a Ready Condition.≤	
+integer
+Ñ
+replicasxint32"cTotal number of non-terminating pods targeted by this deployment (their labels match the selector).≤	
+integer
+⁄
+terminatingReplicas¬int32"¨Total number of terminating pods targeted by this deployment. Terminating pods have a non-null .metadata.deletionTimestamp and have not yet reached the Failed or Succeeded .status.phase.
+
+This is a beta field and requires enabling DeploymentReplicaSetTerminatingReplicas feature (enabled by default).≤	
+integer
+¡
+unavailableReplicas©int32"ìTotal number of unavailable pods targeted by this deployment. This is the total number of pods that are still required for the deployment to have 100% available capacity. They may either be pods that are running but not yet available or pods that still have not been created.≤	
+integer
+ç
+updatedReplicaszint32"eTotal number of non-terminating pods targeted by this deployment that have the desired template spec.≤	
+integer
+ì
+%io.k8s.api.apps.v1.DeploymentStrategyÈ"HDeploymentStrategy describes how to replace existing pods with new ones.≤
+object ê
+£
+rollingUpdateë
+8#/definitions/io.k8s.api.apps.v1.RollingUpdateDeployment"URolling update config params. Present only if DeploymentStrategyType = RollingUpdate.
+h
+type`"SType of deployment. Can be "Recreate" or "RollingUpdate". Default is RollingUpdate.≤
+string
+Ù
+io.k8s.api.apps.v1.ReplicaSet“"YReplicaSet ensures that a specified number of pod replicas are running at any given time.öspec≤
+object ä
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+»
+metadataª
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"˘If the Labels of a ReplicaSet are empty, they are defaulted to be the same as the Pod(s) that the ReplicaSet manages. Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
+ı
+specÏ
+/#/definitions/io.k8s.api.apps.v1.ReplicaSetSpec"∏Spec defines the specification of the desired behavior of the ReplicaSet. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status
+«
+statusº
+1#/definitions/io.k8s.api.apps.v1.ReplicaSetStatus"ÜStatus is the most recently observed status of the ReplicaSet. This data may be out of date by some window of time. Populated by the system. Read-only. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status˙T
+x-kubernetes-group-version-kind1/- group: apps
+  kind: ReplicaSet
+  version: v1
+
+∆
+&io.k8s.api.apps.v1.ReplicaSetConditionõ"LReplicaSetCondition describes the state of a replica set at a certain point.≤
+object æ
+ï
+lastTransitionTime
+7#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Time"DThe last time the condition transitioned from one status to another.
+Y
+messageN"AA human readable message indicating details about the transition.≤
+string
+F
+reason<"/The reason for the condition's last transition.≤
+string
+L
+statusB"5Status of the condition, one of True, False, Unknown.≤
+string
+3
+type+"Type of replica set condition.≤
+string
+∆	
+!io.k8s.api.apps.v1.ReplicaSetList†	".ReplicaSetList is a collection of ReplicaSets.öitems≤
+object ˛
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+¨
+items¢"dList of ReplicaSets. More info: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset≤
+array∫/
+-
++#/definitions/io.k8s.api.apps.v1.ReplicaSet
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+œ
+metadata¬
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"ÇStandard list metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds˙X
+x-kubernetes-group-version-kind53- group: apps
+  kind: ReplicaSetList
+  version: v1
+
+¸	
+!io.k8s.api.apps.v1.ReplicaSetSpec÷	"4ReplicaSetSpec is the specification of a ReplicaSet.öselector≤
+object Ü	
+É
+minReadySecondsÔint32"ŸMinimum number of seconds for which a newly created pod should be ready without any of its container crashing, for it to be considered available. Defaults to 0 (pod will be considered available as soon as it is ready)≤	
+integer
+Ò
+replicas‰int32"ŒReplicas is the number of desired pods. This is a pointer to distinguish between explicit zero and unspecified. Defaults to 1. More info: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset≤	
+integer
+˝
+selector
+@#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.LabelSelector"´Selector is a label query over pods that should match the replica count. Label keys and values that must match in order to be controlled by this replica set. It must match the pod template's labels. More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/#label-selectors
+â
+template¸
+0#/definitions/io.k8s.api.core.v1.PodTemplateSpec"«Template is the object that describes the pod that will be created if insufficient replicas are detected. More info: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/#pod-template
+ç
+#io.k8s.api.apps.v1.ReplicaSetStatusÂ"?ReplicaSetStatus represents the current status of a ReplicaSet.öreplicas≤
+object ä
+ë
+availableReplicas|int32"gThe number of available non-terminating pods (ready for at least minReadySeconds) for this replica set.≤	
+integer
+≈
+
+conditions∂"NRepresents the latest available observations of a replica set's current state.≤
+array∫8
+6
+4#/definitions/io.k8s.api.apps.v1.ReplicaSetCondition˙'
+x-kubernetes-list-map-keys	- type
+˙ 
+x-kubernetes-list-typemap
+˙'
+x-kubernetes-patch-merge-keytype
+˙'
+x-kubernetes-patch-strategymerge
+
+ú
+fullyLabeledReplicasÉint32"nThe number of non-terminating pods that have labels matching the labels of the pod template of the replicaset.≤	
+integer
+
+observedGenerationiint64"TObservedGeneration reflects the generation of the most recently observed ReplicaSet.≤	
+integer
+|
+readyReplicaskint32"VThe number of non-terminating pods targeted by this ReplicaSet with a Ready Condition.≤	
+integer
+π
+replicas¨int32"ñReplicas is the most recently observed number of non-terminating pods. More info: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset≤	
+integer
+—
+terminatingReplicasπint32"£The number of terminating pods for this replica set. Terminating pods have a non-null .metadata.deletionTimestamp and have not yet reached the Failed or Succeeded .status.phase.
+
+This is a beta field and requires enabling DeploymentReplicaSetTerminatingReplicas feature (enabled by default).≤	
+integer
+∞
+)io.k8s.api.apps.v1.RollingUpdateDaemonSetÇ"BSpec to control the desired behavior of daemon set rolling update.≤
+object Ø
+Ü
+
+maxSurge˘	
+=#/definitions/io.k8s.apimachinery.pkg.util.intstr.IntOrString"∑	The maximum number of nodes with an existing available DaemonSet pod that can have an updated DaemonSet pod during during an update. Value can be an absolute number (ex: 5) or a percentage of desired pods (ex: 10%). This can not be 0 if MaxUnavailable is 0. Absolute number is calculated from percentage by rounding up to a minimum of 1. Default value is 0. Example: when this is set to 30%, at most 30% of the total number of nodes that should be running the daemon pod (i.e. status.desiredNumberScheduled) can have their a new pod created before the old pod is marked as deleted. The update starts by launching new pods on 30% of nodes. Once an updated pod is available (Ready for at least minReadySeconds) the old DaemonSet pod on that node is marked deleted. If the old pod becomes unavailable for any reason (Ready transitions to false, is evicted, or is drained) an updated pod is immediately created on that node without considering surge limits. Allowing surge implies the possibility that the resources consumed by the daemonset on any given node can double if the readiness check fails, and so resource intensive daemonsets should take into account that they may cause evictions during disruption.
+£
+maxUnavailableê
+=#/definitions/io.k8s.apimachinery.pkg.util.intstr.IntOrString"ŒThe maximum number of DaemonSet pods that can be unavailable during the update. Value can be an absolute number (ex: 5) or a percentage of total number of DaemonSet pods at the start of the update (ex: 10%). Absolute number is calculated from percentage by rounding up. This cannot be 0 if MaxSurge is 0 Default value is 1. Example: when this is set to 30%, at most 30% of the total number of nodes that should be running the daemon pod (i.e. status.desiredNumberScheduled) can have their pods stopped for an update at any given time. The update starts by stopping at most 30% of those DaemonSet pods and then brings up new DaemonSet pods in their place. Once the new pods are available, it then proceeds onto other DaemonSet pods, thus ensuring that at least 70% of original number of DaemonSet pods are available at all times during the update.
+Ø
+*io.k8s.api.apps.v1.RollingUpdateDeploymentÄ"7Spec to control the desired behavior of rolling update.≤
+object ∏
+Â
+maxSurgeÿ
+=#/definitions/io.k8s.apimachinery.pkg.util.intstr.IntOrString"ñThe maximum number of pods that can be scheduled above the desired number of pods. Value can be an absolute number (ex: 5) or a percentage of desired pods (ex: 10%). This can not be 0 if MaxUnavailable is 0. Absolute number is calculated from percentage by rounding up. Defaults to 25%. Example: when this is set to 30%, the new ReplicaSet can be scaled up immediately when the rolling update starts, such that the total number of old and new pods do not exceed 130% of desired pods. Once old pods have been killed, new ReplicaSet can be scaled up further, ensuring that total number of pods running at any time during the update is at most 130% of desired pods.
+Õ
+maxUnavailable∫
+=#/definitions/io.k8s.apimachinery.pkg.util.intstr.IntOrString"¯The maximum number of pods that can be unavailable during the update. Value can be an absolute number (ex: 5) or a percentage of desired pods (ex: 10%). Absolute number is calculated from percentage by rounding down. This can not be 0 if MaxSurge is 0. Defaults to 25%. Example: when this is set to 30%, the old ReplicaSet can be scaled down to 70% of desired pods immediately when the rolling update starts. Once new pods are ready, old ReplicaSet can be scaled down further, followed by scaling up the new ReplicaSet, ensuring that the total number of pods available at all times during the update is at least 70% of desired pods.
+·	
+3io.k8s.api.apps.v1.RollingUpdateStatefulSetStrategy©	"kRollingUpdateStatefulSetStrategy is used to communicate parameter for RollingUpdateStatefulSetStrategyType.≤
+object ≠
+ƒ
+maxUnavailable±
+=#/definitions/io.k8s.apimachinery.pkg.util.intstr.IntOrString"ÔThe maximum number of pods that can be unavailable during the update. Value can be an absolute number (ex: 5) or a percentage of desired pods (ex: 10%). Absolute number is calculated from percentage by rounding up. This can not be 0. Defaults to 1. This field is beta-level and is enabled by default. The field applies to all pods in the range 0 to Replicas-1. That means if there is any unavailable pod in the range 0 to Replicas-1, it will be counted towards MaxUnavailable. This setting might not be effective for the OrderedReady podManagementPolicy. That policy ensures pods are created and become ready one at a time.
+„
+	partition’int32"øPartition indicates the ordinal at which the StatefulSet should be partitioned for updates. During a rolling update, all pods from ordinal Replicas-1 to Partition are updated. All pods from ordinal Partition-1 to 0 remain untouched. This is helpful in being able to do a canary based deployment. The default value is 0.≤	
+integer
+∞
+io.k8s.api.apps.v1.StatefulSetç"¢StatefulSet represents a set of pods with consistent identities. Identities are defined as:
+  - Network: A single stable DNS and hostname.
+  - Storage: As many VolumeClaims as requested.
+
+The StatefulSet guarantees that a given network identity will always map to the same storage identity.öspec≤
+object ˙
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+“
+metadata≈
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"ÉStandard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
+t
+specl
+0#/definitions/io.k8s.api.apps.v1.StatefulSetSpec"8Spec defines the desired identities of pods in this set.
+Ø
+status§
+2#/definitions/io.k8s.api.apps.v1.StatefulSetStatus"nStatus is the current status of Pods in this StatefulSet. This data may be out of date by some window of time.˙U
+x-kubernetes-group-version-kind20- group: apps
+  kind: StatefulSet
+  version: v1
+
+ƒ
+'io.k8s.api.apps.v1.StatefulSetConditionò"MStatefulSetCondition describes the state of a statefulset at a certain point.≤
+object ∫
+ë
+lastTransitionTime{
+7#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Time"@Last time the condition transitioned from one status to another.
+Y
+messageN"AA human readable message indicating details about the transition.≤
+string
+F
+reason<"/The reason for the condition's last transition.≤
+string
+L
+statusB"5Status of the condition, one of True, False, Unknown.≤
+string
+3
+type+"Type of statefulset condition.≤
+string
+á	
+"io.k8s.api.apps.v1.StatefulSetList‡"0StatefulSetList is a collection of StatefulSets.öitems≤
+object ª
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+k
+itemsb"#Items is the list of stateful sets.≤
+array∫0
+.
+,#/definitions/io.k8s.api.apps.v1.StatefulSet
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+Œ
+metadata¡
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"ÅStandard list's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata˙Y
+x-kubernetes-group-version-kind64- group: apps
+  kind: StatefulSetList
+  version: v1
+
+Ä
+&io.k8s.api.apps.v1.StatefulSetOrdinals’"aStatefulSetOrdinals describes the policy used for replica ordinal assignment in this StatefulSet.≤
+object „
+‡
+start÷int32"¿start is the number representing the first replica's index. It may be used to number replicas from an alternate index (eg: 1-indexed) over the default 0-indexed names, or to orchestrate progressive movement of replicas from one StatefulSet to another. If set, replica indices will be in the range:
+  [.spec.ordinals.start, .spec.ordinals.start + .spec.replicas).
+If unset, defaults to 0. Replica indices will be in the range:
+  [0, .spec.replicas).≤	
+integer
+ÿ
+Bio.k8s.api.apps.v1.StatefulSetPersistentVolumeClaimRetentionPolicyë"ÖStatefulSetPersistentVolumeClaimRetentionPolicy describes the policy used for PVCs created from the StatefulSet VolumeClaimTemplates.≤
+object ˙
+£
+whenDeletedì"ÖWhenDeleted specifies what happens to PVCs created from StatefulSet VolumeClaimTemplates when the StatefulSet is deleted. The default policy of `Retain` causes PVCs to not be affected by StatefulSet deletion. The `Delete` policy causes those PVCs to be deleted.≤
+string
+—
+
+whenScaled¬"¥WhenScaled specifies what happens to PVCs created from StatefulSet VolumeClaimTemplates when the StatefulSet is scaled down. The default policy of `Retain` causes PVCs to not be affected by a scaledown. The `Delete` policy causes the associated PVCs for any excess pods above the replica count to be deleted.≤
+string
+ı!
+"io.k8s.api.apps.v1.StatefulSetSpecŒ!"8A StatefulSetSpec is the specification of a StatefulSet.öselectorötemplate≤
+object Ô 
+Ç
+minReadySecondsÓint32"ÿMinimum number of seconds for which a newly created pod should be ready without any of its container crashing for it to be considered available. Defaults to 0 (pod will be considered available as soon as it is ready)≤	
+integer
+ò
+ordinalsã
+4#/definitions/io.k8s.api.apps.v1.StatefulSetOrdinals"“ordinals controls the numbering of replica indices in a StatefulSet. The default ordinals behavior assigns a "0" index to the first replica and increments the index by one for each additional replica requested.
+Ñ
+$persistentVolumeClaimRetentionPolicy€
+P#/definitions/io.k8s.api.apps.v1.StatefulSetPersistentVolumeClaimRetentionPolicy"ÜpersistentVolumeClaimRetentionPolicy describes the lifecycle of persistent volume claims created from volumeClaimTemplates. By default, all persistent volume claims are created as needed and retained until manually deleted. This policy allows the lifecycle to be altered, for example by deleting persistent volume claims when their stateful set is deleted, or when their pod is scaled down.
+π
+podManagementPolicy°"ìpodManagementPolicy controls how pods are created during initial scale up, when replacing pods on nodes, or when scaling down. The default policy is `OrderedReady`, where pods are created in increasing order (pod-0, then pod-1, etc) and the controller will wait until each pod is ready before continuing. When scaling down, the pods are removed in the opposite order. The alternative policy is `Parallel` which will create pods in parallel to match the desired scale without waiting, and on scale down will delete all pods at once.≤
+string
+è
+replicasÇint32"Ïreplicas is the desired number of replicas of the given Template. These are replicas in the sense that they are instantiations of the same Template, but individual replicas also have a consistent identity. If unspecified, defaults to 1.≤	
+integer
+≠
+revisionHistoryLimitîint32"˛revisionHistoryLimit is the maximum number of revisions that will be maintained in the StatefulSet's revision history. The revision history consists of all revisions not represented by a currently applied StatefulSetSpec version. The default value is 10.≤	
+integer
+®
+selectorõ
+@#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.LabelSelector"÷selector is a label query over pods that should match the replica count. It must match the pod template's labels. More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/#label-selectors
+˚
+serviceNameÎ"›serviceName is the name of the service that governs this StatefulSet. This service must exist before the StatefulSet, and is responsible for the network identity of the set. Pods get DNS/hostnames that follow the pattern: pod-specific-string.serviceName.default.svc.cluster.local where "pod-specific-string" is managed by the StatefulSet controller.≤
+string
+è
+templateÇ
+0#/definitions/io.k8s.api.core.v1.PodTemplateSpec"Õtemplate is the object that describes the pod that will be created if insufficient replicas are detected. Each pod stamped out by the StatefulSet will fulfill this Template, but have a unique identity from the rest of the StatefulSet. Each pod will be named with the format <statefulsetname>-<podindex>. For example, a pod in a StatefulSet named "web" with index number "3" would be named "web-3". The only allowed template.spec.restartPolicy value is "Always".
+Â
+updateStrategy“
+:#/definitions/io.k8s.api.apps.v1.StatefulSetUpdateStrategy"ìupdateStrategy indicates the StatefulSetUpdateStrategy that will be employed to update Pods in the StatefulSet when a revision is made to Template.
+§
+volumeClaimTemplatesã"õvolumeClaimTemplates is a list of claims that pods are allowed to reference. The StatefulSet controller is responsible for mapping network identities to claims in a way that maintains the identity of a pod. Every claim in this list must have at least one matching (by name) volumeMount in one container in the template. A claim in this list takes precedence over any volumes in the template, with the same name.≤
+array∫:
+8
+6#/definitions/io.k8s.api.core.v1.PersistentVolumeClaim˙#
+x-kubernetes-list-type	atomic
+
+‰
+$io.k8s.api.apps.v1.StatefulSetStatusª"@StatefulSetStatus represents the current state of a StatefulSet.öreplicas≤
+object ﬂ
+ã
+availableReplicasvint32"aTotal number of available pods (ready for at least minReadySeconds) targeted by this statefulset.≤	
+integer
+˛
+collisionCountÎint32"’collisionCount is the count of hash collisions for the StatefulSet. The StatefulSet controller uses this field as a collision avoidance mechanism when it needs to create the name for the newest ControllerRevision.≤	
+integer
+∆
+
+conditions∑"NRepresents the latest available observations of a statefulset's current state.≤
+array∫9
+7
+5#/definitions/io.k8s.api.apps.v1.StatefulSetCondition˙'
+x-kubernetes-list-map-keys	- type
+˙ 
+x-kubernetes-list-typemap
+˙'
+x-kubernetes-patch-merge-keytype
+˙'
+x-kubernetes-patch-strategymerge
+
+∞
+currentReplicasúint32"ÜcurrentReplicas is the number of Pods created by the StatefulSet controller from the StatefulSet version indicated by currentRevision.≤	
+integer
+§
+currentRevisionê"ÇcurrentRevision, if not empty, indicates the version of the StatefulSet used to generate Pods in the sequence [0,currentReplicas).≤
+string
+‹
+observedGeneration≈int64"ØobservedGeneration is the most recent generation observed for this StatefulSet. It corresponds to the StatefulSet's generation, which is updated on mutation by the API Server.≤	
+integer
+~
+readyReplicasmint32"XreadyReplicas is the number of pods created for this StatefulSet with a Ready Condition.≤	
+integer
+f
+replicasZint32"Ereplicas is the number of Pods created by the StatefulSet controller.≤	
+integer
+±
+updateRevisionû"êupdateRevision, if not empty, indicates the version of the StatefulSet used to generate Pods in the sequence [replicas-updatedReplicas,replicas)≤
+string
+Ø
+updatedReplicasõint32"ÖupdatedReplicas is the number of Pods created by the StatefulSet controller from the StatefulSet version indicated by updateRevision.≤	
+integer
+∏
+,io.k8s.api.apps.v1.StatefulSetUpdateStrategyá"œStatefulSetUpdateStrategy indicates the strategy that the StatefulSet controller will use to perform updates. It includes any additional parameters necessary to perform the update for the indicated strategy.≤
+object ¶
+π
+rollingUpdateß
+A#/definitions/io.k8s.api.apps.v1.RollingUpdateStatefulSetStrategy"bRollingUpdate is used to communicate parameters when Type is RollingUpdateStatefulSetStrategyType.
+h
+type`"SType indicates the type of the StatefulSetUpdateStrategy. Default is RollingUpdate.≤
+string
 ó
 3io.k8s.api.authorization.v1.FieldSelectorAttributesﬂ"ìFieldSelectorAttributes indicates a field limited access. Webhook authors are encouraged to * ensure rawSelector and requirements are not both set * consider the requirements field if set * not try to parse or consider the rawSelector field if set. This is to avoid another CVE-2022-2880 (i.e. getting different systems to agree on how exactly to parse a query is not something we want), see https://www.oxeye.io/resources/golang-parameter-smuggling-attack for more details. For the *SubjectAccessReview endpoints of the kube-apiserver: * If rawSelector is empty and requirements are empty, the request is not limited. * If rawSelector is present and requirements are empty, the rawSelector will be parsed and limited if the parsing succeeds. * If rawSelector is empty and requirements are present, the requirements should be honored * If rawSelector is present and requirements are present, the request is invalid.≤
 object ∫
@@ -3908,6 +7631,466 @@ incompleteŒ"øincomplete is true when the rules returned by this call are inco
 8
 6#/definitions/io.k8s.api.authorization.v1.ResourceRule˙#
 x-kubernetes-list-type	atomic
+
+Â
+io.k8s.api.autoscaling.v1.Scale¡"2Scale represents a scaling request for a resource.≤
+object •
+
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+·
+metadata‘
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"ímetadata is the standard object metadata; More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata.
+÷
+specÕ
+1#/definitions/io.k8s.api.autoscaling.v1.ScaleSpec"óspec defines the behavior of the scale. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status.
+Ë
+status›
+3#/definitions/io.k8s.api.autoscaling.v1.ScaleStatus"•status is the current status of the scale. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status. Read-only.˙V
+x-kubernetes-group-version-kind31- group: autoscaling
+  kind: Scale
+  version: v1
+
+◊
+#io.k8s.api.autoscaling.v1.ScaleSpecØ":ScaleSpec describes the attributes of a scale subresource.≤
+object e
+c
+replicasWint32"Breplicas is the desired number of instances for the scaled object.≤	
+integer
+Á
+%io.k8s.api.autoscaling.v1.ScaleStatusΩ"AScaleStatus represents the current status of a scale subresource.öreplicas≤
+object ‡
+j
+replicas^int32"Ireplicas is the actual number of observed instances of the scaled object.≤	
+integer
+Ò
+selector‰"÷selector is the label query over pods that should match the replicas count. This is same as the label selector but in the string format to avoid introspection by clients. The string will be in the same format as the query-param syntax. More info about label selectors: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/≤
+string
+‡
+io.k8s.api.batch.v1.CronJob¿":CronJob represents the configuration of a single cron job.öspec≤
+object ô
+
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+“
+metadata≈
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"ÉStandard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
+ˆ
+specÌ
+-#/definitions/io.k8s.api.batch.v1.CronJobSpec"ªSpecification of the desired behavior of a cron job, including the schedule. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status
+À
+status¿
+/#/definitions/io.k8s.api.batch.v1.CronJobStatus"åCurrent status of a cron job. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status˙R
+x-kubernetes-group-version-kind/-- group: batch
+  kind: CronJob
+  version: v1
+
+Ô
+io.k8s.api.batch.v1.CronJobListÀ")CronJobList is a collection of cron jobs.öitems≤
+object ∞
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+c
+itemsZ"items is the list of CronJobs.≤
+array∫-
++
+)#/definitions/io.k8s.api.batch.v1.CronJob
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+À
+metadataæ
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"Standard list metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata˙V
+x-kubernetes-group-version-kind31- group: batch
+  kind: CronJobList
+  version: v1
+
+ÿ
+io.k8s.api.batch.v1.CronJobSpec¥"YCronJobSpec describes how the job execution will look like and when it will actually run.öscheduleöjobTemplate≤
+object ±
+Õ
+concurrencyPolicy∑"©Specifies how to treat concurrent executions of a Job. Valid values are:
+
+- "Allow" (default): allows CronJobs to run concurrently; - "Forbid": forbids concurrent runs, skipping next run if previous run hasn't finished yet; - "Replace": cancels currently running job and replaces it with a new one≤
+string
+è
+failedJobsHistoryLimituint32"`The number of failed finished jobs to retain. Value must be non-negative integer. Defaults to 1.≤	
+integer
+Ñ
+jobTemplateu
+1#/definitions/io.k8s.api.batch.v1.JobTemplateSpec"@Specifies the job that will be created when executing a CronJob.
+]
+scheduleQ"DThe schedule in Cron format, see https://en.wikipedia.org/wiki/Cron.≤
+string
+«
+startingDeadlineSeconds´int64"ïOptional deadline in seconds for starting the job if it misses scheduled time for any reason.  Missed jobs executions will be counted as failed ones.≤	
+integer
+ó
+successfulJobsHistoryLimityint32"dThe number of successful finished jobs to retain. Value must be non-negative integer. Defaults to 3.≤	
+integer
+†
+suspendî"ÖThis flag tells the controller to suspend subsequent executions, it does not apply to already started executions.  Defaults to false.≤	
+boolean
+ﬂ
+timeZone“"ƒThe time zone name for the given schedule, see https://en.wikipedia.org/wiki/List_of_tz_database_time_zones. If not specified, this will default to the time zone of the kube-controller-manager process. The set of valid time zone names and the time zone offset is loaded from the system-wide time zone database by the API server during CronJob validation and the controller manager during execution. If no system-wide time zone database can be found a bundled version of the database is used instead. If the time zone name becomes invalid during the lifetime of a CronJob or due to a change in host configuration, the controller will stop creating new new Jobs and will create a system event with the reason UnknownTimeZone. More information can be found in https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/#time-zones≤
+string
+√
+!io.k8s.api.batch.v1.CronJobStatusù"9CronJobStatus represents the current state of a cron job.≤
+object ”
+°
+activeñ"-A list of pointers to currently running jobs.≤
+array∫4
+2
+0#/definitions/io.k8s.api.core.v1.ObjectReference˙#
+x-kubernetes-list-type	atomic
+
+ñ
+lastScheduleTimeÅ
+7#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Time"FInformation when was the last time the job was successfully scheduled.
+ì
+lastSuccessfulTime}
+7#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Time"BInformation when was the last time the job successfully completed.
+û
+io.k8s.api.batch.v1.JobÇ"1Job represents the configuration of a single job.≤
+object Ô	
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+“
+metadata≈
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"ÉStandard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
+’
+specÃ
+)#/definitions/io.k8s.api.batch.v1.JobSpec"ûSpecification of the desired behavior of a job. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status
+¬
+status∑
++#/definitions/io.k8s.api.batch.v1.JobStatus"áCurrent status of a job. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status˙N
+x-kubernetes-group-version-kind+)- group: batch
+  kind: Job
+  version: v1
+
+™
+ io.k8s.api.batch.v1.JobConditionÖ".JobCondition describes current state of a job.ötypeöstatus≤
+object ∂
+p
+lastProbeTime_
+7#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Time"$Last time the condition was checked.
+å
+lastTransitionTimev
+7#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Time";Last time the condition transit from one status to another.
+X
+messageM"@Human readable message indicating details about last transition.≤
+string
+J
+reason@"3(brief) reason for the condition's last transition.≤
+string
+L
+statusB"5Status of the condition, one of True, False, Unknown.≤
+string
+?
+type7"*Type of job condition, Complete or Failed.≤
+string
+÷
+io.k8s.api.batch.v1.JobList∂" JobList is a collection of jobs.öitems≤
+object ®
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+[
+itemsR"items is the list of Jobs.≤
+array∫)
+'
+%#/definitions/io.k8s.api.batch.v1.Job
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+À
+metadataæ
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"Standard list metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata˙R
+x-kubernetes-group-version-kind/-- group: batch
+  kind: JobList
+  version: v1
+
+Â
+.io.k8s.api.batch.v1.JobSchedulingConfiguration≤"[JobSchedulingConfiguration composes the reusable workload-aware scheduling building blocks.≤
+object ∆
+≤
+disruptionModeü
+K#/definitions/io.k8s.api.scheduling.v1alpha3.WorkloadPodGroupDisruptionMode"œDisruptionMode defines the mode in which the Job's pods can be disrupted. One of Single, All. This field is immutable after creation: it may not be added or removed, and the selected mode may not be changed.
+Ä
+resourceClaimsÌ"ÓResourceClaims defines which ResourceClaims may be shared among Pods in the Job. Pods consume the devices allocated to a PodGroup's claim by defining a claim in its own Spec.ResourceClaims that matches the PodGroup's claim exactly. The claim must have the same name and refer to the same ResourceClaim or ResourceClaimTemplate. At most 4 claims may be set, matching the limit on the resulting PodGroup. This list is immutable after creation: entries may neither be added, removed, nor modified.≤
+array∫N
+L
+J#/definitions/io.k8s.api.scheduling.v1alpha3.WorkloadPodGroupResourceClaim˙'
+x-kubernetes-list-map-keys	- name
+˙ 
+x-kubernetes-list-typemap
+˙'
+x-kubernetes-patch-merge-keyname
+˙'
+x-kubernetes-patch-strategymerge
+
+Ò
+schedulingConstraints◊
+R#/definitions/io.k8s.api.scheduling.v1alpha3.WorkloadPodGroupSchedulingConstraints"ÄSchedulingConstraints defines scheduling constraints (e.g. topology) for the Job's pods. This field is immutable after creation.
+ó
+schedulingPolicyÇ
+M#/definitions/io.k8s.api.scheduling.v1alpha3.WorkloadPodGroupSchedulingPolicy"∞SchedulingPolicy defines the scheduling policy for this Job. Exactly one of Basic or Gang must be set. This field is immutable after creation: the policy may not be added or removed. The policy variant (basic/gang) is frozen by hand-written validation; only schedulingPolicy.gang.minCount may be changed.
+ñD
+io.k8s.api.batch.v1.JobSpecˆC"7JobSpec describes how the job execution will look like.ötemplate≤
+object £C
+Ê
+activeDeadlineSecondsÃint64"∂Specifies the duration in seconds relative to the startTime that the job may be continuously active before the system tries to terminate it; value must be positive integer. If a Job is suspended (at creation or through an update), this timer will effectively be stopped and reset when the Job is resumed again.≤	
+integer
+ˇ
+backoffLimitÓint32"ÿSpecifies the number of retries before marking this job failed. Defaults to 6, unless backoffLimitPerIndex (only Indexed Job) is specified. When backoffLimitPerIndex is specified, backoffLimit defaults to 2147483647.≤	
+integer
+Å
+backoffLimitPerIndexËint32"“Specifies the limit for the number of retries within an index before marking this index as failed. When enabled the number of failures per index is kept in the pod's batch.kubernetes.io/job-index-failure-count annotation. It can only be set when Job's completionMode=Indexed, and the Pod's restart policy is Never. The field is immutable.≤	
+integer
+û
+completionModeã"˝completionMode specifies how Pod completions are tracked. It can be `NonIndexed` (default) or `Indexed`.
+
+`NonIndexed` means that the Job is considered complete when there have been .spec.completions successfully completed Pods. Each Pod completion is homologous to each other.
+
+`Indexed` means that the Pods of a Job get an associated completion index from 0 to (.spec.completions - 1), available in the annotation batch.kubernetes.io/job-completion-index. The Job is considered complete when there is one successfully completed Pod for each index. When value is `Indexed`, .spec.completions must be specified and `.spec.parallelism` must be less than or equal to 10^5. In addition, The Pod name takes the form `$(job-name)-$(index)-$(random-string)`, the Pod hostname takes the form `$(job-name)-$(index)`.
+
+More completion modes can be added in the future. If the Job controller observes a mode that it doesn't recognize, which is possible during upgrades due to version skew, the controller skips updates for the Job.≤
+string
+—
+completions¡int32"´Specifies the desired number of successfully finished pods the job should be run with.  Setting to null means that the success of any pod signals the success of all pods, and allows parallelism to have any positive value.  Setting to 1 means that parallelism is limited to 1 and the success of that pod signals the success of the job. More info: https://kubernetes.io/docs/concepts/workloads/controllers/jobs-run-to-completion/≤	
+integer
+Ê
+	managedByÿ" ManagedBy field indicates the controller that manages a Job. The k8s Job controller reconciles jobs which don't have this field at all or the field value is the reserved string `kubernetes.io/job-controller`, but skips reconciling Jobs with a custom value for this field. The value must be a valid domain-prefixed path (e.g. acme.io/foo) - all characters before the first "/" must be a valid subdomain as defined by RFC 1123. All characters trailing the first "/" must be valid HTTP Path characters as defined by RFC 3986. The value cannot exceed 63 characters. This field is immutable.≤
+string
+π
+manualSelector¶"ómanualSelector controls generation of pod labels and pod selectors. Leave `manualSelector` unset unless you are certain what you are doing. When false or unset, the system pick labels unique to this job and appends those labels to the pod template.  When true, the user is responsible for picking unique labels and specifying the selector.  Failure to pick a unique label may cause this and other jobs to not function correctly.  However, You may see `manualSelector=true` in jobs that were created with the old `extensions/v1beta1` API. More info: https://kubernetes.io/docs/concepts/workloads/controllers/jobs-run-to-completion/#specifying-your-own-pod-selector≤	
+boolean
+…
+maxFailedIndexes¥int32"ûSpecifies the maximal number of failed indexes before marking the Job as failed, when backoffLimitPerIndex is set. Once the number of failed indexes exceeds this number the entire Job is marked as Failed and its execution is terminated. When left as null the job continues execution of all of its indexes and is marked with the `Complete` Job condition. It can only be specified when backoffLimitPerIndex is set. It can be null or up to completions. It is required and must be less than or equal to 10^4 when is completions greater than 10^5.≤	
+integer
+¶
+parallelismñint32"ÄSpecifies the maximum desired number of pods the job should run at any given time. The actual number of pods running in steady state will be less than this number when ((.spec.completions - .status.successful) < .spec.parallelism), i.e. when the work left to do is less than max parallelism. More info: https://kubernetes.io/docs/concepts/workloads/controllers/jobs-run-to-completion/≤	
+integer
+Ò
+podFailurePolicy‹
+2#/definitions/io.k8s.api.batch.v1.PodFailurePolicy"•Specifies the policy of handling failed pods. In particular, it allows to specify the set of actions and conditions which need to be satisfied to take the associated action. If empty, the default behaviour applies - the counter of failed pods, represented by the jobs's .status.failed field, is incremented and it is checked against the backoffLimit. This field cannot be used in combination with restartPolicy=OnFailure.
+°
+podReplacementPolicyà"˙podReplacementPolicy specifies when to create replacement Pods. Possible values are: - TerminatingOrFailed means that we recreate pods
+  when they are terminating (has a metadata.deletionTimestamp) or failed.
+- Failed means to wait until a previously created Pod is fully terminated (has phase
+  Failed or Succeeded) before creating a replacement Pod.
+
+When using podFailurePolicy, Failed is the the only allowed value. TerminatingOrFailed and Failed are allowed values when podFailurePolicy is not in use.≤
+string
+Ã
+
+schedulingΩ
+<#/definitions/io.k8s.api.batch.v1.JobSchedulingConfiguration"¸scheduling defines the Workload-aware Scheduling configuration for this Job. When set, it specifies the scheduling policy (basic or gang), topology constraints, disruption mode, and shared resource claims. When omitted, the Job defaults to the basic scheduling policy, which behaves as standard pod-by-pod scheduling. This field is alpha-level and requires the WorkloadWithJob feature gate. This field is immutable, including whether it is set at all, only policy.gang.minCount may be changed after creation.
+ù
+selectorê
+@#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.LabelSelector"ÀA label query over pods that should match the pod count. Normally, the system sets this field for you. More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/#label-selectors
+ø
+successPolicy≠
+/#/definitions/io.k8s.api.batch.v1.SuccessPolicy"˘successPolicy specifies the policy when the Job can be declared as succeeded. If empty, the default behavior applies - the Job is declared as succeeded only when the number of succeeded pods equals to the completions. When the field is specified, it must be immutable and works only for the Indexed Jobs. Once the Job meets the SuccessPolicy, the lingering pods are terminated.
+ò
+suspendå"˝suspend specifies whether the Job controller should create Pods or not. If a Job is created with suspend set to true, no Pods are created by the Job controller. If a Job is suspended after creation (i.e. the flag goes from false to true), the Job controller will delete all active Pods associated with this Job. Users must design their workload to gracefully handle this. Suspending a Job will reset the StartTime field of the Job, effectively resetting the ActiveDeadlineSeconds timer too. Defaults to false.≤	
+boolean
+´
+templateû
+0#/definitions/io.k8s.api.core.v1.PodTemplateSpec"ÈDescribes the pod that will be created when executing a job. The only allowed template.spec.restartPolicy values are "Never" or "OnFailure". More info: https://kubernetes.io/docs/concepts/workloads/controllers/jobs-run-to-completion/
+ê
+ttlSecondsAfterFinishedÙint32"ﬁttlSecondsAfterFinished limits the lifetime of a Job that has finished execution (either Complete or Failed). If this field is set, ttlSecondsAfterFinished after the Job finishes, it is eligible to be automatically deleted. When the Job is being deleted, its lifecycle guarantees (e.g. finalizers) will be honored. If this field is unset, the Job won't be automatically deleted. If this field is set to zero, the Job becomes eligible to be deleted immediately after it finishes.≤	
+integer
+ã$
+io.k8s.api.batch.v1.JobStatusÈ#"0JobStatus represents the current state of a Job.≤
+object ®#
+•
+activeöint32"ÑThe number of pending and running pods which are not terminating (without a deletionTimestamp). The value is zero for finished jobs.≤	
+integer
+‹
+completedIndexes«"πcompletedIndexes holds the completed indexes when .spec.completionMode = "Indexed" in a text format. The indexes are represented as decimal integers separated by commas. The numbers are listed in increasing order. Three or more consecutive numbers are compressed and represented by the first and last element of the series, separated by a hyphen. For example, if the completed indexes are 1, 3, 4, 5 and 7, they are represented as "1,3-5,7".≤
+string
+¿
+completionTime≠
+7#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Time"ÒRepresents time when the job was completed. It is not guaranteed to be set in happens-before order across separate operations. It is represented in RFC3339 form and is in UTC. The completion time is set when the job finishes successfully, and only then. The value cannot be updated or removed. The value indicates the same or later point in time as the startTime field.
+
+
+conditions·"•The latest available observations of an object's current state. When a Job fails, one of the conditions will have type "Failed" and status true. When a Job is suspended, one of the conditions will have type "Suspended" and status true; when the Job is resumed, the status of this condition will become false. When a Job is completed, one of the conditions will have type "Complete" and status true.
+
+A job is considered finished when it is in a terminal condition, either "Complete" or "Failed". A Job cannot have both the "Complete" and "Failed" conditions. Additionally, it cannot be in the "Complete" and "FailureTarget" conditions. The "Complete", "Failed" and "FailureTarget" conditions cannot be disabled.
+
+More info: https://kubernetes.io/docs/concepts/workloads/controllers/jobs-run-to-completion/≤
+array∫2
+0
+.#/definitions/io.k8s.api.batch.v1.JobCondition˙#
+x-kubernetes-list-type	atomic
+˙'
+x-kubernetes-patch-merge-keytype
+˙'
+x-kubernetes-patch-strategymerge
+
+p
+failedfint32"QThe number of pods which reached phase Failed. The value increases monotonically.≤	
+integer
+ﬂ
+failedIndexesÕ"øFailedIndexes holds the failed indexes when spec.backoffLimitPerIndex is set. The indexes are represented in the text format analogous as for the `completedIndexes` field, ie. they are kept as decimal integers separated by commas. The numbers are listed in increasing order. Three or more consecutive numbers are compressed and represented by the first and last element of the series, separated by a hyphen. For example, if the failed indexes are 1, 3, 4, 5 and 7, they are represented as "1,3-5,7". The set of failed indexes cannot overlap with the set of completed indexes.≤
+string
+å
+readyÇint32"mThe number of active pods which have a Ready condition and are not terminating (without a deletionTimestamp).≤	
+integer
+
+	startTime‚
+7#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Time"¶Represents time when the job controller started processing a job. When a Job is created in the suspended state, this field is not set until the first time it is resumed. This field is reset every time a Job is resumed from suspension. It is represented in RFC3339 form and is in UTC.
+
+Once set, the field can only be removed when the job is suspended. The field cannot be modified while the job is unsuspended or finished.
+’
+	succeeded«int32"±The number of pods which reached phase Succeeded. The value increases monotonically for a given spec. However, it may decrease in reaction to scale down of elastic indexed jobs.≤	
+integer
+à
+terminatingyint32"dThe number of pods which are terminating (in phase Pending or Running and have a deletionTimestamp).≤	
+integer
+Ø
+uncountedTerminatedPodsì
+9#/definitions/io.k8s.api.batch.v1.UncountedTerminatedPods"’uncountedTerminatedPods holds the UIDs of Pods that have terminated but the job controller hasn't yet accounted for in the status counters.
+
+The job controller creates pods with a finalizer. When a pod terminates (succeeded or failed), the controller does three steps to account for it in the job status:
+
+1. Add the pod UID to the arrays in this field. 2. Remove the pod finalizer. 3. Remove the pod UID from the arrays while increasing the corresponding
+    counter.
+
+Old jobs might not be tracked using this field, in which case the field remains null. The structure is empty for finished jobs.
+‡
+#io.k8s.api.batch.v1.JobTemplateSpec∏"QJobTemplateSpec describes the data a Job should have when created from a template≤
+object ÷
+˘
+metadataÏ
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"™Standard object's metadata of the jobs created from this template. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
+◊
+specŒ
+)#/definitions/io.k8s.api.batch.v1.JobSpec"†Specification of the desired behavior of the job. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status
+“
+$io.k8s.api.batch.v1.PodFailurePolicy©"FPodFailurePolicy describes how failed pods influence the backoffLimit.örules≤
+object  
+«
+rulesΩ"ÕA list of pod failure policy rules. The rules are evaluated in order. Once a rule matches a Pod failure, the remaining of the rules are ignored. When no rule matches the Pod failure, the default handling applies - the counter of pod failures is incremented and it is checked against the backoffLimit. At most 20 elements are allowed.≤
+array∫:
+8
+6#/definitions/io.k8s.api.batch.v1.PodFailurePolicyRule˙#
+x-kubernetes-list-type	atomic
+
+˙
+:io.k8s.api.batch.v1.PodFailurePolicyOnExitCodesRequirementª"∏PodFailurePolicyOnExitCodesRequirement describes the requirement for handling a failed pod based on its container exit codes. In particular, it lookups the .state.terminated.exitCode for each app container and init container status, represented by the .status.containerStatuses and .status.initContainerStatuses fields in the Pod status, respectively. Containers completed with success (exit code 0) are excluded from the requirement check.öoperatorövalues≤
+object ›
+˘
+containerNameÁ"ŸRestricts the check for exit codes to the container with the specified name. When null, the rule applies to all containers. When specified, it should match one the container or initContainer names in the pod template.≤
+string
+ù
+operatorê"ÇRepresents the relationship between the container exit code(s) and the specified values. Containers completed with success (exit code 0) are excluded from the requirement check. Possible values are:
+
+- In: the requirement is satisfied if at least one container exit code
+  (might be multiple if there are multiple containers not restricted
+  by the 'containerName' field) is in the set of specified values.
+- NotIn: the requirement is satisfied if at least one container exit code
+  (might be multiple if there are multiple containers not restricted
+  by the 'containerName' field) is not in the set of specified values.
+Additional values are considered to be added in the future. Clients should react to an unknown operator by assuming the requirement is not satisfied.≤
+string
+æ
+values≥"ÎSpecifies the set of values. Each returned container exit code (might be multiple in case of multiple containers) is checked against this set of values with respect to the operator. The list of values must be ordered and must not contain duplicates. Value '0' cannot be used for the In operator. At least one element is required. At most 255 elements are allowed.≤
+array∫
+int32≤	
+integer˙ 
+x-kubernetes-list-typeset
+
+ò
+:io.k8s.api.batch.v1.PodFailurePolicyOnPodConditionsPatternŸ"ePodFailurePolicyOnPodConditionsPattern describes a pattern for matching an actual pod condition type.ötype≤
+object ‹
+∫
+statusØ"°Specifies the required Pod condition status. To match a pod condition it is required that the specified status equals the pod condition status. Defaults to True.≤
+string
+ú
+typeì"ÖSpecifies the required Pod condition type. To match a pod condition it is required that specified type equals the pod condition type.≤
+string
+π
+(io.k8s.api.batch.v1.PodFailurePolicyRuleå"™PodFailurePolicyRule describes how a pod failure is handled when the requirements are met. One of onExitCodes and onPodConditions, but not both, can be used in each rule.öaction≤
+object «	
+©
+actionû"êSpecifies the action taken on a pod failure when the requirements are satisfied. Possible values are:
+
+- FailJob: indicates that the pod's job is marked as Failed and all
+  running pods are terminated.
+- FailIndex: indicates that the pod's index is marked as Failed and will
+  not be restarted.
+- Ignore: indicates that the counter towards the .backoffLimit is not
+  incremented and a replacement pod is created.
+- Count: indicates that the pod is handled in the default way - the
+  counter towards the .backoffLimit is incremented.
+Additional values are considered to be added in the future. Clients should react to an unknown action by skipping the rule.≤
+string
+ì
+onExitCodesÉ
+H#/definitions/io.k8s.api.batch.v1.PodFailurePolicyOnExitCodesRequirement"7Represents the requirement on the container exit codes.
+Ç
+onPodConditionsÓ"ÏRepresents the requirement on the pod conditions. The requirement is represented as a list of pod condition patterns. The requirement is satisfied if at least one pattern matches an actual pod condition. At most 20 elements are allowed.≤
+array∫L
+J
+H#/definitions/io.k8s.api.batch.v1.PodFailurePolicyOnPodConditionsPattern˙#
+x-kubernetes-list-type	atomic
+
+Á
+!io.k8s.api.batch.v1.SuccessPolicy¡"eSuccessPolicy describes when a Job can be declared as succeeded based on the success of some indexes.örules≤
+object √
+¿
+rules∂"…rules represents the list of alternative rules for the declaring the Jobs as successful before `.status.succeeded >= .spec.completions`. Once any of the rules are met, the "SuccessCriteriaMet" condition is added, and the lingering pods are removed. The terminal state for such a Job has the "Complete" condition. Additionally, these rules are evaluated in order; Once the Job meets one of the rules, other rules are ignored. At most 20 elements are allowed.≤
+array∫7
+5
+3#/definitions/io.k8s.api.batch.v1.SuccessPolicyRule˙#
+x-kubernetes-list-type	atomic
+
+”
+%io.k8s.api.batch.v1.SuccessPolicyRule©"úSuccessPolicyRule describes rule for declaring a Job as succeeded. Each rule must have at least one of the "succeededIndexes" or "succeededCount" specified.≤
+object ˚
+
+ä
+succeededCount˜int32"·succeededCount specifies the minimal required size of the actual set of the succeeded indexes for the Job. When succeededCount is used along with succeededIndexes, the check is constrained only to the set of indexes specified by succeededIndexes. For example, given that succeededIndexes is "1-4", succeededCount is "3", and completed indexes are "1", "3", and "5", the Job isn't declared as succeeded because only "1" and "3" indexes are considered in that rules. When this field is null, this doesn't default to any value and is never evaluated at any time. When specified it needs to be a positive integer.≤	
+integer
+Î
+succeededIndexes÷"»succeededIndexes specifies the set of indexes which need to be contained in the actual set of the succeeded indexes for the Job. The list of indexes must be within 0 to ".spec.completions-1" and must not contain duplicates. At least one element is required. The indexes are represented as intervals separated by commas. The intervals can be a decimal integer or a pair of decimal integers separated by a hyphen. The number are listed in represented by the first and last element of the series, separated by a hyphen. For example, if the completed indexes are 1, 3, 4, 5 and 7, they are represented as "1,3-5,7". When this field is null, this field doesn't default to any value and is never evaluated at any time.≤
+string
+î
++io.k8s.api.batch.v1.UncountedTerminatedPods‰"rUncountedTerminatedPods holds UIDs of Pods that have terminated but haven't been accounted in Job status counters.≤
+object ·
+j
+failed`"!failed holds UIDs of failed Pods.≤
+array∫
+≤
+string˙ 
+x-kubernetes-list-typeset
+
+s
+	succeededf"'succeeded holds UIDs of succeeded Pods.≤
+array∫
+≤
+string˙ 
+x-kubernetes-list-typeset
 
 ˝
 
@@ -5509,6 +9692,24 @@ k
 string˙"
 x-kubernetes-map-type	atomic
 
+Œ
+%io.k8s.api.core.v1.ModifyVolumeStatus§"SModifyVolumeStatus represents the status object of ControllerModifyVolume operationöstatus≤
+object ∑
+ñ
+statusã"˝status is the status of the ControllerModifyVolume operation. It can be in any of following states:
+ - Pending
+   Pending indicates that the PersistentVolumeClaim cannot be modified due to unmet requirements, such as
+   the specified VolumeAttributesClass not existing.
+ - InProgress
+   InProgress indicates that the volume is being modified.
+ - Infeasible
+  Infeasible indicates that the request has been rejected as invalid by the CSI driver. To
+	  resolve the error, a valid VolumeAttributesClass needs to be specified.
+Note: New statuses can be added in the future. Consumers should check for unknown statuses and fail appropriately.≤
+string
+õ
+targetVolumeAttributesClassNamex"ktargetVolumeAttributesClassName is the name of the VolumeAttributesClass the PVC currently being reconciled≤
+string
 ß
 "io.k8s.api.core.v1.NFSVolumeSourceÄ"ÄRepresents an NFS mount that lasts the lifetime of a pod. NFS volumes do not support ownership management or SELinux relabeling.öserveröpath≤
 object ﬁ
@@ -6093,6 +10294,53 @@ apiVersion)"API version of the referent.≤
 string˙"
 x-kubernetes-map-type	atomic
 
+¬
+(io.k8s.api.core.v1.PersistentVolumeClaimï"NPersistentVolumeClaim is a user's request for and claim to a persistent volume≤
+object ÷
+
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+“
+metadata≈
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"ÉStandard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
+¯
+specÔ
+:#/definitions/io.k8s.api.core.v1.PersistentVolumeClaimSpec"∞spec defines the desired characteristics of a volume requested by a pod author. More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes#persistentvolumeclaims
+Ü
+status˚
+<#/definitions/io.k8s.api.core.v1.PersistentVolumeClaimStatus"∫status represents the current information/status of a persistent volume claim. Read-only. More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes#persistentvolumeclaims˙]
+x-kubernetes-group-version-kind:8- group: ""
+  kind: PersistentVolumeClaim
+  version: v1
+
+“
+
+1io.k8s.api.core.v1.PersistentVolumeClaimConditionú
+"BPersistentVolumeClaimCondition contains details about state of pvcötypeöstatus≤
+object π	
+~
+lastProbeTimem
+7#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Time"2lastProbeTime is the time we probed the condition.
+ß
+lastTransitionTimeê
+7#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Time"UlastTransitionTime is the time the condition transitioned from one status to another.
+g
+message\"Omessage is the human-readable message indicating details about last transition.≤
+string
+
+reasonÂ"◊reason is a unique, this should be a short, machine understandable string that gives the reason for condition's last transition. If it reports "Resizing" that means the underlying persistent volume is being resized.≤
+string
+ò
+statusç"ˇStatus is the status of the condition. Can be True, False, Unknown. More info: https://kubernetes.io/docs/reference/kubernetes-api/config-and-storage-resources/persistent-volume-claim-v1/#:~:text=state%20of%20pvc-,conditions.status,-(string)%2C%20required≤
+string
+ï
+typeå"˛Type is the type of the condition. More info: https://kubernetes.io/docs/reference/kubernetes-api/config-and-storage-resources/persistent-volume-claim-v1/#:~:text=set%20to%20%27ResizeStarted%27.-,PersistentVolumeClaimCondition,-contains%20details%20about≤
+string
 †#
 ,io.k8s.api.core.v1.PersistentVolumeClaimSpecÔ""ÅPersistentVolumeClaimSpec describes the common attributes of storage devices and allows a Source for provider-specific attributes≤
 object ‹!
@@ -6136,6 +10384,96 @@ volumeModeé"ÄvolumeMode defines what type of volume is required by the claim.
 j
 
 volumeName\"OvolumeName is the binding reference to the PersistentVolume backing this claim.≤
+string
+◊(
+.io.k8s.api.core.v1.PersistentVolumeClaimStatus§("OPersistentVolumeClaimStatus is the current status of a persistent volume claim.≤
+object ƒ'
+¯
+accessModesË"•accessModes contains the actual access modes the volume backing the PVC has. More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes#access-modes-1≤
+array∫
+≤
+string˙#
+x-kubernetes-list-type	atomic
+
+∫
+allocatedResourceStatusesú"◊allocatedResourceStatuses stores status of resource being resized for the given PVC. Key names follow standard Kubernetes label syntax. Valid values are either:
+	* Un-prefixed keys:
+		- storage - the capacity of the volume.
+	* Custom resources must use implementation-defined prefixed names such as "example.com/my-custom-resource"
+Apart from above values - keys that are unprefixed or have kubernetes.io prefix are considered reserved and hence may not be used.
+
+ClaimResourceStatus can be in any of following states:
+	- ControllerResizeInProgress:
+		State set when resize controller starts resizing the volume in control-plane.
+	- ControllerResizeFailed:
+		State set when resize has failed in resize controller with a terminal error.
+	- NodeResizePending:
+		State set when resize controller has finished resizing the volume but further resizing of
+		volume is needed on the node.
+	- NodeResizeInProgress:
+		State set when kubelet starts resizing the volume.
+	- NodeResizeFailed:
+		State set when resizing has failed in kubelet with a terminal error. Transient errors don't set
+		NodeResizeFailed.
+For example: if expanding a PVC for more capacity - this field can be one of the following states:
+	- pvc.status.allocatedResourceStatus['storage'] = "ControllerResizeInProgress"
+     - pvc.status.allocatedResourceStatus['storage'] = "ControllerResizeFailed"
+     - pvc.status.allocatedResourceStatus['storage'] = "NodeResizePending"
+     - pvc.status.allocatedResourceStatus['storage'] = "NodeResizeInProgress"
+     - pvc.status.allocatedResourceStatus['storage'] = "NodeResizeFailed"
+When this field is not set, it means that no resize operation is in progress for the given PVC.
+
+A controller that receives PVC update with previously unknown resourceName or ClaimResourceStatus should ignore the update for the purpose it was designed. For example - a controller that only is responsible for resizing capacity of the volume, should ignore PVC updates that change other valid resources associated with PVC.™
+≤
+string≤
+object˙$
+x-kubernetes-map-type	granular
+
+‡
+
+allocatedResources…
+"˘	allocatedResources tracks the resources allocated to a PVC including its capacity. Key names follow standard Kubernetes label syntax. Valid values are either:
+	* Un-prefixed keys:
+		- storage - the capacity of the volume.
+	* Custom resources must use implementation-defined prefixed names such as "example.com/my-custom-resource"
+Apart from above values - keys that are unprefixed or have kubernetes.io prefix are considered reserved and hence may not be used.
+
+Capacity reported here may be larger than the actual capacity when a volume expansion operation is requested. For storage quota, the larger value from allocatedResources and PVC.spec.resources is used. If allocatedResources is not set, PVC.spec.resources alone is used for quota calculation. If a volume expansion capacity request is lowered, allocatedResources is only lowered if there are no expansion operations in progress and if the actual volume capacity is equal or lower than the requested capacity.
+
+A controller that receives PVC update with previously unknown resourceName should ignore the update for the purpose it was designed. For example - a controller that only is responsible for resizing capacity of the volume, should ignore PVC updates that change other valid resources associated with PVC.™?
+=
+;#/definitions/io.k8s.apimachinery.pkg.api.resource.Quantity≤
+object
+û
+capacityë"Bcapacity represents the actual resources of the underlying volume.™?
+=
+;#/definitions/io.k8s.apimachinery.pkg.api.resource.Quantity≤
+object
+°
+
+conditionsí"ûconditions is the current Condition of persistent volume claim. If underlying persistent volume is being resized then the Condition will be set to 'Resizing'.≤
+array∫C
+A
+?#/definitions/io.k8s.api.core.v1.PersistentVolumeClaimCondition˙'
+x-kubernetes-list-map-keys	- type
+˙ 
+x-kubernetes-list-typemap
+˙'
+x-kubernetes-patch-merge-keytype
+˙'
+x-kubernetes-patch-strategymerge
+
+È
+ currentVolumeAttributesClassNameƒ"∂currentVolumeAttributesClassName is the current name of the VolumeAttributesClass the PVC is using. When unset, there is no VolumeAttributeClass applied to this PersistentVolumeClaim≤
+string
+≥
+healthStatus¢
+3#/definitions/io.k8s.api.core.v1.VolumeHealthStatus"khealthStatus contains the latest controller-reported health information for the volume bound to this claim.
+Î
+modifyVolumeStatus‘
+3#/definitions/io.k8s.api.core.v1.ModifyVolumeStatus"úModifyVolumeStatus represents the status object of ControllerModifyVolume operation. When this is unset, there is no ModifyVolume operation being attempted.
+R
+phaseI"<phase represents the current phase of PersistentVolumeClaim.≤
 string
 √
 0io.k8s.api.core.v1.PersistentVolumeClaimTemplateé"sPersistentVolumeClaimTemplate is used to produce PersistentVolumeClaim objects as part of an EphemeralVolumeSource.öspec≤
@@ -6958,6 +11296,15 @@ v
 ˙ 
 x-kubernetes-list-typemap
 
+∑
+"io.k8s.api.core.v1.PodTemplateSpecê"QPodTemplateSpec describes the data a pod should have when created from a template≤
+object Æ
+“
+metadata≈
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"ÉStandard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
+÷
+specÕ
+(#/definitions/io.k8s.api.core.v1.PodSpec"†Specification of the desired behavior of the pod. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status
 µ
 "io.k8s.api.core.v1.PodVolumeHealthé"xPodVolumeHealth contains health information for a volume used by a pod, reported by the CSI node plugin via the kubelet.öname≤
 object ˛
@@ -8009,6 +12356,26 @@ u
 Ö
 status˙"Ïstatus is the machine-parseable health category. Possible values: - "Inaccessible": the volume cannot be accessed. - "DataLoss": data loss has been detected on the volume. - "Degraded": the volume is functioning with reduced capability.≤
 string
+Ì
+%io.k8s.api.core.v1.VolumeHealthStatus√"bVolumeHealthStatus contains health information for a volume reported by the CSI controller plugin.≤
+object –
+∞
+healthConditionsõ"£conditions is the set of adverse conditions reported by the CSI controller plugin. An empty list means no adverse condition. At most 16 conditions may be reported.≤
+array∫:
+8
+6#/definitions/io.k8s.api.core.v1.VolumeHealthCondition˙2
+x-kubernetes-list-map-keys- status
+- reason
+˙ 
+x-kubernetes-list-typemap
+˙)
+x-kubernetes-patch-merge-key	status
+˙'
+x-kubernetes-patch-strategymerge
+
+ö
+lastTransitionTimeÉ
+7#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Time"HlastTransitionTime is when the current set of conditions first appeared.
 ¬
 io.k8s.api.core.v1.VolumeMountü"@VolumeMount describes a mounting of a Volume within a container.önameö	mountPath≤
 object ª
@@ -8322,6 +12689,75 @@ b
 :
 name2"%name represents the name of the zone.≤
 string
+÷
+1io.k8s.api.scheduling.v1alpha3.TopologyConstraint†"@TopologyConstraint defines a topology constraint for a PodGroup.ökey≤
+object …
+∆
+keyæ"∞key specifies the key of the node label representing the topology domain. All pods within the PodGroup must be colocated within the same domain instance. Different PodGroups can land on different domain instances even if they derive from the same PodGroupTemplate. Examples: "topology.kubernetes.io/rack"≤
+string
+≥
+@io.k8s.api.scheduling.v1alpha3.WorkloadPodGroupAllDisruptionModeo"bWorkloadPodGroupAllDisruptionMode indicates that all pods in the group must be disrupted together.≤
+object
+≠
+Dio.k8s.api.scheduling.v1alpha3.WorkloadPodGroupBasicSchedulingPolicye"XWorkloadPodGroupBasicSchedulingPolicy indicates standard Kubernetes scheduling behavior.≤
+object
+Ú
+=io.k8s.api.scheduling.v1alpha3.WorkloadPodGroupDisruptionMode∞"yWorkloadPodGroupDisruptionMode defines how individual pods within a group can be disrupted. Exactly one mode must be set.≤
+object Œ
+û
+allñ
+N#/definitions/io.k8s.api.scheduling.v1alpha3.WorkloadPodGroupAllDisruptionMode"Dall specifies that all pods in the group must be disrupted together.
+™
+singleü
+Q#/definitions/io.k8s.api.scheduling.v1alpha3.WorkloadPodGroupSingleDisruptionMode"Jsingle specifies that pods can be disrupted independently from each other.˙U
+x-kubernetes-unions><- fields-to-discriminateBy:
+    all: All
+    single: Single
+
+é
+Cio.k8s.api.scheduling.v1alpha3.WorkloadPodGroupGangSchedulingPolicy∆"aWorkloadPodGroupGangSchedulingPolicy defines the parameters for gang (all-or-nothing) scheduling.≤
+object ‘
+—
+minCountƒint32"ÆminCount is the minimum number of pods that must be scheduled at the same time for the scheduler to admit the entire group. This field is optional. If it is not specified, the controller should inject a context-specific sane default (e.g., parallelism for a Job). If set, it must be a positive integer.≤	
+integer
+≤
+<io.k8s.api.scheduling.v1alpha3.WorkloadPodGroupResourceClaimÒ"jWorkloadPodGroupResourceClaim references a dynamic resource claim that is shared across pods in the group.öname≤
+object Ô
+É
+name{"nname uniquely identifies this resource claim inside the group. This field is required. It must be a DNS_LABEL.≤
+string
+·
+resourceClaimNameÀ"ΩresourceClaimName is the name of a ResourceClaim object in the same namespace. This field is optional. If it is not specified, no resource claim is used. If set, it must be a DNS subdomain.≤
+string
+Ç
+resourceClaimTemplateName‰"÷resourceClaimTemplateName is the name of a ResourceClaimTemplate object in the same namespace. This field is optional. If it is not specified, no resource claim template is used. If set, it must be a DNS subdomain.≤
+string
+«
+Dio.k8s.api.scheduling.v1alpha3.WorkloadPodGroupSchedulingConstraints˛"bWorkloadPodGroupSchedulingConstraints defines leaf-level scheduling constraints, such as topology.≤
+object ã
+à
+topology˚"Çtopology specifies desired topological placements for all pods within the pod group. If unset, no topology placement is requested.≤
+array∫C
+A
+?#/definitions/io.k8s.api.scheduling.v1alpha3.TopologyConstraint˙#
+x-kubernetes-list-type	atomic
+
+ë
+?io.k8s.api.scheduling.v1alpha3.WorkloadPodGroupSchedulingPolicyÕ"îWorkloadPodGroupSchedulingPolicy defines the scheduling policy for a group of pods managed by a workload controller. Exactly one policy must be set.≤
+object œ
+∏
+basicÆ
+R#/definitions/io.k8s.api.scheduling.v1alpha3.WorkloadPodGroupBasicSchedulingPolicy"Xbasic specifies that standard, pod-by-pod Kubernetes scheduling behavior should be used.
+ë
+gangà
+Q#/definitions/io.k8s.api.scheduling.v1alpha3.WorkloadPodGroupGangSchedulingPolicy"3gang specifies all-or-nothing scheduling semantics.˙U
+x-kubernetes-unions><- fields-to-discriminateBy:
+    basic: Basic
+    gang: Gang
+
+∑
+Cio.k8s.api.scheduling.v1alpha3.WorkloadPodGroupSingleDisruptionModep"cWorkloadPodGroupSingleDisruptionMode indicates that individual pods can be disrupted independently.≤
+object
 û
 -io.k8s.apimachinery.pkg.api.resource.QuantityÏ"ﬁQuantity is a fixed-point representation of a number. It provides convenient marshaling/unmarshaling in JSON and YAML, in addition to String() and AsInt64() accessors.
 

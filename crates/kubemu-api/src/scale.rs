@@ -1,0 +1,184 @@
+//! The `scale` subresource of Deployments, ReplicaSets and StatefulSets:
+//! an `autoscaling/v1` Scale view of `spec.replicas`, as upstream's
+//! `ScaleREST` (`pkg/registry/apps/*/storage`) serves it. Writing a Scale
+//! sets `spec.replicas` and goes through the resource's own update, so
+//! its strategy, validation and preconditions apply.
+
+use serde_json::{Value, json};
+
+use crate::http::{HttpRequest, HttpResponse, body_type};
+use crate::object::{self as o, key};
+use crate::status::{ApiError, ApiResult, Cause};
+use crate::{Api, Ctx};
+
+/// `labels.Selector.String()` of a `metav1.LabelSelector`: requirements
+/// sorted by key, values sorted; empty for a missing or empty selector.
+pub fn selector_string(sel: &Value) -> String {
+    let mut reqs: Vec<(String, String)> = Vec::new();
+    if let Some(m) = sel["matchLabels"].as_object() {
+        for (k, v) in m {
+            reqs.push((k.clone(), format!("{k}={}", v.as_str().unwrap_or(""))));
+        }
+    }
+    for e in sel["matchExpressions"].as_array().into_iter().flatten() {
+        let k = e["key"].as_str().unwrap_or("");
+        let mut vals: Vec<&str> = e["values"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        vals.sort_unstable();
+        vals.dedup();
+        let s = match e["operator"].as_str().unwrap_or("") {
+            "In" => format!("{k} in ({})", vals.join(",")),
+            "NotIn" => format!("{k} notin ({})", vals.join(",")),
+            "Exists" => k.to_owned(),
+            "DoesNotExist" => format!("!{k}"),
+            _ => continue,
+        };
+        reqs.push((k.to_owned(), s));
+    }
+    // A stable sort by key, as Go's `sort.Sort(ByKey)` leaves equal keys
+    // in insertion order for these small lists.
+    reqs.sort_by(|a, b| a.0.cmp(&b.0));
+    reqs.into_iter()
+        .map(|(_, s)| s)
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// The Scale of a stored object.
+fn to_scale(obj: &Value) -> Value {
+    let m = &obj["metadata"];
+    let mut meta = json!({});
+    for f in [
+        "name",
+        "namespace",
+        "uid",
+        "resourceVersion",
+        "creationTimestamp",
+    ] {
+        if let Some(v) = m.get(f) {
+            meta[f] = v.clone();
+        }
+    }
+    let mut status = json!({"replicas": obj["status"]["replicas"].as_i64().unwrap_or(0)});
+    let sel = selector_string(&obj["spec"]["selector"]);
+    if !sel.is_empty() {
+        status["selector"] = json!(sel);
+    }
+    json!({
+        "kind": "Scale",
+        "apiVersion": "autoscaling/v1",
+        "metadata": meta,
+        "spec": {"replicas": obj["spec"]["replicas"].as_i64().unwrap_or(0)},
+        "status": status,
+    })
+}
+
+impl Api {
+    /// GET, PUT or PATCH of `<resource>/<name>/scale`.
+    pub(crate) fn scale(
+        &mut self,
+        ctx: &Ctx<'_>,
+        verb: &str,
+        req: &HttpRequest,
+    ) -> ApiResult<HttpResponse> {
+        let name = ctx.name.clone().unwrap_or_default();
+        let current = self
+            .cluster(ctx.cluster)?
+            .get(&key(ctx.r, ctx.ns(), &name))
+            .map(|o| (*o.value).clone())
+            .ok_or_else(|| ApiError::not_found(ctx.subject(&name)))?;
+        let old = to_scale(&current);
+        let scale = match verb {
+            "get" => return Ok(HttpResponse::json(200, old)),
+            "update" => serde_json::from_slice::<Value>(&req.body).map_err(|e| {
+                ApiError::bad_request(format!("couldn't get version/kind; json parse error: {e}"))
+            })?,
+            _ => {
+                let patch: Value = serde_json::from_slice(&req.body)
+                    .map_err(|e| ApiError::bad_request(format!("error decoding patch: {e}")))?;
+                match body_type(req.content_type.as_deref()).as_str() {
+                    "application/json-patch+json" => kubemu_patch::json_patch(&old, &patch)
+                        .map_err(|e| ApiError::unprocessable(e.to_string()))?,
+                    "application/merge-patch+json" => kubemu_patch::merge_patch(&old, &patch)
+                        .map_err(|e| ApiError::bad_request(e.to_string()))?,
+                    "application/strategic-merge-patch+json" => {
+                        let schema =
+                            kubemu_api_types::Schema::definition("io.k8s.api.autoscaling.v1.Scale")
+                                .expect("served with the scale subresource");
+                        kubemu_patch::strategic_merge_patch(&old, &patch, schema)
+                            .map_err(|e| ApiError::unprocessable(e.to_string()))?
+                    }
+                    other => {
+                        return Err(ApiError::unsupported_media_type(format!(
+                            "the body of the request was in an unknown format ({other}) - accepted media types include: application/json-patch+json, application/merge-patch+json, application/strategic-merge-patch+json"
+                        )));
+                    }
+                }
+            }
+        };
+        let replicas = &scale["spec"]["replicas"];
+        let n = match replicas {
+            Value::Null => 0,
+            v => v.as_i64().ok_or_else(|| {
+                ApiError::bad_request(format!(
+                    "Scale in version \"v1\" cannot be handled as a Scale: spec.replicas: expected an integer, got {v}"
+                ))
+            })?,
+        };
+        if n < 0 {
+            return Err(ApiError::invalid(
+                "Scale",
+                "autoscaling",
+                &name,
+                vec![Cause {
+                    reason: "FieldValueInvalid",
+                    message: format!("Invalid value: {n}: must be greater than or equal to 0"),
+                    field: "spec.replicas".into(),
+                }],
+            ));
+        }
+        let mut obj = current;
+        obj["spec"]["replicas"] = json!(n);
+        // The Scale's resourceVersion, if any, is the update's precondition.
+        match o::resource_version(&scale).filter(|s| !s.is_empty()) {
+            Some(rv) => o::meta_mut(&mut obj).insert("resourceVersion".into(), json!(rv)),
+            None => o::meta_mut(&mut obj).remove("resourceVersion"),
+        };
+        let main = Ctx {
+            cluster: ctx.cluster,
+            r: ctx.r,
+            namespace: ctx.namespace.clone(),
+            name: ctx.name.clone(),
+            subresource: None,
+            query: ctx.query.clone(),
+        };
+        let resp = self.update_value(&main, obj, Vec::new(), None)?;
+        let stored = resp.value().unwrap_or_default();
+        Ok(HttpResponse::json(200, to_scale(&stored)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selector_strings() {
+        assert_eq!(selector_string(&Value::Null), "");
+        assert_eq!(
+            selector_string(&json!({
+                "matchLabels": {"b": "2", "a": "1"},
+                "matchExpressions": [
+                    {"key": "env", "operator": "NotIn", "values": ["prod", "dev"]},
+                    {"key": "c", "operator": "Exists"},
+                    {"key": "z", "operator": "DoesNotExist"},
+                ],
+            })),
+            "a=1,b=2,c,env notin (dev,prod),!z"
+        );
+    }
+}

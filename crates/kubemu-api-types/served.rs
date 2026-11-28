@@ -36,7 +36,46 @@ const fn core(
     }
 }
 
-/// T0 (M1).
+/// `apps/v1`; every kind but ControllerRevision is in category `all`.
+const fn apps(
+    kind: &'static str,
+    plural: &'static str,
+    short_names: &'static [&'static str],
+    subresources: &'static [&'static str],
+) -> Served {
+    Served {
+        group: "apps",
+        version: "v1",
+        kind,
+        plural,
+        short_names,
+        categories: if subresources.is_empty() {
+            &[]
+        } else {
+            &["all"]
+        },
+        subresources,
+    }
+}
+
+/// `batch/v1`: in category `all`, with `/status`.
+const fn batch(
+    kind: &'static str,
+    plural: &'static str,
+    short_names: &'static [&'static str],
+) -> Served {
+    Served {
+        group: "batch",
+        version: "v1",
+        kind,
+        plural,
+        short_names,
+        categories: &["all"],
+        subresources: &["status"],
+    }
+}
+
+/// T0 (M1), then T1 (M2).
 pub const SERVED: &[Served] = &[
     core("ConfigMap", "configmaps", &["cm"], &[], &[]),
     core("Endpoints", "endpoints", &["ep"], &[], &[]),
@@ -73,6 +112,24 @@ pub const SERVED: &[Served] = &[
         categories: &[],
         subresources: &[],
     },
+    // T1 (M2).
+    apps("ControllerRevision", "controllerrevisions", &[], &[]),
+    apps("DaemonSet", "daemonsets", &["ds"], &["status"]),
+    apps(
+        "Deployment",
+        "deployments",
+        &["deploy"],
+        &["scale", "status"],
+    ),
+    apps("ReplicaSet", "replicasets", &["rs"], &["scale", "status"]),
+    apps(
+        "StatefulSet",
+        "statefulsets",
+        &["sts"],
+        &["scale", "status"],
+    ),
+    batch("CronJob", "cronjobs", &["cj"]),
+    batch("Job", "jobs", &[]),
     Served {
         group: "discovery.k8s.io",
         version: "v1",

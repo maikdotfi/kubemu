@@ -82,13 +82,19 @@ pub fn api_resource_list(group: &str, version: &str) -> ApiResult<Value> {
         }
         out.push(e);
         for s in r.subresources {
-            out.push(json!({
+            let mut e = json!({
                 "name": format!("{}/{}", r.plural, s.name),
                 "singularName": "",
                 "namespaced": r.namespaced,
                 "kind": r.kind,
                 "verbs": s.verbs,
-            }));
+            });
+            if s.name == "scale" {
+                e["group"] = json!("autoscaling");
+                e["version"] = json!("v1");
+                e["kind"] = json!("Scale");
+            }
+            out.push(e);
         }
     }
     let gv = if group.is_empty() {
@@ -118,7 +124,14 @@ fn aggregated_resource(r: &ResourceInfo) -> Value {
         e["subresources"] = r
             .subresources
             .iter()
-            .map(|s| json!({"subresource": s.name, "responseKind": kind, "verbs": s.verbs}))
+            .map(|s| {
+                let kind = if s.name == "scale" {
+                    json!({"group": "autoscaling", "version": "v1", "kind": "Scale"})
+                } else {
+                    kind.clone()
+                };
+                json!({"subresource": s.name, "responseKind": kind, "verbs": s.verbs})
+            })
             .collect();
     }
     e
@@ -245,6 +258,17 @@ mod tests {
             .collect();
         assert!(names.contains(&"pods") && names.contains(&"pods/status"));
         assert!(!names.contains(&"deployments"));
+        let apps = api_resource_list("apps", "v1").unwrap();
+        let scale = apps["resources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["name"] == "deployments/scale")
+            .unwrap();
+        assert_eq!(
+            (&scale["group"], &scale["version"], &scale["kind"]),
+            (&json!("autoscaling"), &json!("v1"), &json!("Scale"))
+        );
         let groups = api_group_list();
         let names: Vec<&str> = groups["groups"]
             .as_array()
@@ -252,9 +276,12 @@ mod tests {
             .iter()
             .map(|g| g["name"].as_str().unwrap())
             .collect();
-        assert_eq!(names, ["authorization.k8s.io", "discovery.k8s.io"]);
-        assert!(api_group("apps").is_err());
-        assert!(api_resource_list("apps", "v1").is_err());
+        assert_eq!(
+            names,
+            ["apps", "authorization.k8s.io", "batch", "discovery.k8s.io"]
+        );
+        assert!(api_group("networking.k8s.io").is_err());
+        assert!(api_resource_list("apps", "v2").is_err());
     }
 
     #[test]
@@ -290,7 +317,8 @@ mod tests {
             .unwrap();
         assert!(url.starts_with("/openapi/v3/api/v1?hash="));
         assert!(openapi_v3(Some("api/v1")).unwrap().value().unwrap()["components"].is_object());
-        assert!(openapi_v3(Some("apis/apps/v1")).is_err());
+        assert!(openapi_v3(Some("apis/apps/v1")).is_ok());
+        assert!(openapi_v3(Some("apis/networking.k8s.io/v1")).is_err());
         assert_eq!(version()["minor"], "37");
     }
 }

@@ -370,7 +370,7 @@ impl Api {
 
     /// The shared tail of update and patch. `patched_from` is the
     /// resourceVersion a patch was applied to.
-    fn update_value(
+    pub(crate) fn update_value(
         &mut self,
         ctx: &Ctx<'_>,
         mut obj: Value,
@@ -590,7 +590,7 @@ impl Api {
 
         let mut obj = (*old).clone();
         let mut fins = o::finalizers(&obj);
-        if let Some(f) = opts.propagation_finalizer()
+        if let Some(f) = opts.propagation_finalizer(r)
             && !fins.iter().any(|x| x == f)
         {
             fins.push(f.to_owned());
@@ -801,9 +801,10 @@ impl DeleteOptions {
     }
 
     /// The finalizer the requested propagation adds, if any.
-    fn propagation_finalizer(&self) -> Option<&'static str> {
+    fn propagation_finalizer(&self, r: &ResourceInfo) -> Option<&'static str> {
         match (self.propagation.as_deref(), self.orphan_dependents) {
             (Some("Orphan"), _) | (None, Some(true)) => Some("orphan"),
+            (None, None) if strategy::orphans_by_default(r) => Some("orphan"),
             (Some("Foreground"), _) => Some("foregroundDeletion"),
             _ => None,
         }

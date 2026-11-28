@@ -65,6 +65,16 @@ pub fn invalid_json(field: &str, value: &serde_json::Value, detail: &str) -> Cau
     )
 }
 
+/// `field.Invalid` with a value already rendered as Go's JSON (struct
+/// fields in declaration order, which a JSON map would sort).
+pub fn invalid_raw(field: &str, value: &str, detail: &str) -> Cause {
+    cause(
+        "FieldValueInvalid",
+        field,
+        with_detail(format!("Invalid value: {value}"), detail),
+    )
+}
+
 /// `field.Invalid` with a number (printed bare).
 pub fn invalid_num(field: &str, value: impl Display, detail: &str) -> Cause {
     cause(

@@ -317,7 +317,13 @@ mod tests {
 
         let eps = resource_for_kind("discovery.k8s.io", "v1", "EndpointSlice").unwrap();
         assert_eq!(eps.api_version(), "discovery.k8s.io/v1");
-        assert!(resource("apps", "v1", "deployments").is_none());
+        let deploy = resource("apps", "v1", "deployments").unwrap();
+        assert_eq!(deploy.short_names, ["deploy"]);
+        assert_eq!(
+            deploy.subresource("scale").unwrap().verbs,
+            ["get", "patch", "update"]
+        );
+        assert!(resource("networking.k8s.io", "v1", "ingresses").is_none());
     }
 
     #[test]
@@ -366,14 +372,19 @@ mod tests {
         let v2 = |s: &str| OPENAPI_V2.contains(s);
         assert!(v2("\"/api/v1/namespaces/{namespace}/pods/{name}/status\""));
         assert!(!v2("\"/api/v1/namespaces/{namespace}/pods/{name}/exec\""));
-        assert!(!v2("/apis/apps/v1"));
-        assert!(!v2("io.k8s.api.apps.v1.Deployment\""));
+        assert!(v2(
+            "\"/apis/apps/v1/namespaces/{namespace}/deployments/{name}/scale\""
+        ));
+        assert!(!v2("/apis/networking.k8s.io/v1"));
+        assert!(!v2("io.k8s.api.networking.v1.Ingress\""));
         let paths: Vec<&str> = OPENAPI_V3.iter().map(|d| d.path).collect();
         assert_eq!(
             paths,
             [
                 "api/v1",
+                "apis/apps/v1",
                 "apis/authorization.k8s.io/v1",
+                "apis/batch/v1",
                 "apis/discovery.k8s.io/v1"
             ]
         );
