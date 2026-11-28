@@ -26,11 +26,14 @@
 //!
 //! The scheduler lives in `kubemu-scheduler`.
 
+pub mod deployment;
 pub mod endpoints;
 pub mod gc;
 pub mod kubelet;
 pub mod namespace;
+pub mod replicaset;
 pub mod serviceaccount;
+pub mod workload;
 
 use std::fmt;
 
@@ -157,6 +160,8 @@ pub fn standard(
             pod_cidr,
         )),
         Box::new(endpoints::EndpointsController),
+        Box::new(deployment::DeploymentController::new(env.clone())),
+        Box::new(replicaset::ReplicaSetController::new(env.clone())),
     ]
 }
 

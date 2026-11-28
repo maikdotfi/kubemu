@@ -50,6 +50,27 @@ pub fn rfc3339(unix: u64) -> String {
     )
 }
 
+/// Unix seconds of a `YYYY-MM-DDTHH:MM:SSZ` timestamp (fractions and
+/// offsets ignored; `metav1.Time` is UTC to the second).
+pub fn parse_rfc3339(s: &str) -> Option<u64> {
+    let b = s.as_bytes();
+    if b.len() < 20 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' {
+        return None;
+    }
+    let num = |r: std::ops::Range<usize>| s.get(r)?.parse::<i64>().ok();
+    let (y, m, d) = (num(0..4)?, num(5..7)?, num(8..10)?);
+    let (hh, mm, ss) = (num(11..13)?, num(14..16)?, num(17..19)?);
+    // Howard Hinnant's days_from_civil.
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    u64::try_from(days * 86_400 + hh * 3600 + mm * 60 + ss).ok()
+}
+
 /// `generateName` suffix: five characters from the apiserver's alphabet
 /// (no vowels, no confusable digits).
 pub fn name_suffix(env: &Env) -> String {
@@ -91,6 +112,11 @@ mod tests {
         assert_eq!(rfc3339(0), "1970-01-01T00:00:00Z");
         assert_eq!(rfc3339(1_735_689_600), "2025-01-01T00:00:00Z");
         assert_eq!(rfc3339(951_782_400 + 3661), "2000-02-29T01:01:01Z");
+        for t in [0, 951_782_400 + 3661, 4_102_444_799, 1_764_288_000] {
+            assert_eq!(parse_rfc3339(&rfc3339(t)), Some(t));
+        }
+        assert_eq!(parse_rfc3339("2026-11-28T12:00:00.5Z"), Some(1_795_867_200));
+        assert_eq!(parse_rfc3339("yesterday"), None);
     }
 
     #[test]

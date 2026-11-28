@@ -128,6 +128,8 @@ pub fn owner_refs(v: &Value) -> &[Value] {
         .map_or(&[], Vec::as_slice)
 }
 
+pub use crate::meta::{parse_rfc3339, rfc3339};
+
 /// The Env's wall clock as `metav1.Time` (RFC 3339, seconds).
 pub fn rfc3339_now(env: &kubemu_env::Env) -> String {
     crate::meta::now_rfc3339(env)

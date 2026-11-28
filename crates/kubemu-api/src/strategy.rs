@@ -254,7 +254,16 @@ pub fn prepare_for_update(r: &ResourceInfo, new: &mut Value, old: &Value, sub: O
     }
     if sub == Some("status") {
         let s = new.get("status").cloned();
+        // A Deployment's status strategy keeps the request's annotations
+        // (its controller records the revision there without bumping
+        // the generation).
+        let annotations = is(r, "apps", "deployments")
+            .then(|| new["metadata"].get("annotations").cloned())
+            .flatten();
         *new = old.clone();
+        if let Some(a) = annotations {
+            meta_mut(new).insert("annotations".into(), a);
+        }
         match s {
             Some(s) => new["status"] = s,
             None => {
