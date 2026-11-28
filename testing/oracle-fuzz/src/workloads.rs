@@ -17,6 +17,35 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("batch", "CronJob", "cronjobs"),
 ];
 
+/// CronJob schedules, valid and not: robfig/cron's standard parser.
+const SCHEDULES: &[&str] = &[
+    "0 9 * * MON-FRI",
+    "*/15 0-6,22-23 1,15 jan-Jun ?",
+    "@hourly",
+    "@daily",
+    "@every 1h30m",
+    "@every 1x",
+    "@every",
+    "@weekdays",
+    "60 * * * *",
+    "* * 0 * *",
+    "5-1 * * * *",
+    "*/0 * * * *",
+    "1-2-3 * * * *",
+    "1/2/3 * * * *",
+    "x * * * *",
+    "* * * * FOO",
+    "99999999999999999999 * * * *",
+    "-5 * * * *",
+    "* * * *",
+    "* * * * * *",
+    "TZ=UTC 0 * * * *",
+    "CRON_TZ=UTC",
+    "TZ=a..b * * * * *",
+    "59 23 31 2 *",
+    ",, * * * *",
+];
+
 const UID: &str = "00000000-0000-4000-8000-000000000000";
 
 fn selector(g: &mut Gen) -> Option<Value> {
@@ -232,10 +261,30 @@ fn object(g: &mut Gen, group: &str, kind: &str) -> Value {
             if g.chance(1, 10) {
                 jt["manualSelector"] = json!(true);
             }
+            let schedule = if g.chance(1, 3) {
+                *g.pick(SCHEDULES)
+            } else {
+                *mostly(g, &["*/5 * * * *", ""])
+            };
             let mut s = json!({
-                "schedule": *mostly(g, &["*/5 * * * *", ""]),
+                "schedule": schedule,
                 "jobTemplate": {"spec": jt},
             });
+            if g.chance(1, 8) {
+                // Only names whose loading does not depend on a zone
+                // database: kubemu has none.
+                s["timeZone"] = json!(*g.pick(&[
+                    "UTC",
+                    "",
+                    "Local",
+                    "a..b",
+                    "-x",
+                    "Bad Zone",
+                    "x//y",
+                    "/UTC",
+                    "TooLongAZoneName"
+                ]));
+            }
             if g.chance(1, 8) {
                 s["concurrencyPolicy"] = json!(*g.pick(&["Forbid", "Replace", "Sometimes"]));
             }

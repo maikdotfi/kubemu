@@ -5,6 +5,18 @@
 //! statuses, QoS class). A pod being deleted gracefully is finished with
 //! a forced delete, as the kubelet does once its containers stop.
 //!
+//! Pods with `restartPolicy: Always` (the default) run until deleted. Pods
+//! with `Never` or `OnFailure` (Job pods) "exit" after a seeded run time
+//! of 1-5s from when they start: their containers terminate with exit
+//! code 0 and the pod becomes `Succeeded`. Tests and DST make a pod's
+//! containers exit with another code with the annotation
+//! [`SIM_EXIT_CODE`] (`kubemu.dev/sim-exit-code: "1"`): under `Never` the
+//! pod becomes `Failed`; under `OnFailure` its containers restart at once
+//! (`restartCount` goes up, `lastState` holds the exit) and run again for
+//! a new seeded time, forever, as a crash-looping container does. Run
+//! times are drawn only for such pods, so `Always` pods draw exactly what
+//! they did before.
+//!
 //! Pod IPs come from the cluster's pod CIDR (ADR 0003), allocated when a
 //! pod starts. The node owns the whole CIDR; its first address is the
 //! bridge gateway. The IPs in use are those of the live pods in the store,
@@ -25,6 +37,10 @@ use crate::{Action, Controller, View, res};
 
 pub const NODE_IP: &str = "172.18.0.2";
 
+/// The annotation that sets the exit code of a run-to-completion pod's
+/// containers (an integer; `0` when absent or not one).
+pub const SIM_EXIT_CODE: &str = "kubemu.dev/sim-exit-code";
+
 #[derive(Debug)]
 pub struct SimKubelet {
     env: Env,
@@ -32,6 +48,21 @@ pub struct SimKubelet {
     pod_cidr: Cidr,
     /// Pod UID -> when it is "started".
     ready_at: BTreeMap<String, MonoTime>,
+    /// Pod UID -> when the containers of a run-to-completion pod exit.
+    exit_at: BTreeMap<String, MonoTime>,
+}
+
+/// Whether the pod's containers run to completion (`restartPolicy` other
+/// than `Always`).
+fn runs_to_completion(pod: &Value) -> bool {
+    !matches!(pod["spec"]["restartPolicy"].as_str(), None | Some("Always"))
+}
+
+fn sim_exit_code(pod: &Value) -> i64 {
+    pod["metadata"]["annotations"][SIM_EXIT_CODE]
+        .as_str()
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(0)
 }
 
 /// Whether a pod holds its pod IP: it has one of its own and has not
@@ -59,7 +90,64 @@ impl SimKubelet {
             node: node.to_owned(),
             pod_cidr,
             ready_at: BTreeMap::new(),
+            exit_at: BTreeMap::new(),
         }
+    }
+
+    /// When a run-to-completion pod started at `now` exits: 1-5s later.
+    fn draw_exit(&self, now: MonoTime) -> MonoTime {
+        let run = Duration::from_millis(1000 + self.env.rng.below(4000));
+        MonoTime(now.0 + run.as_nanos() as u64)
+    }
+
+    /// The Running pod after its containers exited with `code`: terminal
+    /// under `Never` (or exit 0), restarted under `OnFailure`.
+    fn exited(&self, pod: &Value, code: i64) -> Value {
+        let now = self.now_rfc3339();
+        let restart = code != 0 && pod["spec"]["restartPolicy"] == "OnFailure";
+        let reason = if code == 0 { "Completed" } else { "Error" };
+        let mut p = pod.clone();
+        let status = &mut p["status"];
+        if let Some(cs) = status["containerStatuses"].as_array_mut() {
+            for c in cs {
+                let terminated = json!({"terminated": {
+                    "exitCode": code,
+                    "reason": reason,
+                    "startedAt": c["state"]["running"]["startedAt"].clone(),
+                    "finishedAt": now,
+                    "containerID": c["containerID"].clone(),
+                }});
+                if restart {
+                    c["lastState"] = terminated;
+                    c["state"] = json!({"running": {"startedAt": now}});
+                    c["restartCount"] = json!(c["restartCount"].as_i64().unwrap_or(0) + 1);
+                } else {
+                    c["state"] = terminated;
+                    c["ready"] = json!(false);
+                    c["started"] = json!(false);
+                }
+            }
+        }
+        if !restart {
+            status["phase"] = json!(if code == 0 { "Succeeded" } else { "Failed" });
+            if let Some(conds) = status["conditions"].as_array_mut() {
+                for c in conds {
+                    match c["type"].as_str() {
+                        Some("Ready" | "ContainersReady") => {
+                            c["status"] = json!("False");
+                            c["reason"] = json!("PodCompleted");
+                            c["lastTransitionTime"] = json!(now);
+                        }
+                        Some("PodReadyToStartContainers") => {
+                            c["status"] = json!("False");
+                            c["lastTransitionTime"] = json!(now);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        p
     }
 
     pub fn node_name(&self) -> &str {
@@ -245,6 +333,7 @@ impl Controller for SimKubelet {
             .map(str::to_owned)
             .collect();
         self.ready_at.retain(|u, _| live.contains(u));
+        self.exit_at.retain(|u, _| live.contains(u));
         let mut used = pod_ips(view.list(pods, None).into_iter());
 
         let mut wake: Option<MonoTime> = None;
@@ -258,6 +347,29 @@ impl Controller for SimKubelet {
                     > 0
                 {
                     actions.push(Action::delete(pods, p, "Background", Some(0)));
+                }
+                continue;
+            }
+            if p["status"]["phase"] == "Running" && runs_to_completion(p) {
+                let at = match self.exit_at.get(&uid) {
+                    Some(at) => *at,
+                    None => {
+                        let at = self.draw_exit(now);
+                        self.exit_at.insert(uid.clone(), at);
+                        at
+                    }
+                };
+                if now >= at {
+                    let code = sim_exit_code(p);
+                    actions.push(Action::update(pods, &self.exited(p, code), Some("status")));
+                    if code != 0 && p["spec"]["restartPolicy"] == "OnFailure" {
+                        // The restarted containers run again.
+                        let next = self.draw_exit(now);
+                        self.exit_at.insert(uid, next);
+                        wake = Some(wake.map_or(next, |w| w.min(next)));
+                    }
+                } else {
+                    wake = Some(wake.map_or(at, |w| w.min(at)));
                 }
                 continue;
             }
@@ -286,6 +398,14 @@ impl Controller for SimKubelet {
                     Some(ip) => {
                         let running = self.running(p, &ip);
                         actions.push(Action::update(pods, &running, Some("status")));
+                        if runs_to_completion(p) {
+                            let uid = object::uid(p).unwrap_or("").to_owned();
+                            if !self.exit_at.contains_key(&uid) {
+                                let exit = self.draw_exit(now);
+                                self.exit_at.insert(uid, exit);
+                                wake = Some(wake.map_or(exit, |w| w.min(exit)));
+                            }
+                        }
                     }
                     // The pod CIDR is full: the pod waits, as a real
                     // kubelet's sandbox would.
@@ -371,6 +491,73 @@ mod tests {
         let q = get(&mut api, "q").value().unwrap();
         assert_eq!(q["status"]["phase"], "Running");
         assert_eq!(q["status"]["podIP"], "10.244.0.2", "p's IP is free again");
+    }
+
+    #[test]
+    fn run_to_completion_pods_exit() {
+        let sim = SimEnv::new(5);
+        let mut api = Api::new(sim.env.clone());
+        api.add_cluster("c");
+        let cidr: Cidr = "10.244.0.0/24".parse().unwrap();
+        let mut m = Manager::new(vec![Box::new(SimKubelet::new(sim.env.clone(), "n1", cidr))]);
+        let pods = "/api/v1/namespaces/default/pods";
+        for (name, policy, code) in [
+            ("always", "Always", Some("1")),
+            ("ok", "Never", None),
+            ("bad", "Never", Some("3")),
+            ("crash", "OnFailure", Some("1")),
+        ] {
+            let mut pod = json!({"metadata": {"name": name}, "spec": {"nodeName": "n1",
+                "restartPolicy": policy, "containers": [{"name": "c", "image": "i"}]}});
+            if let Some(code) = code {
+                pod["metadata"]["annotations"] = json!({SIM_EXIT_CODE: code});
+            }
+            api.handle("c", &HttpRequest::new("POST", pods).json(&pod));
+        }
+        // Up to 1s to start, 1-5s to run.
+        for _ in 0..60 {
+            m.settle(&mut api, "c", 5);
+            sim.clock.advance(Duration::from_millis(100));
+        }
+        let get = |api: &mut Api, n: &str| {
+            api.handle("c", &HttpRequest::new("GET", &format!("{pods}/{n}")))
+                .response()
+                .value()
+                .unwrap()
+        };
+        let always = get(&mut api, "always");
+        assert_eq!(
+            always["status"]["phase"], "Running",
+            "Always pods never exit"
+        );
+        assert_eq!(always["status"]["containerStatuses"][0]["restartCount"], 0);
+
+        let ok = get(&mut api, "ok");
+        assert_eq!(ok["status"]["phase"], "Succeeded");
+        let term = &ok["status"]["containerStatuses"][0]["state"]["terminated"];
+        assert_eq!(term["exitCode"], 0);
+        assert_eq!(term["reason"], "Completed");
+        let ready = ok["status"]["conditions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["type"] == "Ready")
+            .unwrap();
+        assert_eq!(ready["status"], "False");
+        assert_eq!(ready["reason"], "PodCompleted");
+
+        let bad = get(&mut api, "bad");
+        assert_eq!(bad["status"]["phase"], "Failed");
+        let term = &bad["status"]["containerStatuses"][0]["state"]["terminated"];
+        assert_eq!(term["exitCode"], 3);
+        assert_eq!(term["reason"], "Error");
+
+        let crash = get(&mut api, "crash");
+        assert_eq!(crash["status"]["phase"], "Running", "OnFailure restarts");
+        let cs = &crash["status"]["containerStatuses"][0];
+        assert!(cs["restartCount"].as_i64().unwrap() >= 1, "{cs}");
+        assert_eq!(cs["lastState"]["terminated"]["exitCode"], 1);
+        assert!(cs["state"]["running"].is_object());
     }
 
     #[test]

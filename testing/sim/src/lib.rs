@@ -16,7 +16,9 @@
 //! - owners and dependents are created and deleted with every propagation
 //!   policy; pods and Services come and go (Services with allocated,
 //!   requested or no cluster IPs, in CIDRs small enough to run out); the
-//!   `team` namespace is deleted and recreated;
+//!   `team` namespace is deleted and recreated; Deployments are created
+//!   (random strategies and history limits), rolled, scaled through
+//!   `/scale` and deleted with every propagation policy;
 //! - the built-in controllers (`kubemu-controllers`, `kubemu-scheduler`)
 //!   are actors too, stepped one at a time between client requests.
 //!
@@ -28,7 +30,10 @@
 //! advancing to their requeues): nothing is left terminating, no
 //! dependent outlives all its owners (GC eventually consistent), every
 //! namespace has its default ServiceAccount, every pod is bound and
-//! Running, and Endpoints list exactly the ready pods.
+//! Running, Endpoints list exactly the ready pods, every Deployment is
+//! rolled out (observed, and all its replicas updated, ready and
+//! available), every ReplicaSet controls exactly its replicas, and no pod
+//! made from a template is left without its controller.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -53,13 +58,27 @@ const CREATE_OK: &[u16] = &[201, 403, 404, 409];
 /// Service names; more than a cluster's Service CIDR holds.
 const SERVICES: [&str; 6] = ["web", "db", "api", "cache", "queue", "search"];
 
-/// Cluster `i`'s CIDRs: room for every pod the sim makes (4 names in 2
-/// namespaces), and for fewer Services than it makes, so allocation runs
-/// out and freed IPs are reused.
+/// Deployment names (in each namespace), and the most replicas the sim
+/// asks for.
+const DEPLOYMENTS: [&str; 2] = ["app-0", "app-1"];
+const MAX_REPLICAS: u64 = 3;
+
+/// Workload kinds other than Deployments, by plural, with the names the
+/// sim uses for them.
+const WORKLOADS: [(&str, &str, [&str; 2]); 4] = [
+    ("apps", "statefulsets", ["set-0", "set-1"]),
+    ("apps", "daemonsets", ["ds-0", "ds-1"]),
+    ("batch", "jobs", ["job-0", "job-1"]),
+    ("batch", "cronjobs", ["cron-0", "cron-1"]),
+];
+
+/// Cluster `i`'s CIDRs: room for every pod the sim makes (bare pods and
+/// every workload mid-rollout in 2 namespaces), and for fewer Services
+/// than it makes, so allocation runs out and freed IPs are reused.
 fn network(i: u8) -> ClusterNetwork {
     let c = |s: String| s.parse::<Cidr>().expect("valid CIDR");
     ClusterNetwork::new(
-        c(format!("10.{}.0.0/28", 64 + i)),
+        c(format!("10.{}.0.0/25", 64 + i)),
         c(format!("10.{}.0.0/29", 128 + i)),
     )
     .expect("disjoint")
@@ -330,7 +349,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         let path = format!("{}/{name}", cms(ns));
         let faults_before = faults.injected().len();
 
-        let what = match rng.below(34) {
+        let what = match rng.below(40) {
             0..=4 => {
                 let mut body =
                     json!({"metadata": {"name": name}, "data": {"v": rng.next_u64().to_string()}});
@@ -593,6 +612,8 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
                     format!("create namespace team -> {s}")
                 }
             }
+            34..=36 => deployment_client(&mut sim, c, ns),
+            37..=39 => workload_client(&mut sim, c, ns),
             30..=33 => {
                 let m = managers.get_mut(c).expect("manager exists");
                 let i = rng.below(m.len() as u64) as usize;
@@ -623,6 +644,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
     let names: Vec<String> = informers.keys().cloned().collect();
     for c in &names {
         release_holds(&mut sim, c);
+        suspend_cronjobs(&mut sim, c);
         let m = managers.get_mut(c).expect("manager exists");
         for _ in 0..50 {
             let n = m.settle(&mut sim.api, c, 50);
@@ -674,6 +696,189 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         forks,
         relists,
         violations: sim.violations,
+    }
+}
+
+/// Creates, rolls, scales and deletes Deployments; the workload
+/// controllers make the pods.
+fn deployment_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
+    let name = sim.pick(&DEPLOYMENTS);
+    let coll = format!("/apis/apps/v1/namespaces/{ns}/deployments");
+    let one = format!("{coll}/{name}");
+    let image = format!("app:{}", sim.rng.below(3));
+    match sim.rng.below(5) {
+        0 => {
+            let app = sim.pick(&["web", "db"]);
+            let strategy = match sim.rng.below(3) {
+                0 => json!({"type": "Recreate"}),
+                1 => json!({"type": "RollingUpdate"}),
+                _ => {
+                    let pick = |r: &dyn Rng| match r.below(3) {
+                        0 => json!(0),
+                        1 => json!(1),
+                        _ => json!("50%"),
+                    };
+                    json!({"type": "RollingUpdate", "rollingUpdate": {
+                        "maxSurge": pick(sim.rng), "maxUnavailable": pick(sim.rng)}})
+                }
+            };
+            let body = json!({"metadata": {"name": name}, "spec": {
+                "replicas": sim.rng.below(MAX_REPLICAS + 1),
+                "revisionHistoryLimit": sim.rng.below(3),
+                "strategy": strategy,
+                "selector": {"matchLabels": {"deploy": name}},
+                "template": {"metadata": {"labels": {"deploy": name, "app": app}},
+                    "spec": {"containers": [{"name": "c", "image": image,
+                        "ports": [{"name": "http", "containerPort": 8080}]}]}},
+            }});
+            // 422: maxSurge and maxUnavailable both 0.
+            let ok = &[201, 403, 404, 409, 422];
+            let (s, _) = sim.call(c, HttpRequest::new("POST", &coll).json(&body), ok);
+            format!("create deployment {ns}/{name} -> {s}")
+        }
+        1 | 2 => {
+            let (s, mut d) = sim.call(c, HttpRequest::new("GET", &one), &[200, 404]);
+            if s != 200 {
+                return format!("roll deployment {ns}/{name} -> missing");
+            }
+            d["spec"]["template"]["spec"]["containers"][0]["image"] = json!(image);
+            let (s, _) = sim.call(c, HttpRequest::new("PUT", &one).json(&d), &[200, 409]);
+            format!("roll deployment {ns}/{name} to {image} -> {s}")
+        }
+        3 => {
+            let n = sim.rng.below(MAX_REPLICAS + 1);
+            let body = json!({"apiVersion": "autoscaling/v1", "kind": "Scale",
+                "metadata": {"name": name, "namespace": ns}, "spec": {"replicas": n}});
+            let req = HttpRequest::new("PUT", &format!("{one}/scale")).json(&body);
+            let (s, _) = sim.call(c, req, &[200, 404]);
+            format!("scale deployment {ns}/{name} to {n} -> {s}")
+        }
+        _ => {
+            let policy = sim.pick(&["Background", "Foreground", "Orphan"]);
+            let req = HttpRequest::new("DELETE", &one).json(&json!({"propagationPolicy": policy}));
+            let (s, _) = sim.call(c, req, &[200, 404]);
+            format!("delete deployment {ns}/{name} {policy} -> {s}")
+        }
+    }
+}
+
+/// A pod template for workload `name`: run-to-completion pods sometimes
+/// fail.
+fn template(sim: &Sim<'_>, name: &str, restart: &str) -> Value {
+    let mut t = json!({"metadata": {"labels": {"wl": name}}, "spec": {
+        "restartPolicy": restart,
+        "containers": [{"name": "c", "image": format!("app:{}", sim.rng.below(3))}]}});
+    if restart != "Always" && sim.rng.chance(0.2) {
+        t["metadata"]["annotations"] = json!({kubemu_controllers::kubelet::SIM_EXIT_CODE: "1"});
+    }
+    t
+}
+
+/// Creates, rolls, scales and deletes StatefulSets, DaemonSets, Jobs and
+/// CronJobs.
+fn workload_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
+    let (group, plural, names) = WORKLOADS[sim.rng.below(WORKLOADS.len() as u64) as usize];
+    let name = sim.pick(&names);
+    let coll = format!("/apis/{group}/v1/namespaces/{ns}/{plural}");
+    let one = format!("{coll}/{name}");
+    let selector = json!({"matchLabels": {"wl": name}});
+    let update = || json!({"type": if sim.rng.chance(0.8) { "RollingUpdate" } else { "OnDelete" }});
+    match sim.rng.below(4) {
+        0 => {
+            let spec = match plural {
+                "statefulsets" => json!({
+                    "replicas": sim.rng.below(MAX_REPLICAS + 1),
+                    "serviceName": name,
+                    "podManagementPolicy": sim.pick(&["OrderedReady", "Parallel"]),
+                    "updateStrategy": update(),
+                    "selector": selector,
+                    "template": template(sim, name, "Always"),
+                }),
+                "daemonsets" => json!({
+                    "updateStrategy": update(),
+                    "selector": selector,
+                    "template": template(sim, name, "Always"),
+                }),
+                "jobs" => json!({
+                    "completions": 1 + sim.rng.below(3),
+                    "parallelism": 1 + sim.rng.below(2),
+                    "backoffLimit": sim.rng.below(3),
+                    "completionMode": sim.pick(&["NonIndexed", "Indexed"]),
+                    "template": template(sim, name, sim.pick(&["Never", "OnFailure"])),
+                }),
+                _ => json!({
+                    "schedule": sim.pick(&["* * * * *", "*/2 * * * *", "@hourly"]),
+                    "concurrencyPolicy": sim.pick(&["Allow", "Forbid", "Replace"]),
+                    "successfulJobsHistoryLimit": sim.rng.below(3),
+                    "failedJobsHistoryLimit": sim.rng.below(2),
+                    "jobTemplate": {"spec": {
+                        "backoffLimit": sim.rng.below(2),
+                        "template": template(sim, name, "Never"),
+                    }},
+                }),
+            };
+            let body = json!({"metadata": {"name": name}, "spec": spec});
+            let (s, _) = sim.call(c, HttpRequest::new("POST", &coll).json(&body), CREATE_OK);
+            format!("create {plural} {ns}/{name} -> {s}")
+        }
+        1 if matches!(plural, "statefulsets" | "daemonsets") => {
+            let (s, mut w) = sim.call(c, HttpRequest::new("GET", &one), &[200, 404]);
+            if s != 200 {
+                return format!("roll {plural} {ns}/{name} -> missing");
+            }
+            let image = format!("app:{}", sim.rng.below(3));
+            w["spec"]["template"]["spec"]["containers"][0]["image"] = json!(image);
+            let (s, _) = sim.call(c, HttpRequest::new("PUT", &one).json(&w), &[200, 409]);
+            format!("roll {plural} {ns}/{name} to {image} -> {s}")
+        }
+        2 if plural == "statefulsets" => {
+            let n = sim.rng.below(MAX_REPLICAS + 1);
+            let body = json!({"apiVersion": "autoscaling/v1", "kind": "Scale",
+                "metadata": {"name": name, "namespace": ns}, "spec": {"replicas": n}});
+            let req = HttpRequest::new("PUT", &format!("{one}/scale")).json(&body);
+            let (s, _) = sim.call(c, req, &[200, 404]);
+            format!("scale {plural} {ns}/{name} to {n} -> {s}")
+        }
+        1 | 2 if plural == "cronjobs" => {
+            let suspend = sim.rng.chance(0.5);
+            let patch = json!({"spec": {"suspend": suspend}});
+            let req = HttpRequest::new("PATCH", &one)
+                .json(&patch)
+                .with_content_type("application/merge-patch+json");
+            let (s, _) = sim.call(c, req, &[200, 404]);
+            format!("suspend={suspend} {plural} {ns}/{name} -> {s}")
+        }
+        _ => {
+            // No policy: a Job's pods are orphaned (batch/v1's default).
+            let policy = sim.pick(&["", "Background", "Foreground", "Orphan"]);
+            let mut req = HttpRequest::new("DELETE", &one);
+            if !policy.is_empty() {
+                req = req.json(&json!({"propagationPolicy": policy}));
+            }
+            let (s, _) = sim.call(c, req, &[200, 404]);
+            format!("delete {plural} {ns}/{name} {policy} -> {s}")
+        }
+    }
+}
+
+/// Clients stop, so CronJobs stop scheduling: otherwise they never
+/// settle.
+fn suspend_cronjobs(sim: &mut Sim<'_>, c: &str) {
+    let (_, l) = sim.call(
+        c,
+        HttpRequest::new("GET", "/apis/batch/v1/cronjobs"),
+        &[200],
+    );
+    for cj in l["items"].as_array().cloned().unwrap_or_default() {
+        let p = format!(
+            "/apis/batch/v1/namespaces/{}/cronjobs/{}",
+            object::namespace(&cj),
+            object::name(&cj)
+        );
+        let req = HttpRequest::new("PATCH", &p)
+            .json(&json!({"spec": {"suspend": true}}))
+            .with_content_type("application/merge-patch+json");
+        sim.call(c, req, &[200, 404]);
     }
 }
 
@@ -776,8 +981,10 @@ fn check_settled(sim: &mut Sim<'_>, c: &str) {
         {
             bad.push(format!("{what} outlived all its owners"));
         }
+        let finished = matches!(v["status"]["phase"].as_str(), Some("Succeeded" | "Failed"))
+            && v["spec"]["restartPolicy"] != "Always";
         if *plural == "pods"
-            && (v["spec"]["nodeName"].is_null() || v["status"]["phase"] != "Running")
+            && (v["spec"]["nodeName"].is_null() || (v["status"]["phase"] != "Running" && !finished))
         {
             bad.push(format!("{what} not running: {}", v["status"]));
         }
@@ -818,6 +1025,103 @@ fn check_settled(sim: &mut Sim<'_>, c: &str) {
         if ep.is_none() || have != want {
             let name = object::name(svc);
             bad.push(format!("endpoints {ns}/{name} are {have:?}, want {want:?}"));
+        }
+    }
+    // Workloads: every Deployment rolled out, every ReplicaSet holds
+    // exactly its replicas, and no pod made from a template is left
+    // without its controller.
+    for d in of(&all, "deployments") {
+        let st = &d["status"];
+        let want = &d["spec"]["replicas"];
+        let done = st["observedGeneration"] == d["metadata"]["generation"]
+            && [
+                "replicas",
+                "updatedReplicas",
+                "readyReplicas",
+                "availableReplicas",
+            ]
+            .iter()
+            .all(|f| st[*f].as_i64().unwrap_or(0) == want.as_i64().unwrap_or(0));
+        if !done {
+            let n = object::name(d);
+            bad.push(format!(
+                "deployment {}/{n} not rolled out to {want}: {st}",
+                object::namespace(d)
+            ));
+        }
+    }
+    for rs in of(&all, "replicasets") {
+        let uid = object::uid(rs).unwrap_or("");
+        let have = of(&all, "pods")
+            .filter(|p| kubemu_controllers::workload::controlled_by(p, uid))
+            .count() as i64;
+        let want = rs["spec"]["replicas"].as_i64().unwrap_or(1);
+        if have != want || rs["status"]["readyReplicas"].as_i64().unwrap_or(0) != want {
+            let n = object::name(rs);
+            bad.push(format!(
+                "replicaset {}/{n} has {have} pods, want {want}: {}",
+                object::namespace(rs),
+                rs["status"]
+            ));
+        }
+    }
+    let rolled = |w: &Value| w["spec"]["updateStrategy"]["type"] != "OnDelete";
+    for ss in of(&all, "statefulsets") {
+        let st = &ss["status"];
+        let want = ss["spec"]["replicas"].as_i64().unwrap_or(1);
+        let n = |f: &str| st[f].as_i64().unwrap_or(0);
+        let done = st["observedGeneration"] == ss["metadata"]["generation"]
+            && n("replicas") == want
+            && n("readyReplicas") == want
+            && (!rolled(ss)
+                || (n("updatedReplicas") == want && st["currentRevision"] == st["updateRevision"]));
+        if !done {
+            bad.push(format!(
+                "statefulset {}/{} not rolled out to {want}: {st}",
+                object::namespace(ss),
+                object::name(ss)
+            ));
+        }
+    }
+    let nodes = of(&all, "nodes").count() as i64;
+    for ds in of(&all, "daemonsets") {
+        let st = &ds["status"];
+        let n = |f: &str| st[f].as_i64().unwrap_or(0);
+        let done = st["observedGeneration"] == ds["metadata"]["generation"]
+            && n("desiredNumberScheduled") == nodes
+            && n("numberReady") == nodes
+            && n("numberMisscheduled") == 0
+            && (!rolled(ds) || n("updatedNumberScheduled") == nodes);
+        if !done {
+            bad.push(format!(
+                "daemonset {}/{} not on all {nodes} nodes: {st}",
+                object::namespace(ds),
+                object::name(ds)
+            ));
+        }
+    }
+    for job in of(&all, "jobs") {
+        let st = &job["status"];
+        let finished = st["conditions"].as_array().into_iter().flatten().any(|c| {
+            matches!(c["type"].as_str(), Some("Complete" | "Failed")) && c["status"] == "True"
+        });
+        if !finished || st["active"].as_i64().unwrap_or(0) != 0 {
+            bad.push(format!(
+                "job {}/{} not finished: {st}",
+                object::namespace(job),
+                object::name(job)
+            ));
+        }
+    }
+    for p in of(&all, "pods") {
+        if p["metadata"]["labels"]["pod-template-hash"].is_string()
+            && kubemu_controllers::workload::controller_of(p).is_none()
+        {
+            bad.push(format!(
+                "pod {}/{} orphaned",
+                object::namespace(p),
+                object::name(p)
+            ));
         }
     }
     for b in bad {

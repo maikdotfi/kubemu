@@ -10,8 +10,9 @@
 //! strategies; StatefulSet pod management, update strategy, claim
 //! retention, service name (immutable, as is pod management), and its
 //! claim templates as volumes; Job completion modes, restart policy,
-//! pod replacement policy and generated selectors; CronJob names, a
-//! missing schedule, concurrency policy and its job template.
+//! pod replacement policy and generated selectors; CronJob names, its
+//! schedule (syntax and `TZ=` prefixes), the timeZone's form, concurrency
+//! policy and its job template.
 //!
 //! Messages print Go values as `field.ErrorBody` does: JSON, with the
 //! field names of the internal types where those have no JSON tags.
@@ -52,7 +53,7 @@ pub(crate) fn validate(kind: &str, obj: &Value, old: Option<&Value>, c: &mut Vec
             job_selector(obj, spec, lenient_selector(old_spec), old_spec.is_none(), c);
             indexed_pod_names(obj, spec, c);
         }
-        "CronJob" => cron_job(obj, spec, c),
+        "CronJob" => cron_job(obj, spec, old_spec, c),
         _ => return,
     }
     if let Some(old_spec) = old_spec {
@@ -936,9 +937,32 @@ fn job_selector(obj: &Value, spec: &Obj, lenient: bool, create: bool, c: &mut Ve
     }
 }
 
-fn cron_job(obj: &Value, spec: &Obj, c: &mut Vec<Cause>) {
-    if str_of(spec, "schedule").is_empty() {
+fn cron_job(obj: &Value, spec: &Obj, old_spec: Option<&Obj>, c: &mut Vec<Cause>) {
+    let time_zone = |s: &Obj| s.get("timeZone").filter(|v| !v.is_null()).cloned();
+    let schedule = str_of(spec, "schedule");
+    if schedule.is_empty() {
         c.push(required("spec.schedule", ""));
+    } else {
+        // `validateScheduleFormat`.
+        let allow_tz = old_spec.is_some_and(|o| str_of(o, "schedule").contains("TZ"));
+        if let Err(e) = crate::cron::parse_standard(schedule) {
+            c.push(invalid("spec.schedule", schedule, &e));
+        }
+        if schedule.contains("TZ") {
+            if !allow_tz {
+                c.push(invalid(
+                    "spec.schedule",
+                    schedule,
+                    "cannot use TZ or CRON_TZ in schedule, use timeZone field instead",
+                ));
+            } else if time_zone(spec).is_some() {
+                c.push(invalid(
+                    "spec.schedule",
+                    schedule,
+                    "cannot use both timeZone field and TZ or CRON_TZ in schedule",
+                ));
+            }
+        }
     }
     nonnegative(
         spec,
@@ -946,6 +970,9 @@ fn cron_job(obj: &Value, spec: &Obj, c: &mut Vec<Cause>) {
         "spec.startingDeadlineSeconds",
         c,
     );
+    if old_spec.is_none_or(|o| time_zone(o) != time_zone(spec)) {
+        validate_time_zone(spec.get("timeZone").and_then(Value::as_str), c);
+    }
     match str_of(spec, "concurrencyPolicy") {
         "Allow" | "Forbid" | "Replace" => {}
         "" => c.push(required("spec.concurrencyPolicy", "")),
@@ -995,5 +1022,45 @@ fn cron_job(obj: &Value, spec: &Obj, c: &mut Vec<Cause>) {
             name,
             "must be no more than 52 characters",
         ));
+    }
+}
+
+/// `validateTimeZone`. Whether a well-formed name is a zone Go can load
+/// is not checked: kubemu has no zone database (see [`crate::cron`]).
+fn validate_time_zone(tz: Option<&str>, c: &mut Vec<Cause>) {
+    let Some(tz) = tz else { return };
+    let path = "spec.timeZone";
+    if tz.is_empty() {
+        c.push(invalid(
+            path,
+            tz,
+            "timeZone must be nil or non-empty string",
+        ));
+        return;
+    }
+    let well_formed = |part: &str| {
+        (1..=14).contains(&part.len())
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-+".contains(&b))
+    };
+    if tz
+        .split('/')
+        .any(|p| p == "." || p == ".." || p.starts_with('-') || !well_formed(p))
+    {
+        c.push(invalid(path, tz, &format!("unknown time zone {tz}")));
+        return;
+    }
+    if tz.eq_ignore_ascii_case("Local") {
+        c.push(invalid(
+            path,
+            tz,
+            "timeZone must be an explicit time zone as defined in https://www.iana.org/time-zones",
+        ));
+    }
+    if let Err(e) = crate::cron::load_location(tz)
+        && !e.starts_with("unknown time zone")
+    {
+        c.push(invalid(path, tz, &e));
     }
 }

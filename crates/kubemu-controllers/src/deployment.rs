@@ -922,3 +922,420 @@ fn cleanup(d: &Value, old: &[Value], plan: &mut Plan) {
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use kubemu_api::{Api, HttpRequest};
+    use kubemu_env_sim::SimEnv;
+
+    use super::*;
+    use crate::replicaset::ReplicaSetController;
+    use crate::{Manager, gc, kubelet};
+
+    /// Binds every unbound pod to `n1` (the scheduler lives in another
+    /// crate).
+    #[derive(Debug)]
+    struct Binder;
+
+    impl Controller for Binder {
+        fn name(&self) -> &'static str {
+            "binder"
+        }
+
+        fn reconcile(&mut self, view: View<'_>, _now: MonoTime) -> Vec<Action> {
+            let pods = res("", "pods");
+            view.list(pods, None)
+                .into_iter()
+                .filter(|p| p["spec"]["nodeName"].as_str().unwrap_or("").is_empty())
+                .filter(|p| !object::is_deleting(p))
+                .map(|p| {
+                    let b = json!({"apiVersion": "v1", "kind": "Binding",
+                        "metadata": {"name": object::name(p)}, "target": {"kind": "Node", "name": "n1"}});
+                    Action::post(pods, object::namespace(p), object::name(p), "binding", &b)
+                })
+                .collect()
+        }
+    }
+
+    struct Cluster {
+        sim: SimEnv,
+        api: Api,
+        m: Manager,
+    }
+
+    const DEPLOYS: &str = "/apis/apps/v1/namespaces/default/deployments";
+
+    impl Cluster {
+        fn new(seed: u64) -> Self {
+            let sim = SimEnv::new(seed);
+            let mut api = Api::new(sim.env.clone());
+            api.add_cluster("c");
+            let cidr = "10.244.0.0/24".parse().unwrap();
+            let m = Manager::new(vec![
+                Box::new(gc::GarbageCollector),
+                Box::new(kubelet::SimKubelet::new(sim.env.clone(), "n1", cidr)),
+                Box::new(Binder),
+                Box::new(DeploymentController::new(sim.env.clone())),
+                Box::new(ReplicaSetController::new(sim.env.clone())),
+            ]);
+            Self { sim, api, m }
+        }
+
+        /// Runs controllers and advances the clock to each wake until
+        /// nothing changes and no wake is due within `limit`.
+        fn run(&mut self, limit: Duration) {
+            let deadline = self.sim.env.clock.now().0 + limit.as_nanos() as u64;
+            for _ in 0..500 {
+                let busy = self.m.settle(&mut self.api, "c", 50) > 0;
+                let now = self.sim.env.clock.now().0;
+                match self.m.next_wake() {
+                    Some(w) if w.0 <= deadline => {
+                        self.sim
+                            .clock
+                            .advance(Duration::from_nanos(w.0.saturating_sub(now).max(1)));
+                    }
+                    _ if busy => {}
+                    _ => return,
+                }
+            }
+            panic!("did not settle");
+        }
+
+        fn req(&mut self, method: &str, p: &str, body: Option<&Value>) -> (u16, Value) {
+            let mut r = HttpRequest::new(method, p);
+            if let Some(b) = body {
+                r = r.json(b);
+            }
+            let resp = self.api.handle("c", &r).response();
+            (resp.status, resp.value().unwrap_or(Value::Null))
+        }
+
+        fn get(&mut self, p: &str) -> Value {
+            let (s, v) = self.req("GET", p, None);
+            assert_eq!(s, 200, "GET {p}: {v}");
+            v
+        }
+
+        fn deploy(&mut self, name: &str) -> Value {
+            self.get(&format!("{DEPLOYS}/{name}"))
+        }
+
+        fn update_deploy(&mut self, name: &str, f: impl FnOnce(&mut Value)) {
+            let mut d = self.deploy(name);
+            f(&mut d);
+            let (s, v) = self.req("PUT", &format!("{DEPLOYS}/{name}"), Some(&d));
+            assert_eq!(s, 200, "{v}");
+        }
+
+        fn items(&mut self, p: &str) -> Vec<Value> {
+            self.get(p)["items"].as_array().cloned().unwrap_or_default()
+        }
+
+        fn replicasets(&mut self) -> Vec<Value> {
+            self.items("/apis/apps/v1/namespaces/default/replicasets")
+        }
+
+        fn pods(&mut self) -> Vec<Value> {
+            self.items("/api/v1/namespaces/default/pods")
+        }
+    }
+
+    fn deployment(name: &str, replicas: i64, image: &str) -> Value {
+        json!({"metadata": {"name": name}, "spec": {
+            "replicas": replicas,
+            "selector": {"matchLabels": {"app": name}},
+            "template": {"metadata": {"labels": {"app": name}},
+                "spec": {"containers": [{"name": "c", "image": image}]}},
+        }})
+    }
+
+    fn create(c: &mut Cluster, d: &Value) {
+        let (s, v) = c.req("POST", DEPLOYS, Some(d));
+        assert_eq!(s, 201, "{v}");
+    }
+
+    fn image_of(pod: &Value) -> &str {
+        pod["spec"]["containers"][0]["image"].as_str().unwrap()
+    }
+
+    fn cond<'a>(d: &'a Value, ty: &str) -> &'a Value {
+        d["status"]["conditions"]
+            .as_array()
+            .and_then(|cs| cs.iter().find(|c| c["type"] == ty))
+            .unwrap_or(&Value::Null)
+    }
+
+    /// `kubectl rollout status`'s test: the rollout is complete.
+    fn assert_rolled_out(d: &Value, replicas: i64) {
+        let s = &d["status"];
+        assert_eq!(s["observedGeneration"], d["metadata"]["generation"], "{s}");
+        assert_eq!(s["replicas"], replicas, "{s}");
+        assert_eq!(s["updatedReplicas"], replicas, "{s}");
+        assert_eq!(s["readyReplicas"], replicas, "{s}");
+        assert_eq!(s["availableReplicas"], replicas, "{s}");
+        assert_eq!(cond(d, "Available")["status"], "True", "{s}");
+        assert_eq!(
+            cond(d, "Progressing")["reason"],
+            "NewReplicaSetAvailable",
+            "{s}"
+        );
+    }
+
+    #[test]
+    fn reaches_ready_replicas() {
+        let mut c = Cluster::new(1);
+        create(&mut c, &deployment("web", 3, "nginx:1"));
+        c.run(Duration::from_secs(60));
+        let d = c.deploy("web");
+        assert_rolled_out(&d, 3);
+
+        let rss = c.replicasets();
+        assert_eq!(rss.len(), 1);
+        let rs = &rss[0];
+        let hash = rs["metadata"]["labels"]["pod-template-hash"]
+            .as_str()
+            .unwrap();
+        assert_eq!(rs["metadata"]["name"], format!("web-{hash}"));
+        assert_eq!(
+            rs["metadata"]["annotations"]["deployment.kubernetes.io/revision"],
+            "1"
+        );
+        assert_eq!(
+            d["metadata"]["annotations"]["deployment.kubernetes.io/revision"],
+            "1"
+        );
+        assert_eq!(rs["metadata"]["ownerReferences"][0]["name"], "web");
+        assert_eq!(rs["metadata"]["ownerReferences"][0]["controller"], true);
+
+        let pods = c.pods();
+        assert_eq!(pods.len(), 3);
+        for p in &pods {
+            assert_eq!(p["status"]["phase"], "Running");
+            assert_eq!(p["metadata"]["labels"]["pod-template-hash"], hash);
+            assert_eq!(
+                p["metadata"]["ownerReferences"][0]["uid"],
+                rs["metadata"]["uid"]
+            );
+            assert!(object::name(p).starts_with(&format!("web-{hash}-")));
+        }
+    }
+
+    #[test]
+    fn rolling_update_replaces_pods() {
+        let mut c = Cluster::new(2);
+        create(&mut c, &deployment("web", 4, "nginx:1"));
+        c.run(Duration::from_secs(60));
+        c.update_deploy("web", |d| {
+            d["spec"]["template"]["spec"]["containers"][0]["image"] = json!("nginx:2");
+        });
+
+        // Default RollingUpdate is 25% / 25%: with 4 replicas at most 5
+        // pods and at least 3 available at any time.
+        let mut peak = 0;
+        for _ in 0..200 {
+            let r = c.m.step(&mut c.api, "c");
+            let pods = c.pods();
+            let live = pods.iter().filter(|p| !object::is_deleting(p)).count();
+            assert!(live <= 5, "surge exceeded: {live}");
+            let ready = pods
+                .iter()
+                .filter(|p| !object::is_deleting(p) && crate::workload::is_ready(p))
+                .count();
+            assert!(ready >= 3, "too few available: {ready}");
+            peak = peak.max(live);
+            let now = c.sim.env.clock.now().0;
+            match r.next_wake {
+                Some(w) if r.succeeded == 0 => c
+                    .sim
+                    .clock
+                    .advance(Duration::from_nanos(w.0.saturating_sub(now).max(1))),
+                None if r.succeeded == 0 => break,
+                _ => {}
+            }
+        }
+        assert_eq!(peak, 5, "the rollout surges");
+        c.run(Duration::from_secs(60));
+
+        let d = c.deploy("web");
+        assert_rolled_out(&d, 4);
+        assert_eq!(
+            d["metadata"]["annotations"]["deployment.kubernetes.io/revision"],
+            "2"
+        );
+        let rss = c.replicasets();
+        assert_eq!(rss.len(), 2);
+        let (new, old): (Vec<_>, Vec<_>) = rss
+            .iter()
+            .partition(|r| image_of(&r["spec"]["template"]) == "nginx:2");
+        assert_eq!(new[0]["spec"]["replicas"], 4);
+        assert_eq!(
+            new[0]["metadata"]["annotations"]["deployment.kubernetes.io/revision"],
+            "2"
+        );
+        assert_eq!(old[0]["spec"]["replicas"], 0);
+        assert_eq!(
+            old[0]["metadata"]["annotations"]["deployment.kubernetes.io/revision"],
+            "1"
+        );
+        let pods = c.pods();
+        assert_eq!(pods.len(), 4);
+        assert!(pods.iter().all(|p| image_of(p) == "nginx:2"));
+    }
+
+    #[test]
+    fn scales_up_and_down() {
+        let mut c = Cluster::new(3);
+        create(&mut c, &deployment("web", 2, "nginx:1"));
+        c.run(Duration::from_secs(60));
+        c.update_deploy("web", |d| d["spec"]["replicas"] = json!(5));
+        c.run(Duration::from_secs(60));
+        assert_rolled_out(&c.deploy("web"), 5);
+        assert_eq!(c.pods().len(), 5);
+
+        let (s, v) = c.req(
+            "PUT",
+            &format!("{DEPLOYS}/web/scale"),
+            Some(&json!({"apiVersion": "autoscaling/v1", "kind": "Scale",
+                "metadata": {"name": "web", "namespace": "default"}, "spec": {"replicas": 1}})),
+        );
+        assert_eq!(s, 200, "{v}");
+        c.run(Duration::from_secs(60));
+        assert_rolled_out(&c.deploy("web"), 1);
+        assert_eq!(c.pods().len(), 1);
+        assert_eq!(c.replicasets().len(), 1, "scaling makes no new revision");
+    }
+
+    #[test]
+    fn recreate_kills_old_pods_first() {
+        let mut c = Cluster::new(4);
+        let mut d = deployment("web", 3, "nginx:1");
+        d["spec"]["strategy"] = json!({"type": "Recreate"});
+        create(&mut c, &d);
+        c.run(Duration::from_secs(60));
+        c.update_deploy("web", |d| {
+            d["spec"]["template"]["spec"]["containers"][0]["image"] = json!("nginx:2");
+        });
+        for _ in 0..200 {
+            let r = c.m.step(&mut c.api, "c");
+            let pods = c.pods();
+            let images: BTreeSetOf = pods.iter().map(|p| image_of(p).to_owned()).collect();
+            assert!(images.len() <= 1, "old and new pods together: {images:?}");
+            let now = c.sim.env.clock.now().0;
+            match r.next_wake {
+                Some(w) if r.succeeded == 0 => c
+                    .sim
+                    .clock
+                    .advance(Duration::from_nanos(w.0.saturating_sub(now).max(1))),
+                None if r.succeeded == 0 => break,
+                _ => {}
+            }
+        }
+        c.run(Duration::from_secs(60));
+        assert_rolled_out(&c.deploy("web"), 3);
+        assert!(c.pods().iter().all(|p| image_of(p) == "nginx:2"));
+    }
+
+    type BTreeSetOf = std::collections::BTreeSet<String>;
+
+    #[test]
+    fn history_limit_and_rollback_reuse_revisions() {
+        let mut c = Cluster::new(5);
+        let mut d = deployment("web", 2, "nginx:1");
+        d["spec"]["revisionHistoryLimit"] = json!(1);
+        create(&mut c, &d);
+        c.run(Duration::from_secs(60));
+        for img in ["nginx:2", "nginx:3"] {
+            c.update_deploy("web", |d| {
+                d["spec"]["template"]["spec"]["containers"][0]["image"] = json!(img);
+            });
+            c.run(Duration::from_secs(120));
+        }
+        let rss = c.replicasets();
+        let mut images: Vec<_> = rss
+            .iter()
+            .map(|r| image_of(&r["spec"]["template"]).to_owned())
+            .collect();
+        images.sort();
+        assert_eq!(images, ["nginx:2", "nginx:3"], "revision 1 pruned");
+
+        // `kubectl rollout undo` puts the old template back: the existing
+        // ReplicaSet is reused and takes the next revision.
+        c.update_deploy("web", |d| {
+            d["spec"]["template"]["spec"]["containers"][0]["image"] = json!("nginx:2");
+        });
+        c.run(Duration::from_secs(120));
+        let d = c.deploy("web");
+        assert_rolled_out(&d, 2);
+        assert_eq!(
+            d["metadata"]["annotations"]["deployment.kubernetes.io/revision"],
+            "4"
+        );
+        let rss = c.replicasets();
+        assert_eq!(rss.len(), 2);
+        let back = rss
+            .iter()
+            .find(|r| image_of(&r["spec"]["template"]) == "nginx:2")
+            .unwrap();
+        assert_eq!(
+            back["metadata"]["annotations"]["deployment.kubernetes.io/revision"],
+            "4"
+        );
+        assert_eq!(
+            back["metadata"]["annotations"]["deployment.kubernetes.io/revision-history"],
+            "2"
+        );
+    }
+
+    #[test]
+    fn replicaset_adopts_and_releases_pods() {
+        let mut c = Cluster::new(7);
+        let pods = "/api/v1/namespaces/default/pods";
+        let orphan = json!({"metadata": {"name": "stray", "labels": {"app": "rs"}},
+            "spec": {"containers": [{"name": "c", "image": "x"}]}});
+        assert_eq!(c.req("POST", pods, Some(&orphan)).0, 201);
+        let rs = json!({"metadata": {"name": "rs"}, "spec": {"replicas": 2,
+            "selector": {"matchLabels": {"app": "rs"}},
+            "template": {"metadata": {"labels": {"app": "rs"}},
+                "spec": {"containers": [{"name": "c", "image": "y"}]}}}});
+        let rss = "/apis/apps/v1/namespaces/default/replicasets";
+        assert_eq!(c.req("POST", rss, Some(&rs)).0, 201);
+        c.run(Duration::from_secs(60));
+        let stray = c.get(&format!("{pods}/stray"));
+        assert_eq!(
+            stray["metadata"]["ownerReferences"][0]["name"], "rs",
+            "adopted"
+        );
+        assert_eq!(c.pods().len(), 2, "the orphan counts toward replicas");
+        let st = c.get(&format!("{rss}/rs"))["status"].clone();
+        assert_eq!(st["readyReplicas"], 2, "{st}");
+
+        // Relabelled out of the selector: released, and replaced.
+        let mut p = c.get(&format!("{pods}/stray"));
+        p["metadata"]["labels"]["app"] = json!("other");
+        assert_eq!(c.req("PUT", &format!("{pods}/stray"), Some(&p)).0, 200);
+        c.run(Duration::from_secs(60));
+        let stray = c.get(&format!("{pods}/stray"));
+        assert!(
+            stray["metadata"]["ownerReferences"]
+                .as_array()
+                .is_none_or(|o| o.is_empty()),
+            "released: {stray}"
+        );
+        assert_eq!(c.pods().len(), 3);
+        assert_eq!(c.get(&format!("{rss}/rs"))["status"]["replicas"], 2);
+    }
+
+    #[test]
+    fn deleting_a_deployment_removes_its_pods() {
+        let mut c = Cluster::new(6);
+        create(&mut c, &deployment("web", 3, "nginx:1"));
+        c.run(Duration::from_secs(60));
+        let (s, _) = c.req("DELETE", &format!("{DEPLOYS}/web"), None);
+        assert_eq!(s, 200);
+        c.run(Duration::from_secs(120));
+        assert!(c.replicasets().is_empty());
+        assert!(c.pods().is_empty());
+    }
+}

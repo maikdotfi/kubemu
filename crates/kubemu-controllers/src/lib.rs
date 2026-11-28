@@ -26,13 +26,17 @@
 //!
 //! The scheduler lives in `kubemu-scheduler`.
 
+pub mod cronjob;
+pub mod daemonset;
 pub mod deployment;
 pub mod endpoints;
 pub mod gc;
+pub mod job;
 pub mod kubelet;
 pub mod namespace;
 pub mod replicaset;
 pub mod serviceaccount;
+pub mod statefulset;
 pub mod workload;
 
 use std::fmt;
@@ -162,6 +166,10 @@ pub fn standard(
         Box::new(endpoints::EndpointsController),
         Box::new(deployment::DeploymentController::new(env.clone())),
         Box::new(replicaset::ReplicaSetController::new(env.clone())),
+        Box::new(daemonset::DaemonSetController::new(env.clone())),
+        Box::new(statefulset::StatefulSetController::new(env.clone())),
+        Box::new(job::JobController::new(env.clone())),
+        Box::new(cronjob::CronJobController::new(env.clone())),
     ]
 }
 

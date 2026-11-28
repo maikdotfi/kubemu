@@ -344,6 +344,7 @@ dependencies = [
  "kubemu-env-sim",
  "kubemu-net",
  "kubemu-store",
+ "kubemu-validation",
  "serde_json",
 ]
 

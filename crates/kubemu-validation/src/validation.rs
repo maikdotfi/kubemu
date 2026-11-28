@@ -79,7 +79,10 @@ pub const UNPORTED: &[(&str, &str)] = &[
         "Job",
         "updates: immutable template, completions, completion mode and policies",
     ),
-    ("CronJob", "schedule syntax, timeZone; updates"),
+    (
+        "CronJob",
+        "timeZone: whether a well-formed zone name exists; updates",
+    ),
     ("ControllerRevision", "everything but metadata"),
     (
         "*",

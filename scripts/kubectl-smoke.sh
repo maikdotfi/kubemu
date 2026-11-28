@@ -97,8 +97,18 @@ k -n smoke create deployment web --image=nginx --replicas=2 >/dev/null
 expect "$(k -n smoke get deploy web -o jsonpath='{.spec.replicas}/{.metadata.generation}')" "2/1" "typed create deployment"
 k -n smoke scale deploy web --replicas=3 >/dev/null
 expect "$(k -n smoke get deploy web -o jsonpath='{.spec.replicas}/{.metadata.generation}')" "3/2" "kubectl scale"
+# Workload controllers (step 2b): a rollout finishes, history lists both
+# revisions, undo goes back to the first template as revision 3.
+k -n smoke rollout status deploy web --timeout=30s >/dev/null || fail "rollout status"
+k -n smoke set image deploy web nginx=nginx:2 >/dev/null
+k -n smoke rollout status deploy web --timeout=30s >/dev/null || fail "rollout status after set image"
+expect "$(k -n smoke rollout history deploy web | awk 'NR>2 && NF {print $1}' | tr '\n' ' ')" "1 2 " "rollout history"
+k -n smoke rollout undo deploy web >/dev/null || fail "rollout undo"
+k -n smoke rollout status deploy web --timeout=30s >/dev/null || fail "rollout status after undo"
+expect "$(k -n smoke get deploy web -o jsonpath='{.spec.template.spec.containers[0].image}/{.metadata.annotations.deployment\.kubernetes\.io/revision}/{.status.readyReplicas}')" "nginx/3/3" "rollout undo"
 k -n smoke create job pi --image=perl -- perl -e 1 >/dev/null
 expect "$(k -n smoke get job pi -o jsonpath='{.spec.template.metadata.labels.job-name}')" "pi" "generated job labels"
+k -n smoke wait --for=condition=complete job/pi --timeout=30s >/dev/null || fail "job completes"
 k -n smoke get all -o name | grep -q '^deployment.apps/web$' || fail "get all lists deployments"
 # --validate=false: for create-only kinds kubectl's validation lists CRDs,
 # which kubemu does not serve yet (M3).
