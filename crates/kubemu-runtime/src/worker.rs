@@ -197,11 +197,14 @@ fn start(r: &Value) -> Reply {
         .with_detach(true)
         .build()
         .map_err(|e| err("creating the container", e))?;
+    // The pidfd is opened while the init still waits for `start`: once
+    // started, a container that exits at once can be reaped by the zygote
+    // before `pidfd_open` runs (ESRCH, reported as a StartError).
+    let pid = container.pid().ok_or("the container has no pid")?.as_raw();
+    let pidfd = linux::pidfd_open(pid).map_err(|e| err("pidfd", e))?;
     container
         .start()
         .map_err(|e| err("starting the container", e))?;
-    let pid = container.pid().ok_or("the container has no pid")?.as_raw();
-    let pidfd = linux::pidfd_open(pid).map_err(|e| err("pidfd", e))?;
     Ok((json!({"pid": pid}), vec![pidfd, out_r, err_r]))
 }
 
