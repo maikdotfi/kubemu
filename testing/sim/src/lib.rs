@@ -84,12 +84,17 @@ fn network(i: u8) -> ClusterNetwork {
     .expect("disjoint")
 }
 
+/// A cluster's (fake) volume root: the core never touches it.
+fn volume_root(root: &str) -> String {
+    format!("/kubemu-sim/volumes/{root}")
+}
+
 /// The controllers of `kubemu up`, for one cluster. A fork is a copy of
 /// its root cluster, nodes included, so its kubelet is the root's node.
 fn controllers(sim: &SimEnv, api: &Api, cluster: &str) -> Manager {
     let root = cluster.split('.').next().unwrap_or(cluster);
     let pod_cidr = api.network(cluster).expect("cluster exists").pod_cidr;
-    let mut cs = kubemu_controllers::standard(&sim.env, root, pod_cidr);
+    let mut cs = kubemu_controllers::standard(&sim.env, root, pod_cidr, &volume_root(root));
     cs.push(Box::new(kubemu_scheduler::Scheduler::new(sim.env.clone())));
     Manager::new(cs)
 }
@@ -616,7 +621,8 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
                 }
             }
             34..=36 => deployment_client(&mut sim, c, ns),
-            37..=39 => workload_client(&mut sim, c, ns),
+            37..=38 => workload_client(&mut sim, c, ns),
+            39 => storage_client(&mut sim, c, ns),
             30..=33 => {
                 let m = managers.get_mut(c).expect("manager exists");
                 let i = rng.below(m.len() as u64) as usize;
@@ -634,6 +640,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         };
         check_ips(&mut sim, c);
         check_pods(&mut sim, c);
+        check_volumes(&mut sim, c);
         for f in &faults.injected()[faults_before..] {
             let _ = writeln!(sim.trace, "{step} {f}");
         }
@@ -791,14 +798,28 @@ fn workload_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
     match sim.rng.below(4) {
         0 => {
             let spec = match plural {
-                "statefulsets" => json!({
-                    "replicas": sim.rng.below(MAX_REPLICAS + 1),
-                    "serviceName": name,
-                    "podManagementPolicy": sim.pick(&["OrderedReady", "Parallel"]),
-                    "updateStrategy": update(),
-                    "selector": selector,
-                    "template": template(sim, name, "Always"),
-                }),
+                "statefulsets" => {
+                    let mut spec = json!({
+                        "replicas": sim.rng.below(MAX_REPLICAS + 1),
+                        "serviceName": name,
+                        "podManagementPolicy": sim.pick(&["OrderedReady", "Parallel"]),
+                        "updateStrategy": update(),
+                        "selector": selector,
+                        "template": template(sim, name, "Always"),
+                    });
+                    if sim.rng.chance(0.5) {
+                        spec["volumeClaimTemplates"] = json!([{"metadata": {"name": "data"},
+                            "spec": {"accessModes": ["ReadWriteOnce"],
+                                "resources": {"requests": {"storage": "1Gi"}}}}]);
+                        spec["template"]["spec"]["containers"][0]["volumeMounts"] =
+                            json!([{"name": "data", "mountPath": "/data"}]);
+                        spec["persistentVolumeClaimRetentionPolicy"] = json!({
+                            "whenDeleted": sim.pick(&["Retain", "Delete"]),
+                            "whenScaled": sim.pick(&["Retain", "Delete"]),
+                        });
+                    }
+                    spec
+                }
                 "daemonsets" => json!({
                     "updateStrategy": update(),
                     "selector": selector,
@@ -863,6 +884,122 @@ fn workload_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
             let (s, _) = sim.call(c, req, &[200, 404]);
             format!("delete {plural} {ns}/{name} {policy} -> {s}")
         }
+    }
+}
+
+/// Claims of the default class (provisioned), of class `manual` (bound
+/// to static volumes, or Pending), and static volumes coming and going.
+/// Bound volumes are not deleted: their protection would hold them for
+/// as long as their claim lives, as upstream.
+fn storage_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
+    let pvcs = format!("/api/v1/namespaces/{ns}/persistentvolumeclaims");
+    let pvs = "/api/v1/persistentvolumes";
+    match sim.rng.below(4) {
+        0 => {
+            let name = sim.pick(&["vol-a", "vol-b", "vol-c"]);
+            let mut spec = json!({"accessModes": [sim.pick(&["ReadWriteOnce", "ReadWriteMany"])],
+                "resources": {"requests": {"storage": sim.pick(&["1Gi", "2Gi", "5Gi"])}}});
+            if sim.rng.chance(0.5) {
+                spec["storageClassName"] = json!("manual");
+            }
+            let body = json!({"metadata": {"name": name}, "spec": spec});
+            let (s, _) = sim.call(c, HttpRequest::new("POST", &pvcs).json(&body), CREATE_OK);
+            format!("create pvc {ns}/{name} -> {s}")
+        }
+        1 => {
+            let name = sim.pick(&["vol-a", "vol-b", "vol-c"]);
+            let req = HttpRequest::new("DELETE", &format!("{pvcs}/{name}"));
+            let (s, _) = sim.call(c, req, &[200, 404]);
+            format!("delete pvc {ns}/{name} -> {s}")
+        }
+        2 => {
+            let name = sim.pick(&["pv-1", "pv-2", "pv-3"]);
+            let body = json!({"metadata": {"name": name}, "spec": {
+                "accessModes": ["ReadWriteOnce", "ReadWriteMany"],
+                "capacity": {"storage": sim.pick(&["1Gi", "3Gi"])},
+                "storageClassName": "manual",
+                "persistentVolumeReclaimPolicy": sim.pick(&["Retain", "Delete"]),
+                "hostPath": {"path": format!("/srv/{name}")}}});
+            let (s, _) = sim.call(c, HttpRequest::new("POST", pvs).json(&body), CREATE_OK);
+            format!("create pv {name} -> {s}")
+        }
+        _ => {
+            let name = sim.pick(&["pv-1", "pv-2", "pv-3"]);
+            let one = format!("{pvs}/{name}");
+            let (s, pv) = sim.call(c, HttpRequest::new("GET", &one), &[200, 404]);
+            if s != 200 || pv["status"]["phase"] == "Bound" {
+                return format!("delete pv {name} -> skipped");
+            }
+            let (s, _) = sim.call(c, HttpRequest::new("DELETE", &one), &[200, 404]);
+            format!("delete pv {name} -> {s}")
+        }
+    }
+}
+
+/// Volume binding invariants after every step, from the store (ADR
+/// 0018): a volume serves at most one claim and a claim one volume; a
+/// Bound claim's volume exists and points back at it; every provisioned
+/// volume is a directory under its cluster's volume root.
+fn check_volumes(sim: &mut Sim<'_>, c: &str) {
+    let Ok(cs) = sim.api.store().cluster(c) else {
+        return;
+    };
+    let list = |plural: &str| {
+        let r = kubemu_controllers::res("", plural);
+        cs.list(&object::storage_resource(r), None)
+            .0
+            .into_iter()
+            .map(|(_, o)| o.value.clone())
+            .collect::<Vec<_>>()
+    };
+    let (claims, pvs) = (list("persistentvolumeclaims"), list("persistentvolumes"));
+    let root = volume_root(c.split('.').next().unwrap_or(c));
+    let mut bad = Vec::new();
+    let mut by_claim: BTreeMap<&str, &str> = BTreeMap::new();
+    for pv in &pvs {
+        let name = object::name(pv);
+        if let Some(u) = pv["spec"]["claimRef"]["uid"]
+            .as_str()
+            .filter(|u| !u.is_empty())
+            && let Some(other) = by_claim.insert(u, name)
+        {
+            bad.push(format!("volumes {other} and {name} both claimed by {u}"));
+        }
+        if pv["metadata"]["annotations"][kubemu_controllers::volume::PROVISIONED_BY]
+            == kubemu_api::storage::DIR_PROVISIONER
+            && pv["spec"]["hostPath"]["path"] != format!("{root}/{name}").as_str()
+        {
+            bad.push(format!(
+                "volume {name} not under {root}: {}",
+                pv["spec"]["hostPath"]
+            ));
+        }
+    }
+    let mut by_volume: BTreeMap<&str, String> = BTreeMap::new();
+    for claim in &claims {
+        let who = format!("{}/{}", object::namespace(claim), object::name(claim));
+        let Some(vn) = claim["spec"]["volumeName"]
+            .as_str()
+            .filter(|v| !v.is_empty())
+        else {
+            continue;
+        };
+        if let Some(other) = by_volume.insert(vn, who.clone()) {
+            bad.push(format!("claims {other} and {who} both on volume {vn}"));
+        }
+        if claim["status"]["phase"] == "Bound" {
+            let pv = pvs.iter().find(|p| object::name(p) == vn);
+            let back = pv
+                .is_some_and(|p| p["spec"]["claimRef"]["uid"] == object::uid(claim).unwrap_or(""));
+            if !back {
+                bad.push(format!(
+                    "claim {who} Bound to {vn}, which does not point back"
+                ));
+            }
+        }
+    }
+    for b in bad {
+        sim.violations.push(format!("{c} step {}: {b}", sim.step));
     }
 }
 
@@ -1235,6 +1372,30 @@ fn check_settled(sim: &mut Sim<'_>, c: &str) {
                 "job {}/{} not finished: {st}",
                 object::namespace(job),
                 object::name(job)
+            ));
+        }
+    }
+    // Storage: every claim a provisioner serves is Bound, and every
+    // Bound volume's claim exists.
+    for claim in of(&all, "persistentvolumeclaims") {
+        let class = claim["spec"]["storageClassName"].as_str().unwrap_or("");
+        if class == "standard" && claim["status"]["phase"] != "Bound" {
+            bad.push(format!(
+                "claim {}/{} not bound: {}",
+                object::namespace(claim),
+                object::name(claim),
+                claim["status"]
+            ));
+        }
+    }
+    for pv in of(&all, "persistentvolumes") {
+        let uid = &pv["spec"]["claimRef"]["uid"];
+        if pv["status"]["phase"] == "Bound"
+            && !of(&all, "persistentvolumeclaims").any(|c| object::uid(c) == uid.as_str())
+        {
+            bad.push(format!(
+                "volume {} Bound to a missing claim",
+                object::name(pv)
             ));
         }
     }

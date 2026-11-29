@@ -117,6 +117,11 @@ pub fn prepare_for_create(r: &ResourceInfo, obj: &mut Value) {
         ("", "services") => {
             obj["status"] = json!({"loadBalancer": {}});
         }
+        // Upstream stores an empty status; its storage decoder defaults
+        // the phase on every read, so it is stored here instead.
+        ("", "persistentvolumeclaims" | "persistentvolumes") => {
+            obj["status"] = json!({"phase": "Pending"});
+        }
         ("batch", "jobs") => generate_job_selector(obj),
         ("apps", "daemonsets") => {
             let g = template_generation(obj).max(1);
@@ -145,6 +150,30 @@ fn set_template_generation(obj: &mut Value, g: i64) {
         *a = json!({});
     }
     a[DAEMONSET_TEMPLATE_GENERATION] = json!(g.to_string());
+}
+
+/// A PersistentVolume's `status.lastPhaseTransitionTime`: set on create,
+/// and by a `/status` update that changes the phase without moving it.
+pub fn stamp_phase_transition(r: &ResourceInfo, obj: &mut Value, old: Option<&Value>, now: &str) {
+    if !is(r, "", "persistentvolumes") || !obj["status"].is_object() {
+        return;
+    }
+    let t = "lastPhaseTransitionTime";
+    let Some(old) = old else {
+        obj["status"][t] = json!(now);
+        return;
+    };
+    let new_t = obj["status"].get(t).filter(|v| !v.is_null()).cloned();
+    let old_t = old["status"].get(t).filter(|v| !v.is_null()).cloned();
+    if obj["status"]["phase"] == old["status"]["phase"] {
+        if new_t.is_none()
+            && let Some(o) = old_t
+        {
+            obj["status"][t] = o;
+        }
+    } else if new_t.is_none() || new_t == old_t {
+        obj["status"][t] = json!(now);
+    }
 }
 
 /// `generateSelectorIfNeeded`: unless `spec.manualSelector`, a Job's pods

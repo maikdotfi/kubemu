@@ -400,6 +400,18 @@ impl Quantity {
         a.cmp(&b)
     }
 
+    /// `Quantity.Value()`: rounded away from zero to an integer
+    /// (saturating at the `i64` range).
+    pub fn int_value(&self) -> i64 {
+        let (d, _) = self.value.round_up(0);
+        let v = &d.unscaled * pow10(-d.scale);
+        i64::try_from(v).unwrap_or(if self.is_negative() {
+            i64::MIN
+        } else {
+            i64::MAX
+        })
+    }
+
     pub fn is_negative(&self) -> bool {
         self.value.unscaled.is_negative()
     }

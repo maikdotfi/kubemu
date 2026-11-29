@@ -92,6 +92,12 @@ pub fn default(group: &str, kind: &str, obj: &mut Value) {
             }
         }
         ("", "Node") => node(m),
+        ("", "PersistentVolumeClaim") => persistent_volume_claim(m),
+        ("", "PersistentVolume") => persistent_volume(m),
+        ("storage.k8s.io", "StorageClass") => {
+            default_ptr(m, "reclaimPolicy", json!("Delete"));
+            default_ptr(m, "volumeBindingMode", json!("Immediate"));
+        }
         ("discovery.k8s.io", "EndpointSlice") => {
             for p in each(m, "ports") {
                 default_ptr(p, "name", json!(""));
@@ -183,13 +189,50 @@ fn stateful_set(m: &mut Obj) {
     default_ptr(spec, "revisionHistoryLimit", json!(10));
     pod_template(spec);
     for pvc in each(spec, "volumeClaimTemplates") {
-        let status = child(pvc, "status");
-        default_str(status, "phase", "Pending");
-        resource_list(status, "capacity");
-        resource_list(status, "allocatedResources");
-        let s = child(pvc, "spec");
-        default_ptr(s, "volumeMode", json!("Filesystem"));
-        resources(s, "resources");
+        persistent_volume_claim(pvc);
+    }
+}
+
+/// `SetObjectDefaults_PersistentVolumeClaim`, also run on a StatefulSet's
+/// claim templates.
+fn persistent_volume_claim(pvc: &mut Obj) {
+    let status = child(pvc, "status");
+    default_str(status, "phase", "Pending");
+    resource_list(status, "capacity");
+    resource_list(status, "allocatedResources");
+    let s = child(pvc, "spec");
+    default_ptr(s, "volumeMode", json!("Filesystem"));
+    resources(s, "resources");
+}
+
+/// `SetObjectDefaults_PersistentVolume`: phase, reclaim policy, volume
+/// mode, capacity, and the persistent volume sources' own defaults.
+fn persistent_volume(pv: &mut Obj) {
+    default_str(child(pv, "status"), "phase", "Pending");
+    let spec = child(pv, "spec");
+    default_str(spec, "persistentVolumeReclaimPolicy", "Retain");
+    default_ptr(spec, "volumeMode", json!("Filesystem"));
+    resource_list(spec, "capacity");
+    if let Some(h) = obj(spec, "hostPath") {
+        default_ptr(h, "type", json!(""));
+    }
+    if let Some(r) = obj(spec, "rbd") {
+        default_str(r, "pool", "rbd");
+        default_str(r, "user", "admin");
+        default_str(r, "keyring", "/etc/ceph/keyring");
+    }
+    if let Some(i) = obj(spec, "iscsi") {
+        default_str(i, "iscsiInterface", "default");
+    }
+    if let Some(a) = obj(spec, "azureDisk") {
+        default_ptr(a, "cachingMode", json!("ReadWrite"));
+        default_ptr(a, "fsType", json!("ext4"));
+        default_ptr(a, "readOnly", json!(false));
+        default_ptr(a, "kind", json!("Shared"));
+    }
+    if let Some(s) = obj(spec, "scaleIO") {
+        default_str(s, "storageMode", "ThinProvisioned");
+        default_str(s, "fsType", "xfs");
     }
 }
 

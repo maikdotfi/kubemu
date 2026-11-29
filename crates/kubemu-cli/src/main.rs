@@ -33,7 +33,7 @@ fn usage() {
     }
 }
 
-const UP_USAGE: &str = "usage: kubemu up [--cluster NAME] [--host HOST] [--port PORT] [--kubeconfig FILE] [--seed N] [--watch-log EVENTS] [--pod-cidr CIDR] [--service-cidr CIDR] [--executor sim|real] [--state-dir DIR]\n  --executor real runs pods as real containers (needs root, ADR 0004); state, images and logs live under --state-dir (default /var/lib/kubemu, not on overlayfs).\n  CIDRs default to 10.64.0.0/16 (pods) and 10.128.0.0/16 (Services); give clusters run side by side their own.";
+const UP_USAGE: &str = "usage: kubemu up [--cluster NAME] [--host HOST] [--port PORT] [--kubeconfig FILE] [--seed N] [--watch-log EVENTS] [--pod-cidr CIDR] [--service-cidr CIDR] [--executor sim|real] [--state-dir DIR] [--volume-dir DIR]\n  --executor real runs pods as real containers (needs root, ADR 0004); state, images and logs live under --state-dir (default /var/lib/kubemu, not on overlayfs).\n  CIDRs default to 10.64.0.0/16 (pods) and 10.128.0.0/16 (Services); give clusters run side by side their own.\n  PersistentVolumes are provisioned as directories under DIR/<cluster> (default: <state-dir>/volumes with --executor real, else a fresh directory under the temp dir).";
 const KUBECONFIG_USAGE: &str =
     "usage: kubemu kubeconfig [--cluster NAME] [--host HOST] [--port PORT]";
 
@@ -52,6 +52,8 @@ struct Opts {
     /// Real containers (ADR 0016, 0017) instead of simulated pods.
     real: bool,
     state_dir: std::path::PathBuf,
+    /// Where provisioned volumes live (ADR 0018), as `<dir>/<cluster>`.
+    volume_dir: Option<std::path::PathBuf>,
 }
 
 fn parse_opts(args: &[String], allow_up: bool) -> Result<Opts, String> {
@@ -66,6 +68,7 @@ fn parse_opts(args: &[String], allow_up: bool) -> Result<Opts, String> {
         service_cidr: None,
         real: false,
         state_dir: "/var/lib/kubemu".into(),
+        volume_dir: None,
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -103,6 +106,7 @@ fn parse_opts(args: &[String], allow_up: bool) -> Result<Opts, String> {
                 }
             }
             "--state-dir" if allow_up => o.state_dir = val()?.into(),
+            "--volume-dir" if allow_up => o.volume_dir = Some(val()?.into()),
             other => return Err(format!("unknown argument {other:?}")),
         }
     }
@@ -159,6 +163,24 @@ fn up(o: Opts) -> ExitCode {
         }
     };
     let (env, seed) = kubemu_env_real::real_env(o.seed);
+    // Only the path: the executor creates each volume's directory when it
+    // mounts it (ADR 0018).
+    let volume_root = o
+        .volume_dir
+        .clone()
+        .unwrap_or_else(|| {
+            if o.real {
+                o.state_dir.join("volumes")
+            } else {
+                kubemu_env_real::fs::temp_dir()
+                    .join(format!("kubemu-volumes-{}", std::process::id()))
+            }
+        })
+        .join(&o.cluster);
+    if !volume_root.is_absolute() {
+        eprintln!("kubemu up: --volume-dir must be absolute\n{UP_USAGE}");
+        return ExitCode::from(2);
+    }
     let executor_changed = Arc::new(tokio::sync::Notify::new());
     let executor: Box<dyn kubemu_controllers::kubelet::executor::WorkloadExecutor> = match zygote {
         Some(z) => match kubemu_runtime::RealExecutor::new(
@@ -176,8 +198,13 @@ fn up(o: Opts) -> ExitCode {
         },
         None => Box::new(kubemu_controllers::kubelet::SimExecutor::new(env.clone())),
     };
-    let mut controllers =
-        kubemu_controllers::standard_with(&env, &o.cluster, net.pod_cidr, executor);
+    let mut controllers = kubemu_controllers::standard_with(
+        &env,
+        &o.cluster,
+        net.pod_cidr,
+        &volume_root.to_string_lossy(),
+        executor,
+    );
     controllers.push(Box::new(kubemu_scheduler::Scheduler::new(env.clone())));
     let mut manager = kubemu_controllers::Manager::new(controllers);
     let mut api = kubemu_api::Api::with_log_capacity(env, o.watch_log);

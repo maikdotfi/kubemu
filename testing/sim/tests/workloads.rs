@@ -31,7 +31,7 @@ impl Cluster {
         let mut api = Api::new(sim.env.clone());
         api.add_cluster("c");
         let pod_cidr = api.network("c").expect("cluster exists").pod_cidr;
-        let mut cs = kubemu_controllers::standard(&sim.env, "c", pod_cidr);
+        let mut cs = kubemu_controllers::standard(&sim.env, "c", pod_cidr, "/kubemu-sim/volumes/c");
         cs.push(Box::new(kubemu_scheduler::Scheduler::new(sim.env.clone())));
         let mut c = Self {
             sim,

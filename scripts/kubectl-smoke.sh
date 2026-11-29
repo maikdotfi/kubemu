@@ -110,6 +110,11 @@ k -n smoke create job pi --image=perl -- perl -e 1 >/dev/null
 expect "$(k -n smoke get job pi -o jsonpath='{.spec.template.metadata.labels.job-name}')" "pi" "generated job labels"
 k -n smoke wait --for=condition=complete job/pi --timeout=30s >/dev/null || fail "job completes"
 k -n smoke get all -o name | grep -q '^deployment.apps/web$' || fail "get all lists deployments"
+# Dir-backed PVCs (ADR 0018): the default class provisions and binds.
+expect "$(k get sc standard -o jsonpath='{.provisioner}')" "kubemu.dev/dir" "default storage class"
+printf 'apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata: {name: data}\nspec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}\n' | k -n smoke apply -f - >/dev/null
+k -n smoke wait --for=jsonpath='{.status.phase}'=Bound pvc/data --timeout=30s >/dev/null || fail "pvc binds"
+expect "$(k get pv "$(k -n smoke get pvc data -o jsonpath='{.spec.volumeName}')" -o jsonpath='{.spec.hostPath.type}/{.status.phase}')" "DirectoryOrCreate/Bound" "provisioned pv"
 # --validate=false: for create-only kinds kubectl's validation lists CRDs,
 # which kubemu does not serve yet (M3).
 expect "$(printf '%s' '{"apiVersion":"authorization.k8s.io/v1","kind":"SelfSubjectAccessReview","spec":{"resourceAttributes":{"verb":"create","resource":"pods"}}}' \

@@ -212,8 +212,11 @@ fn workload(g: &mut Gen, kind: &str) -> Value {
             }
             if g.chance(1, 3) {
                 spec["volumeClaimTemplates"] = json!([{"metadata": {"name": "data"}, "spec": {
-                    "accessModes": ["ReadWriteOnce"],
-                    "resources": {"requests": {"storage": "1Gi"}}}}]);
+                    "accessModes": *mostly(g, &[json!(["ReadWriteOnce"]), json!([]), json!(["Bogus"])]),
+                    "resources": {"requests": {"storage": *mostly(g, &["1Gi", "0"])}}}}]);
+                if g.chance(1, 10) {
+                    spec["volumeClaimTemplates"][0]["spec"]["resources"] = json!({});
+                }
                 if let Some(c) = spec["template"]["spec"]["containers"]
                     .as_array_mut()
                     .and_then(|c| c.first_mut())

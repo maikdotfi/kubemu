@@ -10,7 +10,8 @@
 //! ports (names, numbers, protocols, target ports), type, session
 //! affinity, selector, external names, node ports on ClusterIP services,
 //! cluster IPs and IP families (on create, and that they do not change).
-//! For the `apps/v1` and `batch/v1` kinds, see `workloads`.
+//! For the `apps/v1` and `batch/v1` kinds, see `workloads`; for claims,
+//! volumes and storage classes, `storage`.
 //! Everything else is listed in [`UNPORTED`] and accepted unchecked.
 
 use std::collections::BTreeSet;
@@ -68,7 +69,7 @@ pub const UNPORTED: &[(&str, &str)] = &[
     ("ReplicaSet", "updates: what the create rules do not cover"),
     (
         "StatefulSet",
-        "volumeClaimTemplates' own fields and immutability; Recreate strategy",
+        "volumeClaimTemplates' immutability and data sources; Recreate strategy",
     ),
     ("DaemonSet", "updates: templateGeneration rules"),
     (
@@ -84,6 +85,19 @@ pub const UNPORTED: &[(&str, &str)] = &[
         "timeZone: whether a well-formed zone name exists; updates",
     ),
     ("ControllerRevision", "everything but metadata"),
+    (
+        "PersistentVolumeClaim",
+        "dataSource, dataSourceRef and volumeAttributesClassName",
+    ),
+    (
+        "PersistentVolumeClaim",
+        "status updates (ValidatePersistentVolumeClaimStatusUpdate)",
+    ),
+    (
+        "PersistentVolume",
+        "the sources' own fields but hostPath, local and nfs; node affinity",
+    ),
+    ("StorageClass", "allowedTopologies; parameter size limits"),
     (
         "*",
         "pod templates: the pod spec rules not ported for pods (see Pod)",
@@ -104,7 +118,13 @@ pub fn validate_update(r: &ResourceInfo, obj: &Value, old: &Value) -> Vec<Cause>
 
 fn validate_with(r: &ResourceInfo, obj: &Value, old: Option<&Value>) -> Vec<Cause> {
     let mut c = Vec::new();
-    object_meta(r, obj, old.is_none(), &mut c);
+    // PVC, PV and StorageClass updates run the create validation again,
+    // name included.
+    let revalidates = matches!(
+        (r.group, r.kind),
+        ("", "PersistentVolumeClaim" | "PersistentVolume") | ("storage.k8s.io", "StorageClass")
+    );
+    object_meta(r, obj, old.is_none() || revalidates, &mut c);
     let spec = obj.get("spec").and_then(Value::as_object);
     let empty = Map::new();
     match (r.group, r.kind) {
@@ -114,6 +134,10 @@ fn validate_with(r: &ResourceInfo, obj: &Value, old: Option<&Value>) -> Vec<Caus
             service_spec(spec.unwrap_or(&empty), old_spec, &mut c)
         }
         ("apps" | "batch", kind) => crate::workloads::validate(kind, obj, old, &mut c),
+        ("", kind @ ("PersistentVolumeClaim" | "PersistentVolume"))
+        | ("storage.k8s.io", kind @ "StorageClass") => {
+            crate::storage::validate(kind, obj, old, &mut c)
+        }
         _ => {}
     }
     c

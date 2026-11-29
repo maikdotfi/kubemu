@@ -46,17 +46,21 @@ import (
 	"k8s.io/kubernetes/pkg/registry/core/event"
 	"k8s.io/kubernetes/pkg/registry/core/namespace"
 	"k8s.io/kubernetes/pkg/registry/core/node"
+	"k8s.io/kubernetes/pkg/registry/core/persistentvolume"
+	"k8s.io/kubernetes/pkg/registry/core/persistentvolumeclaim"
 	"k8s.io/kubernetes/pkg/registry/core/pod"
 	"k8s.io/kubernetes/pkg/registry/core/secret"
 	"k8s.io/kubernetes/pkg/registry/core/service"
 	"k8s.io/kubernetes/pkg/registry/core/serviceaccount"
 	"k8s.io/kubernetes/pkg/registry/discovery/endpointslice"
+	"k8s.io/kubernetes/pkg/registry/storage/storageclass"
 	kjson "sigs.k8s.io/json"
 
 	_ "k8s.io/kubernetes/pkg/apis/apps/install"
 	_ "k8s.io/kubernetes/pkg/apis/batch/install"
 	_ "k8s.io/kubernetes/pkg/apis/core/install"
 	_ "k8s.io/kubernetes/pkg/apis/discovery/install"
+	_ "k8s.io/kubernetes/pkg/apis/storage/install"
 )
 
 // strategy is what the apiserver's generic store calls on writes.
@@ -75,6 +79,8 @@ var strategies = map[string]struct {
 	"/Event":                         {"events", event.Strategy},
 	"/Namespace":                     {"namespaces", namespace.Strategy},
 	"/Node":                          {"nodes", node.Strategy},
+	"/PersistentVolume":              {"persistentvolumes", persistentvolume.Strategy},
+	"/PersistentVolumeClaim":         {"persistentvolumeclaims", persistentvolumeclaim.Strategy},
 	"/Pod":                           {"pods", pod.Strategy},
 	"/Secret":                        {"secrets", secret.Strategy},
 	"/Service":                       {"services", service.Strategy},
@@ -87,6 +93,7 @@ var strategies = map[string]struct {
 	"apps/StatefulSet":               {"statefulsets", statefulset.Strategy},
 	"batch/CronJob":                  {"cronjobs", cronjob.Strategy},
 	"batch/Job":                      {"jobs", job.Strategy},
+	"storage.k8s.io/StorageClass":    {"storageclasses", storageclass.Strategy},
 }
 
 type quantityPayload struct {

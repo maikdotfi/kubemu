@@ -97,6 +97,19 @@ pub fn not_supported(field: &str, value: &str, supported: &[&str]) -> Cause {
     )
 }
 
+/// `field.NotSupported` with a value Go prints as JSON (a map, a list).
+pub fn not_supported_json(field: &str, value: &serde_json::Value, supported: &[&str]) -> Cause {
+    let list: Vec<String> = supported.iter().map(|s| format!("{s:?}")).collect();
+    cause(
+        "FieldValueNotSupported",
+        field,
+        format!(
+            "Unsupported value: {value}: supported values: {}",
+            list.join(", ")
+        ),
+    )
+}
+
 /// `field.Duplicate` with a string value.
 pub fn duplicate(field: &str, value: &str) -> Cause {
     cause(

@@ -7,6 +7,9 @@
 //! RNG. It is bound through `pods/binding`, as upstream does. A pod no
 //! node fits gets `PodScheduled=False` with reason `Unschedulable`.
 //!
+//! A pod whose PersistentVolumeClaims are missing, deleting or unbound
+//! waits, as upstream's VolumeBinding plugin makes it.
+//!
 //! Not yet: node affinity, pod (anti-)affinity, topology spread,
 //! preemption.
 
@@ -114,16 +117,23 @@ impl Controller for Scheduler {
             }
             let mut reasons: BTreeMap<&str, usize> = BTreeMap::new();
             let mut fits: Vec<&str> = Vec::new();
-            for n in &nodes {
-                match misfit(pod, n) {
-                    Some(r) => *reasons.entry(r).or_default() += 1,
-                    None => fits.push(object::name(n)),
+            // VolumeBinding's PreFilter rejects the pod on every node.
+            let claims = kubemu_controllers::volume::unschedulable_claims(view, pod);
+            if claims.is_none() {
+                for n in &nodes {
+                    match misfit(pod, n) {
+                        Some(r) => *reasons.entry(r).or_default() += 1,
+                        None => fits.push(object::name(n)),
+                    }
                 }
             }
             let ns = object::namespace(pod);
             let name = object::name(pod);
             if fits.is_empty() {
-                let msg = unschedulable_message(nodes.len(), &reasons);
+                let msg = match &claims {
+                    Some(c) => format!("0/{} nodes are available: {c}.", nodes.len()),
+                    None => unschedulable_message(nodes.len(), &reasons),
+                };
                 let cur = pod["status"]["conditions"]
                     .as_array()
                     .and_then(|cs| cs.iter().find(|c| c["type"] == "PodScheduled"));

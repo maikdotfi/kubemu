@@ -24,6 +24,9 @@
 //!   containers, restarts and back-off, probes, hooks, graceful
 //!   termination, status) over a `WorkloadExecutor` (ADR 0015);
 //!   `standard()` gives it the simulated executor, `standard_with()` any.
+//! - [`volume::VolumeController`]: binds PersistentVolumeClaims, and
+//!   provisions dir-backed `hostPath` volumes under the cluster's volume
+//!   root (ADR 0018).
 //!
 //! The scheduler lives in `kubemu-scheduler`.
 
@@ -38,6 +41,7 @@ pub mod namespace;
 pub mod replicaset;
 pub mod serviceaccount;
 pub mod statefulset;
+pub mod volume;
 pub mod workload;
 
 use std::fmt;
@@ -149,15 +153,17 @@ pub trait Controller: Send + fmt::Debug {
 }
 
 /// The controllers of `kubemu up` minus the scheduler, which lives in
-/// `kubemu-scheduler`, for a cluster with pod CIDR `pod_cidr`, with pods
-/// on a [`kubelet::SimExecutor`].
+/// `kubemu-scheduler`, for a cluster with pod CIDR `pod_cidr` whose
+/// volumes live under the absolute path `volume_root` (ADR 0018), with
+/// pods on a [`kubelet::SimExecutor`].
 pub fn standard(
     env: &kubemu_env::Env,
     cluster: &str,
     pod_cidr: kubemu_api::Cidr,
+    volume_root: &str,
 ) -> Vec<Box<dyn Controller>> {
     let exec = Box::new(kubelet::SimExecutor::new(env.clone()));
-    standard_with(env, cluster, pod_cidr, exec)
+    standard_with(env, cluster, pod_cidr, volume_root, exec)
 }
 
 /// [`standard`] with the kubelet running pods on `executor`.
@@ -165,6 +171,7 @@ pub fn standard_with(
     env: &kubemu_env::Env,
     cluster: &str,
     pod_cidr: kubemu_api::Cidr,
+    volume_root: &str,
     executor: Box<dyn kubelet::executor::WorkloadExecutor>,
 ) -> Vec<Box<dyn Controller>> {
     vec![
@@ -178,6 +185,7 @@ pub fn standard_with(
             executor,
         )),
         Box::new(endpoints::EndpointsController),
+        Box::new(volume::VolumeController::new(volume_root)),
         Box::new(deployment::DeploymentController::new(env.clone())),
         Box::new(replicaset::ReplicaSetController::new(env.clone())),
         Box::new(daemonset::DaemonSetController::new(env.clone())),

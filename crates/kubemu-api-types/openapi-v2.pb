@@ -1,7 +1,7 @@
 
 2.0
 
-KubernetesunversionedB‰€Ó
+KubernetesunversionedBÚ⁄Ó
 /api/‰·
 coreget available API versions*getCoreAPIVersions2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJl
 Q
@@ -797,6 +797,290 @@ kind: Event
 version: v1
 J2
 0.",pathname of the Event"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ng·"
+5/api/v1/namespaces/{namespace}/persistentvolumeclaimsß"‹
+core_v13list or watch objects of kind PersistentVolumeClaim*)listCoreV1NamespacedPersistentVolumeClaim2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JB" 
+#/parameters/continue-QfD61s0iB'%
+##/parameters/fieldSelector-xIcQKXFGB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCB
+#/parameters/watch-XNNPZGbKJh
+M
+200F
+D
+OK>
+<
+:#/definitions/io.k8s.api.core.v1.PersistentVolumeClaimList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jW
+x-kubernetes-group-version-kind42group: ""
+kind: PersistentVolumeClaim
+version: v1
+"¥
+core_v1create a PersistentVolumeClaim*+createCoreV1NamespacedPersistentVolumeClaim2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BL
+J
+Hbodybody *8
+6#/definitions/io.k8s.api.core.v1.PersistentVolumeClaimBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†JÖ
+I
+200B
+@
+OK:
+8
+6#/definitions/io.k8s.api.core.v1.PersistentVolumeClaim
+N
+201G
+E
+Created:
+8
+6#/definitions/io.k8s.api.core.v1.PersistentVolumeClaim
+O
+202H
+F
+Accepted:
+8
+6#/definitions/io.k8s.api.core.v1.PersistentVolumeClaim
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+jW
+x-kubernetes-group-version-kind42group: ""
+kind: PersistentVolumeClaim
+version: v1
+*«
+
+core_v1*delete collection of PersistentVolumeClaim*5deleteCoreV1CollectionNamespacedPersistentVolumeClaim2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQB" 
+#/parameters/continue-QfD61s0iBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B'%
+##/parameters/fieldSelector-xIcQKXFGB,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCJg
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj*
+x-kubernetes-actiondeletecollection
+jW
+x-kubernetes-group-version-kind42group: ""
+kind: PersistentVolumeClaim
+version: v1
+J#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngı+
+</api/v1/namespaces/{namespace}/persistentvolumeclaims/{name}¥+£
+core_v1(read the specified PersistentVolumeClaim*)readCoreV1NamespacedPersistentVolumeClaim2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Jd
+I
+200B
+@
+OK:
+8
+6#/definitions/io.k8s.api.core.v1.PersistentVolumeClaim
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jW
+x-kubernetes-group-version-kind42group: ""
+kind: PersistentVolumeClaim
+version: v1
+
+core_v1+replace the specified PersistentVolumeClaim*,replaceCoreV1NamespacedPersistentVolumeClaim2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BL
+J
+Hbodybody *8
+6#/definitions/io.k8s.api.core.v1.PersistentVolumeClaimBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J¥
+I
+200B
+@
+OK:
+8
+6#/definitions/io.k8s.api.core.v1.PersistentVolumeClaim
+N
+201G
+E
+Created:
+8
+6#/definitions/io.k8s.api.core.v1.PersistentVolumeClaim
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jW
+x-kubernetes-group-version-kind42group: ""
+kind: PersistentVolumeClaim
+version: v1
+*Ñ
+core_v1delete a PersistentVolumeClaim*+deleteCoreV1NamespacedPersistentVolumeClaim2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOJµ
+I
+200B
+@
+OK:
+8
+6#/definitions/io.k8s.api.core.v1.PersistentVolumeClaim
+O
+202H
+F
+Accepted:
+8
+6#/definitions/io.k8s.api.core.v1.PersistentVolumeClaim
+
+401
+
+UnauthorizedRhttpsj 
+x-kubernetes-action	delete
+jW
+x-kubernetes-group-version-kind42group: ""
+kind: PersistentVolumeClaim
+version: v1
+BÜ
+core_v14partially update the specified PersistentVolumeClaim**patchCoreV1NamespacedPersistentVolumeClaim2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJ¥
+I
+200B
+@
+OK:
+8
+6#/definitions/io.k8s.api.core.v1.PersistentVolumeClaim
+N
+201G
+E
+Created:
+8
+6#/definitions/io.k8s.api.core.v1.PersistentVolumeClaim
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jW
+x-kubernetes-group-version-kind42group: ""
+kind: PersistentVolumeClaim
+version: v1
+JB
+@>"<path!name of the PersistentVolumeClaim"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ng•$
+C/api/v1/namespaces/{namespace}/persistentvolumeclaims/{name}/status›#≥
+core_v12read status of the specified PersistentVolumeClaim*/readCoreV1NamespacedPersistentVolumeClaimStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Jd
+I
+200B
+@
+OK:
+8
+6#/definitions/io.k8s.api.core.v1.PersistentVolumeClaim
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jW
+x-kubernetes-group-version-kind42group: ""
+kind: PersistentVolumeClaim
+version: v1
+Ä
+core_v15replace status of the specified PersistentVolumeClaim*2replaceCoreV1NamespacedPersistentVolumeClaimStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BL
+J
+Hbodybody *8
+6#/definitions/io.k8s.api.core.v1.PersistentVolumeClaimBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J¥
+I
+200B
+@
+OK:
+8
+6#/definitions/io.k8s.api.core.v1.PersistentVolumeClaim
+N
+201G
+E
+Created:
+8
+6#/definitions/io.k8s.api.core.v1.PersistentVolumeClaim
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jW
+x-kubernetes-group-version-kind42group: ""
+kind: PersistentVolumeClaim
+version: v1
+Bñ
+core_v1>partially update status of the specified PersistentVolumeClaim*0patchCoreV1NamespacedPersistentVolumeClaimStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJ¥
+I
+200B
+@
+OK:
+8
+6#/definitions/io.k8s.api.core.v1.PersistentVolumeClaim
+N
+201G
+E
+Created:
+8
+6#/definitions/io.k8s.api.core.v1.PersistentVolumeClaim
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jW
+x-kubernetes-group-version-kind42group: ""
+kind: PersistentVolumeClaim
+version: v1
+JB
+@>"<path!name of the PersistentVolumeClaim"name*stringòJ#!
 #/parameters/namespace-vgWSWtn3J 
 #/parameters/pretty-tJGM1-ng” 
 #/api/v1/namespaces/{namespace}/pods´ î
@@ -2313,6 +2597,317 @@ kind: Node
 version: v1
 J1
 /-"+pathname of the Node"name*stringòJ 
+#/parameters/pretty-tJGM1-ng™
+/api/v1/persistentvolumeclaimsá†
+core_v13list or watch objects of kind PersistentVolumeClaim*/listCoreV1PersistentVolumeClaimForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jh
+M
+200F
+D
+OK>
+<
+:#/definitions/io.k8s.api.core.v1.PersistentVolumeClaimList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jW
+x-kubernetes-group-version-kind42group: ""
+kind: PersistentVolumeClaim
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKº!
+/api/v1/persistentvolumesû!æ
+core_v1.list or watch objects of kind PersistentVolume*listCoreV1PersistentVolume2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JB" 
+#/parameters/continue-QfD61s0iB'%
+##/parameters/fieldSelector-xIcQKXFGB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCB
+#/parameters/watch-XNNPZGbKJc
+H
+200A
+?
+OK9
+7
+5#/definitions/io.k8s.api.core.v1.PersistentVolumeList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jR
+x-kubernetes-group-version-kind/-group: ""
+kind: PersistentVolume
+version: v1
+"á
+core_v1create a PersistentVolume*createCoreV1PersistentVolume2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BG
+E
+Cbodybody *3
+1#/definitions/io.k8s.api.core.v1.PersistentVolumeBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†Jˆ
+D
+200=
+;
+OK5
+3
+1#/definitions/io.k8s.api.core.v1.PersistentVolume
+I
+201B
+@
+Created5
+3
+1#/definitions/io.k8s.api.core.v1.PersistentVolume
+J
+202C
+A
+Accepted5
+3
+1#/definitions/io.k8s.api.core.v1.PersistentVolume
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+jR
+x-kubernetes-group-version-kind/-group: ""
+kind: PersistentVolume
+version: v1
+*Æ
+
+core_v1%delete collection of PersistentVolume*&deleteCoreV1CollectionPersistentVolume2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQB" 
+#/parameters/continue-QfD61s0iBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B'%
+##/parameters/fieldSelector-xIcQKXFGB,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCJg
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj*
+x-kubernetes-actiondeletecollection
+jR
+x-kubernetes-group-version-kind/-group: ""
+kind: PersistentVolume
+version: v1
+J 
+#/parameters/pretty-tJGM1-ng£*
+ /api/v1/persistentvolumes/{name}˛)Ö
+core_v1#read the specified PersistentVolume*readCoreV1PersistentVolume2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*J_
+D
+200=
+;
+OK5
+3
+1#/definitions/io.k8s.api.core.v1.PersistentVolume
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jR
+x-kubernetes-group-version-kind/-group: ""
+kind: PersistentVolume
+version: v1
+»
+core_v1&replace the specified PersistentVolume*replaceCoreV1PersistentVolume2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BG
+E
+Cbodybody *3
+1#/definitions/io.k8s.api.core.v1.PersistentVolumeBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J™
+D
+200=
+;
+OK5
+3
+1#/definitions/io.k8s.api.core.v1.PersistentVolume
+I
+201B
+@
+Created5
+3
+1#/definitions/io.k8s.api.core.v1.PersistentVolume
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jR
+x-kubernetes-group-version-kind/-group: ""
+kind: PersistentVolume
+version: v1
+*·
+core_v1delete a PersistentVolume*deleteCoreV1PersistentVolume2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOJ´
+D
+200=
+;
+OK5
+3
+1#/definitions/io.k8s.api.core.v1.PersistentVolume
+J
+202C
+A
+Accepted5
+3
+1#/definitions/io.k8s.api.core.v1.PersistentVolume
+
+401
+
+UnauthorizedRhttpsj 
+x-kubernetes-action	delete
+jR
+x-kubernetes-group-version-kind/-group: ""
+kind: PersistentVolume
+version: v1
+B„
+core_v1/partially update the specified PersistentVolume*patchCoreV1PersistentVolume2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJ™
+D
+200=
+;
+OK5
+3
+1#/definitions/io.k8s.api.core.v1.PersistentVolume
+I
+201B
+@
+Created5
+3
+1#/definitions/io.k8s.api.core.v1.PersistentVolume
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jR
+x-kubernetes-group-version-kind/-group: ""
+kind: PersistentVolume
+version: v1
+J=
+;9"7pathname of the PersistentVolume"name*stringòJ 
+#/parameters/pretty-tJGM1-ngˆ"
+'/api/v1/persistentvolumes/{name}/status "ï
+core_v1-read status of the specified PersistentVolume* readCoreV1PersistentVolumeStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*J_
+D
+200=
+;
+OK5
+3
+1#/definitions/io.k8s.api.core.v1.PersistentVolume
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jR
+x-kubernetes-group-version-kind/-group: ""
+kind: PersistentVolume
+version: v1
+ÿ
+core_v10replace status of the specified PersistentVolume*#replaceCoreV1PersistentVolumeStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BG
+E
+Cbodybody *3
+1#/definitions/io.k8s.api.core.v1.PersistentVolumeBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J™
+D
+200=
+;
+OK5
+3
+1#/definitions/io.k8s.api.core.v1.PersistentVolume
+I
+201B
+@
+Created5
+3
+1#/definitions/io.k8s.api.core.v1.PersistentVolume
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jR
+x-kubernetes-group-version-kind/-group: ""
+kind: PersistentVolume
+version: v1
+BÛ
+core_v19partially update status of the specified PersistentVolume*!patchCoreV1PersistentVolumeStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJ™
+D
+200=
+;
+OK5
+3
+1#/definitions/io.k8s.api.core.v1.PersistentVolume
+I
+201B
+@
+Created5
+3
+1#/definitions/io.k8s.api.core.v1.PersistentVolume
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jR
+x-kubernetes-group-version-kind/-group: ""
+kind: PersistentVolume
+version: v1
+J=
+;9"7pathname of the PersistentVolume"name*stringòJ 
 #/parameters/pretty-tJGM1-ng–
 /api/v1/podsøÿ
 core_v1!list or watch objects of kind Pod*listCoreV1PodForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*JV
@@ -2751,6 +3346,71 @@ J-+
 '#/parameters/sendInitialEvents-rLXlEK_kJ'%
 ##/parameters/shardSelector-Kgyki_3_J(&
 $#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK¬	
+;/api/v1/watch/namespaces/{namespace}/persistentvolumeclaimsÇ	ˆ
+core_v1Åwatch individual changes to a list of PersistentVolumeClaim. deprecated: use the 'watch' parameter with a list operation instead.*.watchCoreV1NamespacedPersistentVolumeClaimList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jW
+x-kubernetes-group-version-kind42group: ""
+kind: PersistentVolumeClaim
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK¿
+
+B/api/v1/watch/namespaces/{namespace}/persistentvolumeclaims/{name}˘	©
+core_v1ºwatch changes to an object of kind PersistentVolumeClaim. deprecated: use the 'watch' parameter with a list operation instead, filtered to a single item with the 'fieldSelector' parameter.**watchCoreV1NamespacedPersistentVolumeClaim2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionwatch
+jW
+x-kubernetes-group-version-kind42group: ""
+kind: PersistentVolumeClaim
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJB
+@>"<path!name of the PersistentVolumeClaim"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
 #/parameters/watch-XNNPZGbK˘
 )/api/v1/watch/namespaces/{namespace}/podsÀø
 core_v1owatch individual changes to a list of Pod. deprecated: use the 'watch' parameter with a list operation instead.*watchCoreV1NamespacedPodList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
@@ -3095,6 +3755,99 @@ J-+
 ##/parameters/labelSelector-5Zw57w4CJ
 #/parameters/limit-1NfNmdNHJ1
 /-"+pathname of the Node"name*stringòJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKå	
+$/api/v1/watch/persistentvolumeclaims„¸
+core_v1Åwatch individual changes to a list of PersistentVolumeClaim. deprecated: use the 'watch' parameter with a list operation instead.*4watchCoreV1PersistentVolumeClaimListForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jW
+x-kubernetes-group-version-kind42group: ""
+kind: PersistentVolumeClaim
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKÁ
+/api/v1/watch/persistentvolumes√‹
+core_v1|watch individual changes to a list of PersistentVolume. deprecated: use the 'watch' parameter with a list operation instead.*watchCoreV1PersistentVolumeList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jR
+x-kubernetes-group-version-kind/-group: ""
+kind: PersistentVolume
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK·	
+&/api/v1/watch/persistentvolumes/{name}∂	ê
+core_v1∑watch changes to an object of kind PersistentVolume. deprecated: use the 'watch' parameter with a list operation instead, filtered to a single item with the 'fieldSelector' parameter.*watchCoreV1PersistentVolume2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionwatch
+jR
+x-kubernetes-group-version-kind/-group: ""
+kind: PersistentVolume
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ=
+;9"7pathname of the PersistentVolume"name*stringòJ 
 #/parameters/pretty-tJGM1-ngJ)'
 %#/parameters/resourceVersion-5WAnf1kxJ.,
 *#/parameters/resourceVersionMatch-t8XhRHeCJ+)
@@ -6764,7 +7517,307 @@ J-+
 '#/parameters/sendInitialEvents-rLXlEK_kJ'%
 ##/parameters/shardSelector-Kgyki_3_J(&
 $#/parameters/timeoutSeconds-yvYezaOCJ
-#/parameters/watch-XNNPZGbKJ‰≈
+#/parameters/watch-XNNPZGbK˛
+/apis/storage.k8s.io/‰·
+storageget information of a group*getStorageAPIGroup2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJi
+N
+200G
+E
+OK?
+=
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.APIGroup
+
+401
+
+UnauthorizedRhttpsé
+/apis/storage.k8s.io/v1/ÒÓ
+
+storage_v1get available resources*getStorageV1APIResources2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJp
+U
+200N
+L
+OKF
+D
+B#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.APIResourceList
+
+401
+
+UnauthorizedRhttps÷!
+&/apis/storage.k8s.io/v1/storageclasses´!√
+
+storage_v1*list or watch objects of kind StorageClass*listStorageV1StorageClass2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JB" 
+#/parameters/continue-QfD61s0iB'%
+##/parameters/fieldSelector-xIcQKXFGB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCB
+#/parameters/watch-XNNPZGbKJb
+G
+200@
+>
+OK8
+6
+4#/definitions/io.k8s.api.storage.v1.StorageClassList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jZ
+x-kubernetes-group-version-kind75group: storage.k8s.io
+kind: StorageClass
+version: v1
+"â
+
+storage_v1create a StorageClass*createStorageV1StorageClass2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BF
+D
+Bbodybody *2
+0#/definitions/io.k8s.api.storage.v1.StorageClassBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†JÛ
+C
+200<
+:
+OK4
+2
+0#/definitions/io.k8s.api.storage.v1.StorageClass
+H
+201A
+?
+Created4
+2
+0#/definitions/io.k8s.api.storage.v1.StorageClass
+I
+202B
+@
+Accepted4
+2
+0#/definitions/io.k8s.api.storage.v1.StorageClass
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+jZ
+x-kubernetes-group-version-kind75group: storage.k8s.io
+kind: StorageClass
+version: v1
+*¥
+
+
+storage_v1!delete collection of StorageClass*%deleteStorageV1CollectionStorageClass2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQB" 
+#/parameters/continue-QfD61s0iBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B'%
+##/parameters/fieldSelector-xIcQKXFGB,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCJg
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj*
+x-kubernetes-actiondeletecollection
+jZ
+x-kubernetes-group-version-kind75group: storage.k8s.io
+kind: StorageClass
+version: v1
+J 
+#/parameters/pretty-tJGM1-ngº*
+-/apis/storage.k8s.io/v1/storageclasses/{name}ä*ä
+
+storage_v1read the specified StorageClass*readStorageV1StorageClass2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*J^
+C
+200<
+:
+OK4
+2
+0#/definitions/io.k8s.api.storage.v1.StorageClass
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jZ
+x-kubernetes-group-version-kind75group: storage.k8s.io
+kind: StorageClass
+version: v1
+À
+
+storage_v1"replace the specified StorageClass*replaceStorageV1StorageClass2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BF
+D
+Bbodybody *2
+0#/definitions/io.k8s.api.storage.v1.StorageClassBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J®
+C
+200<
+:
+OK4
+2
+0#/definitions/io.k8s.api.storage.v1.StorageClass
+H
+201A
+?
+Created4
+2
+0#/definitions/io.k8s.api.storage.v1.StorageClass
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jZ
+x-kubernetes-group-version-kind75group: storage.k8s.io
+kind: StorageClass
+version: v1
+*Â
+
+storage_v1delete a StorageClass*deleteStorageV1StorageClass2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOJ©
+C
+200<
+:
+OK4
+2
+0#/definitions/io.k8s.api.storage.v1.StorageClass
+I
+202B
+@
+Accepted4
+2
+0#/definitions/io.k8s.api.storage.v1.StorageClass
+
+401
+
+UnauthorizedRhttpsj 
+x-kubernetes-action	delete
+jZ
+x-kubernetes-group-version-kind75group: storage.k8s.io
+kind: StorageClass
+version: v1
+BÁ
+
+storage_v1+partially update the specified StorageClass*patchStorageV1StorageClass2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJ®
+C
+200<
+:
+OK4
+2
+0#/definitions/io.k8s.api.storage.v1.StorageClass
+H
+201A
+?
+Created4
+2
+0#/definitions/io.k8s.api.storage.v1.StorageClass
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jZ
+x-kubernetes-group-version-kind75group: storage.k8s.io
+kind: StorageClass
+version: v1
+J9
+75"3pathname of the StorageClass"name*stringòJ 
+#/parameters/pretty-tJGM1-ng˙
+,/apis/storage.k8s.io/v1/watch/storageclasses…‚
+
+storage_v1xwatch individual changes to a list of StorageClass. deprecated: use the 'watch' parameter with a list operation instead.*watchStorageV1StorageClassList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jZ
+x-kubernetes-group-version-kind75group: storage.k8s.io
+kind: StorageClass
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK	
+3/apis/storage.k8s.io/v1/watch/storageclasses/{name}∏	ñ
+
+storage_v1≥watch changes to an object of kind StorageClass. deprecated: use the 'watch' parameter with a list operation instead, filtered to a single item with the 'fieldSelector' parameter.*watchStorageV1StorageClass2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionwatch
+jZ
+x-kubernetes-group-version-kind75group: storage.k8s.io
+kind: StorageClass
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ9
+75"3pathname of the StorageClass"name*stringòJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKJå⁄
 Ñ
 %io.k8s.api.apps.v1.ControllerRevision⁄"±ControllerRevision implements an immutable snapshot of state data. Clients are responsible for serializing and deserializing the objects that contain their internal state. Once a ControllerRevision has been successfully created, it can not be updated. The API Server will fail validation of all requests that attempt to mutate the Data field. ControllerRevisions may, however, be deleted. Note that, due to its use by both the DaemonSet and StatefulSet controllers for update and rollback, this object is beta. However, it may be subject to name and representation changes in future releases, and clients should not depend on its stability. It is primarily for internal use by controllers.ödata≤
 object ±
@@ -8171,6 +9224,23 @@ K
 Å
 readOnlyu"greadOnly Defaults to false (read/write). ReadOnly here will force the ReadOnly setting in VolumeMounts.≤	
 boolean
+â
+2io.k8s.api.core.v1.AzureFilePersistentVolumeSource“"WAzureFile represents an Azure File Service mount on the host and bind mount to the pod.ö
+secretNameö	shareName≤
+object —
+Å
+readOnlyu"greadOnly defaults to false (read/write). ReadOnly here will force the ReadOnly setting in VolumeMounts.≤	
+boolean
+l
+
+secretName^"QsecretName is the name of secret that contains Azure Storage Account Name and Key≤
+string
+ü
+secretNamespaceã"~secretNamespace is the namespace of the secret that contains Azure Storage Account Name and Key default is the same as the Pod≤
+string
+;
+	shareName."!shareName is the azure Share Name≤
+string
 ﬁ
 (io.k8s.api.core.v1.AzureFileVolumeSource±"WAzureFile represents an Azure File Service mount on the host and bind mount to the pod.ö
 secretNameö	shareName≤
@@ -8205,6 +9275,41 @@ apiVersionØ"°APIVersion defines the versioned schema of this representation o
   kind: Binding
   version: v1
 
+˙
+,io.k8s.api.core.v1.CSIPersistentVolumeSource…"CRepresents storage that is managed by an external CSI volume driverödriverövolumeHandle≤
+object ›
+ã
+controllerExpandSecretRefÌ
+0#/definitions/io.k8s.api.core.v1.SecretReference"∏controllerExpandSecretRef is a reference to the secret object containing sensitive information to pass to the CSI driver to complete the CSI ControllerExpandVolume call. This field is optional, and may be empty if no secret is required. If the secret object contains more than one secret, all secrets are passed.
+≠
+controllerPublishSecretRefé
+0#/definitions/io.k8s.api.core.v1.SecretReference"ŸcontrollerPublishSecretRef is a reference to the secret object containing sensitive information to pass to the CSI driver to complete the CSI ControllerPublishVolume and ControllerUnpublishVolume calls. This field is optional, and may be empty if no secret is required. If the secret object contains more than one secret, all secrets are passed.
+Y
+driverO"Bdriver is the name of the driver to use for this volume. Required.≤
+string
+Ñ
+fsTypez"mfsType to mount. Must be a filesystem type supported by the host operating system. Ex. "ext4", "xfs", "ntfs".≤
+string
+˜
+nodeExpandSecretRefﬂ
+0#/definitions/io.k8s.api.core.v1.SecretReference"™nodeExpandSecretRef is a reference to the secret object containing sensitive information to pass to the CSI driver to complete the CSI NodeExpandVolume call. This field is optional, may be omitted if no secret is required. If the secret object contains more than one secret, all secrets are passed.
+ï
+nodePublishSecretRef¸
+0#/definitions/io.k8s.api.core.v1.SecretReference"«nodePublishSecretRef is a reference to the secret object containing sensitive information to pass to the CSI driver to complete the CSI NodePublishVolume and NodeUnpublishVolume calls. This field is optional, and may be empty if no secret is required. If the secret object contains more than one secret, all secrets are passed.
+°
+nodeStageSecretRefä
+0#/definitions/io.k8s.api.core.v1.SecretReference"’nodeStageSecretRef is a reference to the secret object containing sensitive information to pass to the CSI driver to complete the CSI NodeStageVolume and NodeStageVolume and NodeUnstageVolume calls. This field is optional, and may be empty if no secret is required. If the secret object contains more than one secret, all secrets are passed.
+s
+readOnlyg"YreadOnly value to pass to ControllerPublishVolumeRequest. Defaults to false (read/write).≤	
+boolean
+[
+volumeAttributesG"*volumeAttributes of the volume to publish.™
+≤
+string≤
+object
+≤
+volumeHandle°"ìvolumeHandle is the unique volume name returned by the CSI volume plugin‚Äôs CreateVolume to refer to the volume on all subsequent calls. Required.≤
+string
 ‰	
 "io.k8s.api.core.v1.CSIVolumeSourceΩ	"TRepresents a source location of a volume to mount, managed by an external CSI driverödriver≤
 object œ
@@ -8242,6 +9347,34 @@ v
 string˙#
 x-kubernetes-list-type	atomic
 
+Ó
+
+/io.k8s.api.core.v1.CephFSPersistentVolumeSource∫
+"çRepresents a Ceph Filesystem mount that lasts the lifetime of a pod Cephfs volumes do not support ownership management or SELinux relabeling.ömonitors≤
+object ê	
+Ÿ
+monitorsÃ"âmonitors is Required: Monitors is a collection of Ceph monitors More info: https://examples.k8s.io/volumes/cephfs/README.md#how-to-use-it≤
+array∫
+≤
+string˙#
+x-kubernetes-list-type	atomic
+
+m
+pathe"Xpath is Optional: Used as the mounted root, rather than the full Ceph tree, default is /≤
+string
+⁄
+readOnlyÕ"æreadOnly is Optional: Defaults to false (read/write). ReadOnly here will force the ReadOnly setting in VolumeMounts. More info: https://examples.k8s.io/volumes/cephfs/README.md#how-to-use-it≤	
+boolean
+Ã
+
+secretFileΩ"ØsecretFile is Optional: SecretFile is the path to key ring for User, default is /etc/ceph/user.secret More info: https://examples.k8s.io/volumes/cephfs/README.md#how-to-use-it≤
+string
+Û
+	secretRefÂ
+0#/definitions/io.k8s.api.core.v1.SecretReference"∞secretRef is Optional: SecretRef is reference to the authentication secret for User, default is empty. More info: https://examples.k8s.io/volumes/cephfs/README.md#how-to-use-it
+†
+useró"âuser is Optional: User is the rados user name, default is admin More info: https://examples.k8s.io/volumes/cephfs/README.md#how-to-use-it≤
+string
 È
 
 %io.k8s.api.core.v1.CephFSVolumeSourceø
@@ -8269,6 +9402,21 @@ secretFileΩ"ØsecretFile is Optional: SecretFile is the path to key ring for U
 5#/definitions/io.k8s.api.core.v1.LocalObjectReference"∞secretRef is Optional: SecretRef is reference to the authentication secret for User, default is empty. More info: https://examples.k8s.io/volumes/cephfs/README.md#how-to-use-it
 †
 useró"âuser is optional: User is the rados user name, default is admin More info: https://examples.k8s.io/volumes/cephfs/README.md#how-to-use-it≤
+string
+ 
+/io.k8s.api.core.v1.CinderPersistentVolumeSourceñ"ÎRepresents a cinder volume resource in Openstack. A Cinder volume must exist before mounting to a container. The volume must also be in the same region as the kubelet. Cinder volumes support ownership management and SELinux relabeling.övolumeID≤
+object é
+ä
+fsTypeˇ"ÒfsType Filesystem type to mount. Must be a filesystem type supported by the host operating system. Examples: "ext4", "xfs", "ntfs". Implicitly inferred to be "ext4" if unspecified. More info: https://examples.k8s.io/mysql-cinder-pd/README.md≤
+string
+Õ
+readOnly¿"±readOnly is Optional: Defaults to false (read/write). ReadOnly here will force the ReadOnly setting in VolumeMounts. More info: https://examples.k8s.io/mysql-cinder-pd/README.md≤	
+boolean
+¶
+	secretRefò
+0#/definitions/io.k8s.api.core.v1.SecretReference"dsecretRef is Optional: points to a secret object containing parameters used to connect to OpenStack.
+Ö
+volumeIDy"lvolumeID used to identify the volume in cinder. More info: https://examples.k8s.io/mysql-cinder-pd/README.md≤
 string
 ø
 %io.k8s.api.core.v1.CinderVolumeSourceï"ÎRepresents a cinder volume resource in Openstack. A Cinder volume must exist before mounting to a container. The volume must also be in the same region as the kubelet. Cinder volumes support ownership management and SELinux relabeling.övolumeID≤
@@ -9390,6 +10538,26 @@ volumeNameB"5The name of the volume mount containing the env file.≤
 string˙"
 x-kubernetes-map-type	atomic
 
+”
+-io.k8s.api.core.v1.FlexPersistentVolumeSource°"ÉFlexPersistentVolumeSource represents a generic persistent volume resource that is provisioned/attached using an exec based plugin.ödriver≤
+object É
+O
+driverE"8driver is the name of the driver to use for this volume.≤
+string
+“
+fsType«"πfsType is the Filesystem type to mount. Must be a filesystem type supported by the host operating system. Ex. "ext4", "xfs", "ntfs". The default filesystem depends on FlexVolume script.≤
+string
+k
+options`"Coptions is Optional: this field holds extra command options if any.™
+≤
+string≤
+object
+è
+readOnlyÇ"treadOnly is Optional: defaults to false (read/write). ReadOnly here will force the ReadOnly setting in VolumeMounts.≤	
+boolean
+€
+	secretRefÕ
+0#/definitions/io.k8s.api.core.v1.SecretReference"òsecretRef is Optional: SecretRef is reference to the secret object containing sensitive information to pass to the plugin scripts. This may be empty if no secret object is specified. If the secret object contains more than one secret, all secrets are passed to the plugin scripts.
 ≤
 #io.k8s.api.core.v1.FlexVolumeSourceä"hFlexVolume represents a generic volume resource that is provisioned/attached using an exec based plugin.ödriver≤
 object à
@@ -9466,6 +10634,21 @@ repository""repository is the URL≤
 P
 revisionD"7revision is the commit hash for the specified revision.≤
 string
+Ñ
+2io.k8s.api.core.v1.GlusterfsPersistentVolumeSourceÕ"ãRepresents a Glusterfs mount that lasts the lifetime of a pod. Glusterfs volumes do not support ownership management or SELinux relabeling.ö	endpointsöpath≤
+object ù
+ß
+	endpointsô"ãendpoints is the endpoint name that details Glusterfs topology. More info: https://examples.k8s.io/volumes/glusterfs/README.md#create-a-pod≤
+string
+ï
+endpointsNamespace˛"endpointsNamespace is the namespace that contains Glusterfs endpoint. If this field is empty, the EndpointNamespace defaults to the same namespace as the bound PVC. More info: https://examples.k8s.io/volumes/glusterfs/README.md#create-a-pod≤
+string
+É
+path{"npath is the Glusterfs volume path. More info: https://examples.k8s.io/volumes/glusterfs/README.md#create-a-pod≤
+string
+“
+readOnly≈"∂readOnly here will force the Glusterfs volume to be mounted with read-only permissions. Defaults to false. More info: https://examples.k8s.io/volumes/glusterfs/README.md#create-a-pod≤	
+boolean
 ì
 (io.k8s.api.core.v1.GlusterfsVolumeSourceÊ"ãRepresents a Glusterfs mount that lasts the lifetime of a pod. Glusterfs volumes do not support ownership management or SELinux relabeling.ö	endpointsöpath≤
 object ∂
@@ -9539,6 +10722,46 @@ r
 string
 Ñ
 type|"otype for HostPath Volume Defaults to "" More info: https://kubernetes.io/docs/concepts/storage/volumes#hostpath≤
+string
+±
+.io.k8s.api.core.v1.ISCSIPersistentVolumeSource˛"ÆISCSIPersistentVolumeSource represents an ISCSI disk. ISCSI volumes can only be mounted as read/write once. ISCSI volumes support ownership management and SELinux relabeling.ötargetPortalöiqnölun≤
+object £
+p
+chapAuthDiscovery["MchapAuthDiscovery defines whether support iSCSI Discovery CHAP authentication≤	
+boolean
+j
+chapAuthSessionW"IchapAuthSession defines whether support iSCSI Session CHAP authentication≤	
+boolean
+√
+fsType∏"™fsType is the filesystem type of the volume that you want to mount. Tip: Ensure that the filesystem type is supported by the host operating system. Examples: "ext4", "xfs", "ntfs". Implicitly inferred to be "ext4" if unspecified. More info: https://kubernetes.io/docs/concepts/storage/volumes#iscsi≤
+string
+È
+initiatorName◊"…initiatorName is the custom iSCSI Initiator Name. If initiatorName is specified with iscsiInterface simultaneously, new iSCSI interface <target portal>:<volume name> will be created for the connection.≤
+string
+7
+iqn0"#iqn is Target iSCSI Qualified Name.≤
+string
+~
+iscsiInterfacel"_iscsiInterface is the interface Name that uses an iSCSI transport. Defaults to 'default' (tcp).≤
+string
+;
+lun4int32"lun is iSCSI Target Lun number.≤	
+integer
+Ë
+portals‹"ôportals is the iSCSI Target Portal List. The Portal is either an IP or ip_addr:port if the port is other than default (typically TCP ports 860 and 3260).≤
+array∫
+≤
+string˙#
+x-kubernetes-list-type	atomic
+
+k
+readOnly_"QreadOnly here will force the ReadOnly setting in VolumeMounts. Defaults to false.≤	
+boolean
+ã
+	secretRef~
+0#/definitions/io.k8s.api.core.v1.SecretReference"JsecretRef is the CHAP Secret for iSCSI target and initiator authentication
+¥
+targetPortal£"ïtargetPortal is iSCSI Target Portal. The Portal is either an IP or ip_addr:port if the port is other than default (typically TCP ports 860 and 3260).≤
 string
 ù
 $io.k8s.api.core.v1.ISCSIVolumeSourceÙ"íRepresents an ISCSI disk. ISCSI volumes can only be mounted as read/write once. ISCSI volumes support ownership management and SELinux relabeling.ötargetPortalöiqnölun≤
@@ -9692,6 +10915,15 @@ k
 string˙"
 x-kubernetes-map-type	atomic
 
+û
+$io.k8s.api.core.v1.LocalVolumeSourceı"=Local represents directly-attached storage with node affinityöpath≤
+object †
+è
+fsTypeÑ"ˆfsType is the filesystem type to mount. It applies only when the Path is a block device. Must be a filesystem type supported by the host operating system. Ex. "ext4", "xfs", "ntfs". The default value is to auto-select a filesystem if unspecified.≤
+string
+ã
+pathÇ"upath of the full path to the volume on the node. It can be either a directory or block device (disk, partition, ...).≤
+string
 Œ
 %io.k8s.api.core.v1.ModifyVolumeStatus§"SModifyVolumeStatus represents the status object of ControllerModifyVolume operationöstatus≤
 object ∑
@@ -10294,6 +11526,30 @@ apiVersion)"API version of the referent.≤
 string˙"
 x-kubernetes-map-type	atomic
 
+ª
+#io.k8s.api.core.v1.PersistentVolumeì"±PersistentVolume (PV) is a storage resource provisioned by an administrator. It is analogous to a node. More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes≤
+object ı
+
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+“
+metadata≈
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"ÉStandard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
+ä
+specÅ
+5#/definitions/io.k8s.api.core.v1.PersistentVolumeSpec"«spec defines a specification of a persistent volume owned by the cluster. Provisioned by an administrator. More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes#persistent-volumes
+ì
+statusà
+7#/definitions/io.k8s.api.core.v1.PersistentVolumeStatus"Ãstatus represents the current information/status for the persistent volume. Populated by the system. Read-only. More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes#persistent-volumes˙X
+x-kubernetes-group-version-kind53- group: ""
+  kind: PersistentVolume
+  version: v1
+
 ¬
 (io.k8s.api.core.v1.PersistentVolumeClaimï"NPersistentVolumeClaim is a user's request for and claim to a persistent volume≤
 object ÷
@@ -10341,6 +11597,29 @@ g
 ï
 typeå"˛Type is the type of the condition. More info: https://kubernetes.io/docs/reference/kubernetes-api/config-and-storage-resources/persistent-volume-claim-v1/#:~:text=set%20to%20%27ResizeStarted%27.-,PersistentVolumeClaimCondition,-contains%20details%20about≤
 string
+§
+
+,io.k8s.api.core.v1.PersistentVolumeClaimListÛ	"CPersistentVolumeClaimList is a list of PersistentVolumeClaim items.öitems≤
+object ≥
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+·
+items◊"çitems is a list of persistent volume claims. More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes#persistentvolumeclaims≤
+array∫:
+8
+6#/definitions/io.k8s.api.core.v1.PersistentVolumeClaim
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+œ
+metadata¬
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"ÇStandard list metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds˙a
+x-kubernetes-group-version-kind><- group: ""
+  kind: PersistentVolumeClaimList
+  version: v1
+
 †#
 ,io.k8s.api.core.v1.PersistentVolumeClaimSpecÔ""ÅPersistentVolumeClaimSpec describes the common attributes of storage devices and allows a Source for provider-specific attributes≤
 object ‹!
@@ -10493,6 +11772,153 @@ R
 b
 readOnlyV"HreadOnly Will force the ReadOnly setting in VolumeMounts. Default false.≤	
 boolean
+Ì	
+'io.k8s.api.core.v1.PersistentVolumeList¡	"9PersistentVolumeList is a list of PersistentVolume items.öitems≤
+object ê
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+æ
+items¥"pitems is a list of persistent volumes. More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes≤
+array∫5
+3
+1#/definitions/io.k8s.api.core.v1.PersistentVolume
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+œ
+metadata¬
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"ÇStandard list metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds˙\
+x-kubernetes-group-version-kind97- group: ""
+  kind: PersistentVolumeList
+  version: v1
+
+∑I
+'io.k8s.api.core.v1.PersistentVolumeSpecãI"APersistentVolumeSpec is the specification of a persistent volume.≤
+object πH
+‚
+accessModes“"èaccessModes contains all ways the volume can be mounted. More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes#access-modes≤
+array∫
+≤
+string˙#
+x-kubernetes-list-type	atomic
+
+Ã
+awsElasticBlockStore≥
+A#/definitions/io.k8s.api.core.v1.AWSElasticBlockStoreVolumeSource"ÌawsElasticBlockStore represents an AWS Disk resource that is attached to a kubelet's host machine and then exposed to the pod. Deprecated: AWSElasticBlockStore is deprecated. All operations for the in-tree awsElasticBlockStore type are redirected to the ebs.csi.aws.com CSI driver. More info: https://kubernetes.io/docs/concepts/storage/volumes#awselasticblockstore
+•
+	azureDiskó
+6#/definitions/io.k8s.api.core.v1.AzureDiskVolumeSource"‹azureDisk represents an Azure Data Disk mount on the host and bind mount to the pod. Deprecated: AzureDisk is deprecated. All operations for the in-tree azureDisk type are redirected to the disk.csi.azure.com CSI driver.
+≤
+	azureFile§
+@#/definitions/io.k8s.api.core.v1.AzureFilePersistentVolumeSource"ﬂazureFile represents an Azure File Service mount on the host and bind mount to the pod. Deprecated: AzureFile is deprecated. All operations for the in-tree azureFile type are redirected to the file.csi.azure.com CSI driver.
+˛
+capacityÒ"°capacity is the description of the persistent volume's resources and capacity. More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes#capacity™?
+=
+;#/definitions/io.k8s.apimachinery.pkg.api.resource.Quantity≤
+object
+Ì
+cephfs‚
+=#/definitions/io.k8s.api.core.v1.CephFSPersistentVolumeSource"†cephFS represents a Ceph FS mount on the host that shares a pod's lifetime. Deprecated: CephFS is deprecated and the in-tree cephfs type is no longer supported.
+‚
+cinder◊
+=#/definitions/io.k8s.api.core.v1.CinderPersistentVolumeSource"ïcinder represents a cinder volume attached and mounted on kubelets host machine. Deprecated: Cinder is deprecated. All operations for the in-tree cinder type are redirected to the cinder.csi.openstack.org CSI driver. More info: https://examples.k8s.io/mysql-cinder-pd/README.md
+˝
+claimRef
+0#/definitions/io.k8s.api.core.v1.ObjectReference"îclaimRef is part of a bi-directional binding between PersistentVolume and PersistentVolumeClaim. Expected to be non-nil when bound. claim.VolumeName is the authoritative bind between PV and PVC. More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes#binding˙$
+x-kubernetes-map-type	granular
+
+Ü
+csi
+:#/definitions/io.k8s.api.core.v1.CSIPersistentVolumeSource"Acsi represents storage that is handled by an external CSI driver.
+™
+fc£
+/#/definitions/io.k8s.api.core.v1.FCVolumeSource"pfc represents a Fibre Channel resource that is attached to a kubelet's host machine and then exposed to the pod.
+Å
+
+flexVolumeÚ
+;#/definitions/io.k8s.api.core.v1.FlexPersistentVolumeSource"≤flexVolume represents a generic volume resource that is provisioned/attached using an exec based plugin. Deprecated: FlexVolume is deprecated. Consider using a CSIDriver instead.
+≈
+flockerπ
+4#/definitions/io.k8s.api.core.v1.FlockerVolumeSource"Äflocker represents a Flocker volume attached to a kubelet's host machine and exposed to the pod for its usage. This depends on the Flocker control service being running. Deprecated: Flocker is deprecated and the in-tree flocker type is no longer supported.
+ÿ
+gcePersistentDisk¬
+>#/definitions/io.k8s.api.core.v1.GCEPersistentDiskVolumeSource"ˇgcePersistentDisk represents a GCE Disk resource that is attached to a kubelet's host machine and then exposed to the pod. Provisioned by an admin. Deprecated: GCEPersistentDisk is deprecated. All operations for the in-tree gcePersistentDisk type are redirected to the pd.csi.storage.gke.io CSI driver. More info: https://kubernetes.io/docs/concepts/storage/volumes#gcepersistentdisk
+‡
+	glusterfs“
+@#/definitions/io.k8s.api.core.v1.GlusterfsPersistentVolumeSource"çglusterfs represents a Glusterfs volume that is attached to a host and exposed to the pod. Provisioned by an admin. Deprecated: Glusterfs is deprecated and the in-tree glusterfs type is no longer supported. More info: https://examples.k8s.io/volumes/glusterfs/README.md
+ı
+hostPathË
+5#/definitions/io.k8s.api.core.v1.HostPathVolumeSource"ÆhostPath represents a directory on the host. Provisioned by a developer or tester. This is useful for single-node development and testing only! On-host storage is not supported in any way and WILL NOT WORK in a multi-node cluster. More info: https://kubernetes.io/docs/concepts/storage/volumes#hostpath
+’
+iscsiÀ
+<#/definitions/io.k8s.api.core.v1.ISCSIPersistentVolumeSource"äiscsi represents an ISCSI Disk resource that is attached to a kubelet's host machine and then exposed to the pod. Provisioned by an admin.
+|
+locals
+2#/definitions/io.k8s.api.core.v1.LocalVolumeSource"=local represents directly-attached storage with node affinity
+¶
+mountOptionsï"“mountOptions is the list of mount options, e.g. ["ro", "soft"]. Not validated - mount will simply fail if one is invalid. More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#mount-options≤
+array∫
+≤
+string˙#
+x-kubernetes-list-type	atomic
+
+¡
+nfsπ
+0#/definitions/io.k8s.api.core.v1.NFSVolumeSource"Ñnfs represents an NFS mount on the host. Provisioned by an admin. More info: https://kubernetes.io/docs/concepts/storage/volumes#nfs
+¨
+nodeAffinityõ
+3#/definitions/io.k8s.api.core.v1.VolumeNodeAffinity"„nodeAffinity defines constraints that limit what nodes this volume can be accessed from. This field influences the scheduling of pods that use this volume. This field is mutable if MutablePVNodeAffinity feature gate is enabled.
+‚
+persistentVolumeReclaimPolicy¿"≤persistentVolumeReclaimPolicy defines what happens to a persistent volume when released from its claim. Valid options are Retain (default for manually created PersistentVolumes), Delete (default for dynamically provisioned PersistentVolumes), and Recycle (deprecated). Recycle must be supported by the volume plugin underlying this PersistentVolume. More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes#reclaiming≤
+string
+¡
+photonPersistentDisk®
+A#/definitions/io.k8s.api.core.v1.PhotonPersistentDiskVolumeSource"‚photonPersistentDisk represents a PhotonController persistent disk attached and mounted on kubelets host machine. Deprecated: PhotonPersistentDisk is deprecated and the in-tree photonPersistentDisk type is no longer supported.
+∑
+portworxVolume§
+5#/definitions/io.k8s.api.core.v1.PortworxVolumeSource"ÍportworxVolume represents a portworx volume attached and mounted on kubelets host machine. Deprecated: PortworxVolume is deprecated. All operations for the in-tree portworxVolume type are redirected to the pxd.portworx.com CSI driver.
+Ë
+quobyte‹
+4#/definitions/io.k8s.api.core.v1.QuobyteVolumeSource"£quobyte represents a Quobyte mount on the host that shares a pod's lifetime. Deprecated: Quobyte is deprecated and the in-tree quobyte type is no longer supported.
+¢
+rbdö
+:#/definitions/io.k8s.api.core.v1.RBDPersistentVolumeSource"€rbd represents a Rados Block Device mount on the host that shares a pod's lifetime. Deprecated: RBD is deprecated and the in-tree rbd type is no longer supported. More info: https://examples.k8s.io/volumes/rbd/README.md
+˛
+scaleIOÚ
+>#/definitions/io.k8s.api.core.v1.ScaleIOPersistentVolumeSource"ØscaleIO represents a ScaleIO persistent volume attached and mounted on Kubernetes nodes. Deprecated: ScaleIO is deprecated and the in-tree scaleIO type is no longer supported.
+¿
+storageClassName´"ùstorageClassName is the name of StorageClass to which this persistent volume belongs. Empty value means that this volume does not belong to any StorageClass.≤
+string
+›
+	storageosœ
+@#/definitions/io.k8s.api.core.v1.StorageOSPersistentVolumeSource"ästorageOS represents a StorageOS volume that is attached to the kubelet's host machine and mounted into the pod. Deprecated: StorageOS is deprecated and the in-tree storageos type is no longer supported. More info: https://examples.k8s.io/volumes/storageos/README.md
+˝
+volumeAttributesClassNameﬂ"—Name of VolumeAttributesClass to which this persistent volume belongs. Empty value is not allowed. When this field is not set, it indicates that this volume does not belong to any VolumeAttributesClass. This field is mutable and can be changed by the CSI driver after a volume has been updated successfully to a new class. For an unbound PersistentVolume, the volumeAttributesClassName will be matched with unbound PersistentVolumeClaims during the binding process.≤
+string
+…
+
+volumeMode∫"¨volumeMode defines if a volume is intended to be used with a formatted filesystem or to remain in raw block state. Value of Filesystem is implied when not included in spec.≤
+string
+¬
+vsphereVolume∞
+?#/definitions/io.k8s.api.core.v1.VsphereVirtualDiskVolumeSource"ÏvsphereVolume represents a vSphere volume attached and mounted on kubelets host machine. Deprecated: VsphereVolume is deprecated. All operations for the in-tree vsphereVolume type are redirected to the csi.vsphere.vmware.com CSI driver.
+∆
+)io.k8s.api.core.v1.PersistentVolumeStatusò"DPersistentVolumeStatus is the current status of a persistent volume.≤
+object √
+ı
+lastPhaseTransitionTimeŸ
+7#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Time"ùlastPhaseTransitionTime is the time the phase transitioned from one to another and automatically resets to current time everytime a volume phase transitions.
+u
+messagej"]message is a human-readable message indicating details about why the volume is in this state.≤
+string
+ª
+phase±"£phase indicates if a volume is available, bound to a claim, or released by a claim. More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes#phase≤
+string
+ì
+reasonà"{reason is a brief CamelCase string that describes any failure and is meant for machine parsing and tidy display in the CLI.≤
+string
 ∞
 3io.k8s.api.core.v1.PhotonPersistentDiskVolumeSource¯"8Represents a Photon Controller persistent disk resource.öpdID≤
 object ®
@@ -11436,6 +12862,37 @@ Q
 d
 volumeZ"Mvolume is a string that references an already created Quobyte volume by name.≤
 string
+ÿ
+,io.k8s.api.core.v1.RBDPersistentVolumeSourceß"àRepresents a Rados Block Device mount that lasts the lifetime of a pod. RBD volumes support ownership management and SELinux relabeling.ömonitorsöimage≤
+object ˙
+¡
+fsType∂"®fsType is the filesystem type of the volume that you want to mount. Tip: Ensure that the filesystem type is supported by the host operating system. Examples: "ext4", "xfs", "ntfs". Implicitly inferred to be "ext4" if unspecified. More info: https://kubernetes.io/docs/concepts/storage/volumes#rbd≤
+string
+{
+imager"eimage is the rados image name. More info: https://examples.k8s.io/volumes/rbd/README.md#how-to-use-it≤
+string
+´
+keyringü"ëkeyring is the path to key ring for RBDUser. Default is /etc/ceph/keyring. More info: https://examples.k8s.io/volumes/rbd/README.md#how-to-use-it≤
+string
+¿
+monitors≥"qmonitors is a collection of Ceph monitors. More info: https://examples.k8s.io/volumes/rbd/README.md#how-to-use-it≤
+array∫
+≤
+string˙#
+x-kubernetes-list-type	atomic
+
+â
+poolÄ"spool is the rados pool name. Default is rbd. More info: https://examples.k8s.io/volumes/rbd/README.md#how-to-use-it≤
+string
+¥
+readOnlyß"òreadOnly here will force the ReadOnly setting in VolumeMounts. Defaults to false. More info: https://examples.k8s.io/volumes/rbd/README.md#how-to-use-it≤	
+boolean
+Ù
+	secretRefÊ
+0#/definitions/io.k8s.api.core.v1.SecretReference"±secretRef is name of the authentication secret for RBDUser. If provided overrides keyring. Default is nil. More info: https://examples.k8s.io/volumes/rbd/README.md#how-to-use-it
+ã
+userÇ"uuser is the rados user name. Default is admin. More info: https://examples.k8s.io/volumes/rbd/README.md#how-to-use-it≤
+string
 ”
 "io.k8s.api.core.v1.RBDVolumeSource¨"àRepresents a Rados Block Device mount that lasts the lifetime of a pod. RBD volumes support ownership management and SELinux relabeling.ömonitorsöimage≤
 object ˇ
@@ -11569,6 +13026,42 @@ P
 string
 P
 userH";User is a SELinux user label that applies to the container.≤
+string
+È
+0io.k8s.api.core.v1.ScaleIOPersistentVolumeSource¥"DScaleIOPersistentVolumeSource represents a persistent ScaleIO volumeögatewayösystemö	secretRef≤
+object ¿
+
+Æ
+fsType£"ïfsType is the filesystem type to mount. Must be a filesystem type supported by the host operating system. Ex. "ext4", "xfs", "ntfs". Default is "xfs"≤
+string
+O
+gatewayD"7gateway is the host address of the ScaleIO API Gateway.≤
+string
+z
+protectionDomainf"YprotectionDomain is the name of the ScaleIO Protection Domain for the configured storage.≤
+string
+Å
+readOnlyu"greadOnly defaults to false (read/write). ReadOnly here will force the ReadOnly setting in VolumeMounts.≤	
+boolean
+À
+	secretRefΩ
+0#/definitions/io.k8s.api.core.v1.SecretReference"àsecretRef references to the secret for ScaleIO user and other sensitive information. If this is not provided, Login operation will fail.
+r
+
+sslEnabledd"VsslEnabled is the flag to enable/disable SSL communication with Gateway, default false≤	
+boolean
+ü
+storageModeè"ÅstorageMode indicates whether the storage for a volume should be ThickProvisioned or ThinProvisioned. Default is ThinProvisioned.≤
+string
+j
+storagePool["NstoragePool is the ScaleIO Storage Pool associated with the protection domain.≤
+string
+Y
+systemO"Bsystem is the name of the storage system as configured in ScaleIO.≤
+string
+ê
+
+volumeNameÅ"tvolumeName is the name of a volume already created in the ScaleIO system that is associated with this volume source.≤
 string
 —
 &io.k8s.api.core.v1.ScaleIOVolumeSource¶":ScaleIOVolumeSource represents a persistent ScaleIO volumeögatewayösystemö	secretRef≤
@@ -11722,6 +13215,17 @@ The contents of the target Secret's Data field will be presented in a projected 
 ^
 optionalR"Doptional field specify whether the Secret or its key must be defined≤	
 boolean
+Ö
+"io.k8s.api.core.v1.SecretReferenceﬁ"lSecretReference represents a Secret Reference. It has enough information to retrieve secret in any namespace≤
+object º
+V
+nameN"Aname is unique within a namespace to reference a secret resource.≤
+string
+b
+	namespaceU"Hnamespace defines the space within which the secret name must be unique.≤
+string˙"
+x-kubernetes-map-type	atomic
+
 §
 %io.k8s.api.core.v1.SecretVolumeSource˙"ÌAdapts a Secret into a volume.
 
@@ -12076,6 +13580,25 @@ conditionsÖ"Current service state≤
 J
 seconds?int64"*Seconds is the number of seconds to sleep.≤	
 integer
+˝	
+2io.k8s.api.core.v1.StorageOSPersistentVolumeSource∆	"2Represents a StorageOS persistent volume resource.≤
+object É	
+Œ
+fsType√"µfsType is the filesystem type to mount. Must be a filesystem type supported by the host operating system. Ex. "ext4", "xfs", "ntfs". Implicitly inferred to be "ext4" if unspecified.≤
+string
+Å
+readOnlyu"greadOnly defaults to false (read/write). ReadOnly here will force the ReadOnly setting in VolumeMounts.≤	
+boolean
+ 
+	secretRefº
+0#/definitions/io.k8s.api.core.v1.ObjectReference"ásecretRef specifies the secret to use for obtaining the StorageOS API credentials.  If not specified, default values will be attempted.
+ã
+
+volumeName}"pvolumeName is the human-readable name of the StorageOS volume.  Volume names are only unique within a namespace.≤
+string
+–
+volumeNamespaceº"ÆvolumeNamespace specifies the scope of the volume within StorageOS.  If no namespace is specified then the Pod's namespace will be used.  This allows the Kubernetes name scoping to be mirrored within StorageOS for tighter integration. Set VolumeName to any name to override the default behaviour. Set to "default" if you are not using namespaces within StorageOS. Namespaces that do not pre-exist within StorageOS will be created.≤
+string
 ¯	
 (io.k8s.api.core.v1.StorageOSVolumeSourceÀ	"2Represents a StorageOS persistent volume resource.≤
 object à	
@@ -12147,6 +13670,31 @@ E
 ¢
 valueò"äValue is the taint value the toleration matches to. If the operator is Exists, the value should be empty, otherwise just a regular string.≤
 string
+Œ
+3io.k8s.api.core.v1.TopologySelectorLabelRequirementñ"~A topology selector requirement is a selector that matches given label. This is an alpha feature and may change in the future.ökeyövalues≤
+object ¯
+?
+key8"+The label key that the selector applies to.≤
+string
+¥
+values©"gAn array of string values. One value must match the label to be selected. Each entry in Values is ORed.≤
+array∫
+≤
+string˙#
+x-kubernetes-list-type	atomic
+
+æ
+'io.k8s.api.core.v1.TopologySelectorTermí"ëA topology selector term represents the result of label queries. A null or empty topology selector term matches no objects. The requirements of them are ANDed. It provides a subset of functionality as NodeSelectorTerm. This is an alpha feature and may change in the future.≤
+object  
+«
+matchLabelExpressions≠"3A list of topology selector requirements by labels.≤
+array∫E
+C
+A#/definitions/io.k8s.api.core.v1.TopologySelectorLabelRequirement˙#
+x-kubernetes-list-type	atomic
+˙"
+x-kubernetes-map-type	atomic
+
 æ.
 +io.k8s.api.core.v1.TopologySpreadConstrainté."XTopologySpreadConstraint specifies how to spread matching pods among the given topology.ömaxSkewötopologyKeyöwhenUnsatisfiable≤
 object ˘,
@@ -12433,6 +13981,12 @@ K
 é
 volumeStatus~
 -#/definitions/io.k8s.api.core.v1.VolumeStatus"MvolumeStatus represents volume-type-specific status about the mounted volume.
+ë
+%io.k8s.api.core.v1.VolumeNodeAffinityÁ"^VolumeNodeAffinity defines constraints that limit what nodes this volume can be accessed from.≤
+object y
+w
+requiredk
+-#/definitions/io.k8s.api.core.v1.NodeSelector":required specifies hard node constraints that must be met.
 ä
 #io.k8s.api.core.v1.VolumeProjection‚"rProjection that may be projected along with other supported volume types. Exactly one of these fields must be set.≤
 object ﬂ
@@ -12758,6 +14312,79 @@ Q#/definitions/io.k8s.api.scheduling.v1alpha3.WorkloadPodGroupGangSchedulingPoli
 ∑
 Cio.k8s.api.scheduling.v1alpha3.WorkloadPodGroupSingleDisruptionModep"cWorkloadPodGroupSingleDisruptionMode indicates that individual pods can be disrupted independently.≤
 object
+¬
+"io.k8s.api.storage.v1.StorageClassõ"„StorageClass describes the parameters for a class of storage for which PersistentVolumes can be dynamically provisioned.
+
+StorageClasses are non-namespaced; the name of the storage class according to etcd is in ObjectMeta.Name.öprovisioner≤
+object µ
+o
+allowVolumeExpansionW"IallowVolumeExpansion shows whether the storage class allow volume expand.≤	
+boolean
+¬
+allowedTopologies¨"ΩallowedTopologies restrict the node topologies where volumes can be dynamically provisioned. Each volume plugin defines its own supported topology specifications. An empty TopologySelectorTerm list means there is no topology restriction. This field is only honored by servers that enable the VolumeScheduling feature.≤
+array∫9
+7
+5#/definitions/io.k8s.api.core.v1.TopologySelectorTerm˙#
+x-kubernetes-list-type	atomic
+
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+‡
+metadata”
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"ëmetadata is the standard object metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
+ô
+mountOptionsà"≈mountOptions controls the mountOptions for dynamically provisioned PersistentVolumes of this storage class. e.g. ["ro", "soft"]. Not validated - mount of the PVs will simply fail if one is invalid.≤
+array∫
+≤
+string˙#
+x-kubernetes-list-type	atomic
+
+ë
+
+parametersÇ"eparameters holds the parameters for the provisioner that should create volumes of this storage class.™
+≤
+string≤
+object
+N
+provisioner?"2provisioner indicates the type of the provisioner.≤
+string
+°
+reclaimPolicyè"ÅreclaimPolicy controls the reclaimPolicy for dynamically provisioned PersistentVolumes of this storage class. Defaults to Delete.≤
+string
+¯
+volumeBindingMode‚"‘volumeBindingMode indicates how PersistentVolumeClaims should be provisioned and bound.  When unset, VolumeBindingImmediate is used. This field is only honored by servers that enable the VolumeScheduling feature.≤
+string˙`
+x-kubernetes-group-version-kind=;- group: storage.k8s.io
+  kind: StorageClass
+  version: v1
+
+ö	
+&io.k8s.api.storage.v1.StorageClassListÔ"4StorageClassList is a collection of storage classes.öitems≤
+object ª
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+o
+itemsf"#items is the list of StorageClasses≤
+array∫4
+2
+0#/definitions/io.k8s.api.storage.v1.StorageClass
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+ 
+metadataΩ
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"~Standard list metadata More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata˙d
+x-kubernetes-group-version-kindA?- group: storage.k8s.io
+  kind: StorageClassList
+  version: v1
+
 û
 -io.k8s.apimachinery.pkg.api.resource.QuantityÏ"ﬁQuantity is a fixed-point representation of a number. It provides convenient marshaling/unmarshaling in JSON and YAML, in addition to String() and AsInt64() accessors.
 

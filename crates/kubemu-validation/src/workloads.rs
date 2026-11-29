@@ -153,7 +153,7 @@ fn go_selector(sel: Option<&Value>) -> String {
 }
 
 /// A selector as `metav1.LabelSelectorAsSelector` makes it.
-enum Selector<'a> {
+pub(crate) enum Selector<'a> {
     /// No selector: matches nothing.
     Nothing,
     /// `{}`: matches everything.
@@ -203,7 +203,11 @@ impl Selector<'_> {
 
 /// `ValidateLabelSelector` (strict label values), returning the selector
 /// the conversion makes.
-fn label_selector<'a>(sel: Option<&'a Value>, path: &str, c: &mut Vec<Cause>) -> Selector<'a> {
+pub(crate) fn label_selector<'a>(
+    sel: Option<&'a Value>,
+    path: &str,
+    c: &mut Vec<Cause>,
+) -> Selector<'a> {
     label_selector_with(sel, path, false, c)
 }
 
@@ -696,6 +700,20 @@ fn stateful_set(spec: &Obj, skip_template: bool, check_service_name: bool, c: &m
                 ));
             }
         }
+    }
+    // Like the service name, claim templates are checked on create only
+    // (`SkipValidateVolumeClaimTemplates` on update: they are immutable).
+    for (i, t) in spec
+        .get("volumeClaimTemplates")
+        .filter(|_| check_service_name)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        let empty = Map::new();
+        let s = t.get("spec").and_then(Value::as_object).unwrap_or(&empty);
+        crate::storage::claim_spec(s, &format!("spec.volumeClaimTemplates[{i}].spec"), c);
     }
     nonnegative(spec, "replicas", "spec.replicas", c);
     nonnegative(spec, "minReadySeconds", "spec.minReadySeconds", c);

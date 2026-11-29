@@ -385,7 +385,8 @@ mod tests {
                 "apis/apps/v1",
                 "apis/authorization.k8s.io/v1",
                 "apis/batch/v1",
-                "apis/discovery.k8s.io/v1"
+                "apis/discovery.k8s.io/v1",
+                "apis/storage.k8s.io/v1"
             ]
         );
         assert!(OPENAPI_V3.iter().all(|d| d.hash.len() == 16));

@@ -997,6 +997,7 @@ impl Kubelet {
         pod: &Value,
         prt: Option<&PodRuntime>,
         used: &mut BTreeSet<Ipv4Addr>,
+        sandbox_pod: Option<&Value>,
     ) -> Option<Action> {
         let uid = object::uid(pod).unwrap_or("");
         let spec = &pod["spec"];
@@ -1025,6 +1026,8 @@ impl Kubelet {
         }
         match prt.map(|p| &p.sandbox) {
             None => {
+                // Claims first: the sandbox gets their volumes (ADR 0018).
+                let sandbox_pod = sandbox_pod?;
                 if state.ip.is_none() {
                     state.ip = if spec["hostNetwork"] == true {
                         Some(NODE_IP.to_owned())
@@ -1043,7 +1046,7 @@ impl Kubelet {
                     r.wake_at(after(r.now, Duration::from_secs(1)));
                     return None;
                 };
-                r.exec.create_sandbox(pod, ip);
+                r.exec.create_sandbox(sandbox_pod, ip);
                 state.sandbox = true;
             }
             Some(SandboxState::Failed { .. }) => {
@@ -1209,7 +1212,20 @@ impl Controller for Kubelet {
                 .entry(uid.to_owned())
                 .or_insert_with(|| PodState::from_status(p));
             let prt = rt.pods.get(uid);
-            actions.extend(Self::sync_pod(&mut r, *pod_cidr, state, p, prt, &mut used));
+            let sandbox_pod = if prt.is_none() && !object::is_deleting(p) && !is_terminal(p) {
+                crate::volume::resolve_claims(view, p)
+            } else {
+                None
+            };
+            actions.extend(Self::sync_pod(
+                &mut r,
+                *pod_cidr,
+                state,
+                p,
+                prt,
+                &mut used,
+                sandbox_pod.as_ref(),
+            ));
         }
         if let Some(t) = r.exec.next_change() {
             r.wake_at(t);

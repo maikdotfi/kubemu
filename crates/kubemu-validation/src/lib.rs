@@ -11,6 +11,7 @@ pub mod field;
 mod image;
 pub mod meta;
 pub mod quantity;
+pub mod storage;
 pub mod validation;
 mod workloads;
 

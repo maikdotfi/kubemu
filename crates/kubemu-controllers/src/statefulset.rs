@@ -14,11 +14,13 @@
 //!   **OnDelete** only uses the update revision for pods it recreates.
 //!   Unused revisions beyond `revisionHistoryLimit` are deleted.
 //! - Each `volumeClaimTemplates` entry becomes a volume of the pod backed
-//!   by the claim `<claim>-<set>-<ordinal>`, which is created when
-//!   PersistentVolumeClaims are served (kubemu does not serve them yet).
-//!   Nothing provisions volumes, so nothing waits for binding. Claims are
-//!   always left in place: `persistentVolumeClaimRetentionPolicy` is not
-//!   acted on (as `Retain`/`Retain`).
+//!   by the claim `<claim>-<set>-<ordinal>`, created before the pod (the
+//!   scheduler and kubelet wait for it to bind, ADR 0018).
+//!   `persistentVolumeClaimRetentionPolicy` is carried out as upstream
+//!   does, through owner references the garbage collector acts on:
+//!   `whenDeleted: Delete` makes the set the claims' controller,
+//!   `whenScaled: Delete` makes a scaled-down pod the controller of its
+//!   claims; claims another controller owns are left alone.
 //!
 //! Upstream remembers what it wrote until its informers catch up
 //! ("consistency store"); here every round reads a consistent view taken
@@ -190,6 +192,45 @@ fn claims_for(set: &Value, ord: i64) -> Vec<Value> {
         .collect()
 }
 
+/// `updateClaimOwnerRefForSetAndPod`: `claim`'s owner references as
+/// the retention policy wants them for `pod`, `scaled_down` when its
+/// ordinal is out of range.
+fn retention_refs(set: &Value, pod: &Value, claim: &Value, scaled_down: bool) -> Vec<Value> {
+    let p = &set["spec"]["persistentVolumeClaimRetentionPolicy"];
+    let when_deleted = p["whenDeleted"] == "Delete";
+    let when_scaled = p["whenScaled"] == "Delete";
+    let is = |r: &Value, api: &str, kind: &str, o: &Value| {
+        r["apiVersion"] == api && r["kind"] == kind && r["name"] == object::name(o)
+    };
+    let refs: Vec<Value> = claim["metadata"]["ownerReferences"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let uid = |o: &Value| object::uid(o).unwrap_or("").to_owned();
+    let unexpected = (when_deleted || when_scaled)
+        && refs.iter().any(|r| {
+            if is(r, "apps/v1", "StatefulSet", set) {
+                r["uid"] != uid(set).as_str()
+            } else if is(r, "v1", "Pod", pod) {
+                r["uid"] != uid(pod).as_str()
+            } else {
+                r["controller"] == true
+            }
+        });
+    let mut out: Vec<Value> = refs
+        .into_iter()
+        .filter(|r| !is(r, "apps/v1", "StatefulSet", set) && !is(r, "v1", "Pod", pod))
+        .collect();
+    if !unexpected {
+        if when_scaled && scaled_down {
+            out.push(controller_ref(pod, res("", "pods")));
+        } else if when_deleted {
+            out.push(controller_ref(set, res("apps", "statefulsets")));
+        }
+    }
+    out
+}
+
 /// `newStatefulSetPod` at `revision`: the template's pod with its
 /// identity and storage.
 fn new_pod(set: &Value, template: &Value, ord: i64, revision: &str) -> Value {
@@ -347,6 +388,40 @@ impl Sync<'_, '_> {
         flow
     }
 
+    /// `UpdatePodClaimForRetentionPolicy`: the existing claims of `pod`
+    /// get the owner references its retention policy wants.
+    fn fix_claims(&self, pod: &Value, plan: &mut Plan) {
+        let Some(pvc_r) = self.pvc_r else {
+            return;
+        };
+        let ord = ordinal(pod);
+        let start = start_ordinal(self.set);
+        let scaled_down = ord < start || ord >= start + replicas(self.set).max(0);
+        let ns = object::namespace(self.set);
+        for t in claim_templates(self.set) {
+            let name = claim_name(self.set, t, ord);
+            let Some(c) = self.view.get(pvc_r, ns, &name) else {
+                continue;
+            };
+            let want = retention_refs(self.set, pod, c, scaled_down);
+            let have = c["metadata"]["ownerReferences"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            if want == have || object::is_deleting(c) || !plan.claims.insert(name) {
+                continue;
+            }
+            let mut u = c.clone();
+            let m = object::meta_mut(&mut u);
+            if want.is_empty() {
+                m.remove("ownerReferences");
+            } else {
+                m.insert("ownerReferences".into(), Value::Array(want));
+            }
+            plan.actions.push(Action::update(pvc_r, &u, None));
+        }
+    }
+
     /// `processReplica`.
     fn replica(&self, slot: &Slot<'_>, monotonic: bool, plan: &mut Plan) -> Flow {
         let pods_r = res("", "pods");
@@ -383,6 +458,7 @@ impl Sync<'_, '_> {
         {
             return Flow::Wait;
         }
+        self.fix_claims(pod, plan);
         if identity_matches(set, pod) && storage_matches(set, pod) {
             return Flow::Continue;
         }
@@ -408,6 +484,8 @@ impl Sync<'_, '_> {
         monotonic: bool,
         plan: &mut Plan,
     ) -> Flow {
+        // fixPodClaim, before the pod goes.
+        self.fix_claims(pod, plan);
         if object::is_deleting(pod) {
             return if monotonic {
                 Flow::Wait
@@ -859,6 +937,7 @@ mod tests {
             api.add_cluster("c");
             let m = Manager::new(vec![
                 Box::new(StatefulSetController::new(sim.env.clone())),
+                Box::new(crate::volume::VolumeController::new("/vols")),
                 Box::new(Binder),
                 Box::new(Kubelet::sim(
                     sim.env.clone(),
@@ -949,6 +1028,7 @@ mod tests {
         t.m = Manager::new(vec![
             Box::new(crate::gc::GarbageCollector),
             Box::new(StatefulSetController::new(t.sim.env.clone())),
+            Box::new(crate::volume::VolumeController::new("/vols")),
             Box::new(Binder),
             Box::new(Kubelet::sim(
                 t.sim.env.clone(),
@@ -971,6 +1051,64 @@ mod tests {
             sts.status() == 404 && t.get(CRS)["items"] == json!([]) && t.pods().is_empty()
         };
         t.run(|_| {}, gone);
+    }
+
+    /// `persistentVolumeClaimRetentionPolicy`: a scaled-down pod owns its
+    /// claims (`whenScaled: Delete`), so they go with it; with
+    /// `whenDeleted: Retain` the rest outlive the set.
+    #[test]
+    fn claim_retention_policy() {
+        let mut t = T::new();
+        t.m = Manager::new(vec![
+            Box::new(crate::gc::GarbageCollector),
+            Box::new(StatefulSetController::new(t.sim.env.clone())),
+            Box::new(crate::volume::VolumeController::new("/vols")),
+            Box::new(Binder),
+            Box::new(Kubelet::sim(
+                t.sim.env.clone(),
+                NODE,
+                "10.244.0.0/24".parse().unwrap(),
+            )),
+        ]);
+        let mut s = sts(2, "Parallel");
+        s["spec"]["persistentVolumeClaimRetentionPolicy"] =
+            json!({"whenScaled": "Delete", "whenDeleted": "Retain"});
+        s["spec"]["volumeClaimTemplates"] = json!([{
+            "metadata": {"name": "data"},
+            "spec": {"accessModes": ["ReadWriteOnce"], "resources": {"requests": {"storage": "1Gi"}}},
+        }]);
+        t.create(s);
+        t.run(|_| {}, all_ready(2));
+        const PVCS: &str = "/api/v1/namespaces/default/persistentvolumeclaims";
+        let claims = |t: &mut T| -> Vec<String> {
+            t.get(PVCS)["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|c| !object::is_deleting(c))
+                .map(|c| object::name(c).to_owned())
+                .collect()
+        };
+        assert_eq!(claims(&mut t), ["data-web-0", "data-web-1"]);
+        let c0 = t.get(&format!("{PVCS}/data-web-0"));
+        assert!(
+            c0["metadata"]["ownerReferences"].is_null(),
+            "in range: no owner"
+        );
+
+        t.edit(|s| s["spec"]["replicas"] = json!(1));
+        t.run(
+            |_| {},
+            |t| t.pods().len() == 1 && claims(t) == ["data-web-0"],
+        );
+
+        let r = t
+            .api
+            .handle("c", &HttpRequest::new("DELETE", &format!("{STS}/web")));
+        assert_eq!(r.status(), 200);
+        t.run(|_| {}, |t| t.pods().is_empty());
+        while t.tick() {}
+        assert_eq!(claims(&mut t), ["data-web-0"], "whenDeleted: Retain");
     }
 
     fn sts(replicas: i64, policy: &str) -> Value {
@@ -1181,6 +1319,21 @@ mod tests {
             json!({"name": "data", "persistentVolumeClaim": {"claimName": "data-web-5"}})
         );
         t.run(|_| {}, all_ready(3));
+        let claims = t.get("/api/v1/namespaces/default/persistentvolumeclaims");
+        let bound: Vec<(&str, &str)> = claims["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| (object::name(c), c["status"]["phase"].as_str().unwrap_or("")))
+            .collect();
+        assert_eq!(
+            bound,
+            [
+                ("data-web-5", "Bound"),
+                ("data-web-6", "Bound"),
+                ("data-web-7", "Bound")
+            ]
+        );
 
         t.edit(|s| s["spec"]["template"]["spec"]["containers"][0]["image"] = json!("nginx:2"));
         t.run(

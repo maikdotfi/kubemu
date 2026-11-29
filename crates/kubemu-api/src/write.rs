@@ -17,6 +17,7 @@ use crate::object::{self as o, key, meta_mut};
 use crate::read::Filter;
 use crate::services;
 use crate::status::{self, ApiError, ApiResult, Cause};
+use crate::storage;
 use crate::strategy;
 use crate::{Api, Ctx};
 
@@ -146,6 +147,25 @@ impl Api {
             )),
             Some(_) => Ok(()),
         }
+    }
+
+    /// `DefaultStorageClass` and `StorageObjectInUseProtection` for
+    /// creates (ADR 0018).
+    fn admit_storage(&self, ctx: &Ctx<'_>, obj: &mut Value) -> ApiResult<()> {
+        match (ctx.r.group, ctx.r.plural) {
+            ("", "persistentvolumeclaims") => {
+                let sc = kubemu_api_types::resource("storage.k8s.io", "v1", "storageclasses")
+                    .expect("served");
+                let (classes, _) = self
+                    .cluster(ctx.cluster)?
+                    .list(&o::storage_resource(sc), None);
+                storage::admit_claim(obj, classes.iter().map(|(_, c)| c.value.as_ref()));
+                storage::add_protection(obj, storage::PVC_PROTECTION);
+            }
+            ("", "persistentvolumes") => storage::add_protection(obj, storage::PV_PROTECTION),
+            _ => {}
+        }
+        Ok(())
     }
 
     /// Metadata and per-kind validation (ADR 0013); `old` for updates.
@@ -346,12 +366,14 @@ impl Api {
         );
         let name = o::name(&obj).to_owned();
         self.admit_namespace(ctx, &name)?;
+        self.admit_storage(ctx, &mut obj)?;
         if is_service(r) {
             let (net, used) = self.service_ips(ctx, None)?;
             let rng = self.env.rng.clone();
             services::begin_create(&mut obj, &net, &used, ctx.dry_run()?, rng.as_ref())?;
         }
         strategy::prepare_for_create(r, &mut obj);
+        strategy::stamp_phase_transition(r, &mut obj, None, &meta::now_rfc3339(&self.env));
         self.validate(r, &obj, None)?;
         strategy::canonicalize(r, &mut obj);
         if ctx.dry_run()? {
@@ -445,6 +467,10 @@ impl Api {
             services::begin_update(&mut obj, &old, &net, &used, ctx.dry_run()?, rng.as_ref())?;
         }
         strategy::prepare_for_update(r, &mut obj, &old, sub);
+        if sub == Some("status") {
+            let now = meta::now_rfc3339(&self.env);
+            strategy::stamp_phase_transition(r, &mut obj, Some(&old), &now);
+        }
         if o::is_deleting(&old) {
             let had = o::finalizers(&old);
             if o::finalizers(&obj).iter().any(|f| !had.contains(f)) {

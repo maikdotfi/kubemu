@@ -278,7 +278,13 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["apps", "authorization.k8s.io", "batch", "discovery.k8s.io"]
+            [
+                "apps",
+                "authorization.k8s.io",
+                "batch",
+                "discovery.k8s.io",
+                "storage.k8s.io"
+            ]
         );
         assert!(api_group("networking.k8s.io").is_err());
         assert!(api_resource_list("apps", "v2").is_err());
