@@ -1027,7 +1027,7 @@ mod tests {
     use kubemu_env_sim::SimEnv;
 
     use super::*;
-    use crate::kubelet::{SIM_EXIT_CODE, SimKubelet};
+    use crate::kubelet::{Kubelet, SIM_EXIT_CODE};
     use crate::{Manager, gc};
 
     const JOBS: &str = "/apis/batch/v1/namespaces/default/jobs";
@@ -1072,7 +1072,7 @@ mod tests {
             let cidr = "10.244.0.0/24".parse().unwrap();
             let m = Manager::new(vec![
                 Box::new(gc::GarbageCollector),
-                Box::new(SimKubelet::new(sim.env.clone(), "n1", cidr)),
+                Box::new(Kubelet::sim(sim.env.clone(), "n1", cidr)),
                 Box::new(Binder),
                 Box::new(JobController::new(sim.env.clone())),
             ]);

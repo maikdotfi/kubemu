@@ -1,0 +1,472 @@
+use super::*;
+use crate::Manager;
+use kubemu_api::{Api, HttpRequest};
+use kubemu_env_sim::SimEnv;
+
+const PODS: &str = "/api/v1/namespaces/default/pods";
+
+struct Node {
+    sim: SimEnv,
+    api: Api,
+    m: Manager,
+}
+
+impl Node {
+    fn new(seed: u64, cidr: &str) -> Self {
+        let sim = SimEnv::new(seed);
+        let mut api = Api::new(sim.env.clone());
+        api.add_cluster("c");
+        let k = Kubelet::sim(sim.env.clone(), "n1", cidr.parse().unwrap());
+        let m = Manager::new(vec![Box::new(k)]);
+        Self { sim, api, m }
+    }
+
+    fn create(&mut self, name: &str, spec: Value, annotations: Value) {
+        let mut spec = spec;
+        spec["nodeName"] = json!("n1");
+        let pod = json!({"metadata": {"name": name, "annotations": annotations}, "spec": spec});
+        let s = self
+            .api
+            .handle("c", &HttpRequest::new("POST", PODS).json(&pod))
+            .status();
+        assert_eq!(s, 201, "create {name}");
+    }
+
+    fn get(&mut self, name: &str) -> Option<Value> {
+        let r = self
+            .api
+            .handle("c", &HttpRequest::new("GET", &format!("{PODS}/{name}")))
+            .response();
+        (r.status == 200).then(|| r.value().unwrap())
+    }
+
+    fn pod(&mut self, name: &str) -> Value {
+        self.get(name).unwrap_or_else(|| panic!("{name} is gone"))
+    }
+
+    fn delete(&mut self, name: &str) {
+        let s = self
+            .api
+            .handle("c", &HttpRequest::new("DELETE", &format!("{PODS}/{name}")))
+            .status();
+        assert_eq!(s, 200);
+    }
+
+    fn secs(&self) -> f64 {
+        self.sim.env.clock.now().0 as f64 / 1e9
+    }
+
+    /// Runs the kubelet for `d` of virtual time, jumping to its wakes,
+    /// calling `each` after every round.
+    fn run_with(&mut self, d: Duration, mut each: impl FnMut(&mut Self)) {
+        let end = after(self.sim.env.clock.now(), d);
+        loop {
+            self.m.settle(&mut self.api, "c", 20);
+            each(self);
+            let now = self.sim.env.clock.now();
+            let next = self
+                .m
+                .next_wake()
+                .filter(|w| *w > now)
+                .map_or(end, |w| w.min(end));
+            if now >= end {
+                return;
+            }
+            self.sim.clock.advance(next.saturating_since(now));
+        }
+    }
+
+    fn run(&mut self, d: Duration) {
+        self.run_with(d, |_| {});
+    }
+}
+
+fn cond<'a>(p: &'a Value, t: &str) -> &'a Value {
+    condition(&p["status"], t).unwrap_or(&Value::Null)
+}
+
+fn cs<'a>(p: &'a Value, key: &str, name: &str) -> &'a Value {
+    p["status"][key]
+        .as_array()
+        .and_then(|a| a.iter().find(|c| c["name"] == name))
+        .unwrap_or(&Value::Null)
+}
+
+const S: Duration = Duration::from_secs(1);
+
+#[test]
+fn registers_runs_and_finishes_pods() {
+    let mut n = Node::new(3, "10.244.0.0/30");
+    n.run(S);
+    let node = n
+        .api
+        .handle("c", &HttpRequest::new("GET", "/api/v1/nodes/n1"))
+        .response();
+    assert_eq!(node.status, 200);
+
+    let spec = json!({"containers": [{"name": "c", "image": "i",
+        "resources": {"limits": {"cpu": "1", "memory": "1Gi"}}}]});
+    n.create("p", spec.clone(), json!({}));
+    n.run(2 * S);
+    let p = n.pod("p");
+    assert_eq!(p["status"]["phase"], "Running");
+    // A /30 has one address left after the gateway.
+    assert_eq!(p["status"]["podIP"], "10.244.0.2");
+    assert_eq!(p["status"]["qosClass"], "Guaranteed");
+    assert_eq!(cond(&p, "Ready")["status"], "True");
+    let c = cs(&p, "containerStatuses", "c");
+    assert_eq!(c["ready"], true);
+    assert_eq!(c["started"], true);
+    assert!(c["state"]["running"]["startedAt"].is_string());
+
+    // The CIDR is full: a second pod waits for p's IP.
+    n.create("q", spec, json!({}));
+    n.run(3 * S);
+    let q = n.pod("q");
+    assert_eq!(q["status"]["phase"], "Pending");
+    assert_eq!(q["status"]["podIP"], Value::Null);
+
+    n.delete("p");
+    assert!(n.get("p").is_some(), "graceful");
+    n.run(S);
+    assert!(n.get("p").is_none(), "removed once its containers stopped");
+    n.run(3 * S);
+    let q = n.pod("q");
+    assert_eq!(q["status"]["phase"], "Running");
+    assert_eq!(q["status"]["podIP"], "10.244.0.2", "p's IP is free again");
+}
+
+#[test]
+fn run_to_completion_pods_exit() {
+    let mut n = Node::new(5, "10.244.0.0/24");
+    for (name, policy, code) in [
+        ("always", "Always", Some("1")),
+        ("ok", "Never", None),
+        ("bad", "Never", Some("3")),
+        ("crash", "OnFailure", Some("1")),
+    ] {
+        let spec = json!({"restartPolicy": policy, "containers": [{"name": "c", "image": "i"}]});
+        let ann = code.map_or(json!({}), |c| json!({SIM_EXIT_CODE: c}));
+        n.create(name, spec, ann);
+    }
+    // Up to 1s to start, 1-5s to run.
+    n.run(7 * S);
+    let always = n.pod("always");
+    assert_eq!(
+        always["status"]["phase"], "Running",
+        "Always pods never exit"
+    );
+    assert_eq!(cs(&always, "containerStatuses", "c")["restartCount"], 0);
+
+    let ok = n.pod("ok");
+    assert_eq!(ok["status"]["phase"], "Succeeded");
+    let term = &cs(&ok, "containerStatuses", "c")["state"]["terminated"];
+    assert_eq!(term["exitCode"], 0);
+    assert_eq!(term["reason"], "Completed");
+    assert_eq!(cond(&ok, "Ready")["status"], "False");
+    assert_eq!(cond(&ok, "Ready")["reason"], "PodCompleted");
+
+    let bad = n.pod("bad");
+    assert_eq!(bad["status"]["phase"], "Failed");
+    let term = &cs(&bad, "containerStatuses", "c")["state"]["terminated"];
+    assert_eq!(term["exitCode"], 3);
+    assert_eq!(term["reason"], "Error");
+
+    let crash = n.pod("crash");
+    assert_eq!(crash["status"]["phase"], "Running", "OnFailure restarts");
+    let c = cs(&crash, "containerStatuses", "c");
+    assert!(c["restartCount"].as_i64().unwrap() >= 1, "{c}");
+    assert_eq!(c["lastState"]["terminated"]["exitCode"], 1);
+}
+
+/// Init containers run one at a time, a sidecar only has to start before
+/// the next one, and app containers wait for all of them.
+#[test]
+fn init_containers_run_in_order() {
+    let mut n = Node::new(11, "10.244.0.0/24");
+    let spec = json!({
+        "initContainers": [
+            {"name": "a", "image": "i"},
+            {"name": "side", "image": "i", "restartPolicy": "Always",
+                "startupProbe": {"exec": {"command": ["true"]}, "initialDelaySeconds": 2, "periodSeconds": 1}},
+            {"name": "b", "image": "i"},
+        ],
+        "containers": [{"name": "c", "image": "i"}],
+    });
+    n.create("p", spec, json!({}));
+    let mut seen = Vec::new();
+    n.run_with(10 * S, |n| {
+        let p = n.pod("p");
+        let state = |key, name| {
+            let s = &cs(&p, key, name)["state"];
+            ["waiting", "running", "terminated"]
+                .into_iter()
+                .find(|k| s[*k].is_object())
+                .unwrap_or("none")
+        };
+        let now = (
+            state("initContainerStatuses", "a"),
+            state("initContainerStatuses", "side"),
+            state("initContainerStatuses", "b"),
+            state("containerStatuses", "c"),
+        );
+        if seen.last() != Some(&now) {
+            seen.push(now);
+        }
+    });
+    // Running states only ever appear in this order.
+    for (a, side, b, c) in &seen {
+        if *side != "waiting" {
+            assert_eq!(*a, "terminated", "{seen:?}");
+        }
+        if *b != "waiting" {
+            assert_eq!(*side, "running", "{seen:?}");
+        }
+        if *c != "waiting" {
+            assert_eq!(*b, "terminated", "{seen:?}");
+        }
+    }
+    assert_eq!(
+        seen.last(),
+        Some(&("terminated", "running", "terminated", "running"))
+    );
+    let p = n.pod("p");
+    assert_eq!(p["status"]["phase"], "Running");
+    assert_eq!(cond(&p, "Initialized")["status"], "True");
+    assert_eq!(cond(&p, "Ready")["status"], "True");
+    let side = cs(&p, "initContainerStatuses", "side");
+    assert_eq!(side["started"], true);
+    assert_eq!(side["ready"], true);
+    // The sidecar's startup probe delayed `b` by its initial delay.
+    let side_start = side["state"]["running"]["startedAt"].as_str().unwrap();
+    let b_start = cs(&p, "initContainerStatuses", "b")["state"]["terminated"]["startedAt"]
+        .as_str()
+        .unwrap();
+    let t = |s: &str| object::parse_rfc3339(s).unwrap();
+    assert!(t(b_start) >= t(side_start) + 2, "{side_start} {b_start}");
+}
+
+#[test]
+fn failed_init_container_fails_or_restarts() {
+    let mut n = Node::new(12, "10.244.0.0/24");
+    for policy in ["Never", "Always"] {
+        let spec = json!({"restartPolicy": policy,
+            "initContainers": [{"name": "init", "image": "i"}],
+            "containers": [{"name": "c", "image": "i"}]});
+        n.create(
+            &policy.to_lowercase(),
+            spec,
+            json!({"kubemu.dev/sim-exit.init": "2"}),
+        );
+    }
+    n.run(30 * S);
+    let never = n.pod("never");
+    assert_eq!(never["status"]["phase"], "Failed");
+    assert_eq!(
+        cs(&never, "initContainerStatuses", "init")["state"]["terminated"]["exitCode"],
+        2
+    );
+    let always = n.pod("always");
+    assert_eq!(always["status"]["phase"], "Pending");
+    assert_eq!(cond(&always, "Initialized")["status"], "False");
+    assert_eq!(
+        cond(&always, "Initialized")["message"],
+        "containers with incomplete status: [init]"
+    );
+    let init = cs(&always, "initContainerStatuses", "init");
+    assert!(init["restartCount"].as_i64().unwrap() >= 2, "{init}");
+    assert_eq!(
+        cs(&always, "containerStatuses", "c")["state"]["waiting"]["reason"],
+        "PodInitializing"
+    );
+}
+
+/// CrashLoopBackOff as the kubelet's `flowcontrol.Backoff` gives it: the
+/// first restart at once, then 10 s doubling, capped at 5 min.
+#[test]
+fn crash_loop_backs_off() {
+    let mut n = Node::new(13, "10.244.0.0/24");
+    let spec = json!({"containers": [{"name": "c", "image": "i"}]});
+    n.create("p", spec, json!({"kubemu.dev/sim-exit.c": "1"}));
+    let mut delays: Vec<u64> = Vec::new();
+    let mut last_count = 0;
+    let mut saw_backoff = None;
+    n.run_with(Duration::from_secs(900), |n| {
+        let p = n.pod("p");
+        let c = cs(&p, "containerStatuses", "c").clone();
+        if c["state"]["waiting"]["reason"] == "CrashLoopBackOff" && saw_backoff.is_none() {
+            saw_backoff = Some(c["state"]["waiting"]["message"].clone());
+        }
+        let count = c["restartCount"].as_i64().unwrap_or(0);
+        if count > last_count && c["state"]["running"].is_object() {
+            last_count = count;
+            let t = |v: &Value| object::parse_rfc3339(v.as_str().unwrap()).unwrap();
+            let finished = t(&c["lastState"]["terminated"]["finishedAt"]);
+            delays.push(t(&c["state"]["running"]["startedAt"]) - finished);
+        }
+        if c["restartCount"] != 0 {
+            assert_eq!(
+                p["status"]["phase"], "Running",
+                "a crash-looping pod stays Running"
+            );
+        }
+    });
+    // Times are whole seconds, so each delay may read one second short.
+    let want = [0, 10, 20, 40, 80, 160, 300];
+    assert!(delays.len() >= want.len(), "{delays:?}");
+    for (got, want) in delays.iter().zip(want) {
+        assert!(*got == want || *got + 1 == want, "{delays:?}");
+    }
+    let msg = saw_backoff.expect("CrashLoopBackOff shown");
+    assert!(
+        msg.as_str()
+            .unwrap()
+            .starts_with("back-off 10s restarting failed container=c pod=p_default("),
+        "{msg}"
+    );
+}
+
+#[test]
+fn probes_gate_readiness_and_restart_containers() {
+    let mut n = Node::new(14, "10.244.0.0/24");
+    let probe =
+        json!({"httpGet": {"path": "/", "port": 80}, "periodSeconds": 2, "failureThreshold": 2});
+    let spec = |p: &str| {
+        let mut probe = probe.clone();
+        if p == "readinessProbe" {
+            probe["initialDelaySeconds"] = json!(5);
+        }
+        json!({"containers": [{"name": "c", "image": "i", p: probe}]})
+    };
+    n.create("late", spec("readinessProbe"), json!({}));
+    n.create(
+        "unready",
+        spec("readinessProbe"),
+        json!({SIM_FAIL_HANDLERS: "c:readiness"}),
+    );
+    n.create(
+        "dead",
+        spec("livenessProbe"),
+        json!({SIM_FAIL_HANDLERS: "c:liveness"}),
+    );
+    n.create(
+        "stuck",
+        spec("startupProbe"),
+        json!({SIM_FAIL_HANDLERS: "c:startup"}),
+    );
+    n.run(3 * S);
+    let late = n.pod("late");
+    assert_eq!(late["status"]["phase"], "Running");
+    assert_eq!(
+        cond(&late, "Ready")["status"],
+        "False",
+        "before its initial delay"
+    );
+    assert_eq!(cs(&late, "containerStatuses", "c")["started"], true);
+    n.run(5 * S);
+    assert_eq!(cond(&n.pod("late"), "Ready")["status"], "True");
+    let unready = n.pod("unready");
+    assert_eq!(cond(&unready, "Ready")["status"], "False");
+    assert_eq!(
+        cond(&unready, "ContainersReady")["message"],
+        "containers with unready status: [c]"
+    );
+    assert_eq!(cs(&unready, "containerStatuses", "c")["restartCount"], 0);
+    let stuck = n.pod("stuck");
+    assert_eq!(cs(&stuck, "containerStatuses", "c")["started"], false);
+
+    // Two failures 2 s apart, then SIGTERM.
+    n.run(5 * S);
+    for name in ["dead", "stuck"] {
+        let c = cs(&n.pod(name), "containerStatuses", "c").clone();
+        assert!(c["restartCount"].as_i64().unwrap() >= 1, "{name}: {c}");
+        assert_eq!(c["lastState"]["terminated"]["exitCode"], 143, "{name}");
+    }
+}
+
+#[test]
+fn deletion_runs_pre_stop_within_the_grace_period() {
+    let mut n = Node::new(15, "10.244.0.0/24");
+    let spec = json!({"terminationGracePeriodSeconds": 10, "containers": [{"name": "c", "image": "i",
+        "lifecycle": {"preStop": {"sleep": {"seconds": 3}}}}]});
+    n.create("polite", spec.clone(), json!({}));
+    n.create("stubborn", spec, json!({SIM_IGNORE_SIGTERM: "true"}));
+    n.run(2 * S);
+    n.delete("polite");
+    n.delete("stubborn");
+    let t0 = n.secs();
+    let mut gone = BTreeMap::new();
+    n.run_with(15 * S, |n| {
+        for name in ["polite", "stubborn"] {
+            if !gone.contains_key(name) && n.get(name).is_none() {
+                gone.insert(name, n.secs() - t0);
+            }
+        }
+    });
+    // preStop sleeps 3 s; then SIGTERM ends `polite`, while `stubborn`
+    // is killed when its 10 s run out.
+    let polite = gone["polite"];
+    let stubborn = gone["stubborn"];
+    assert!((3.0..3.1).contains(&polite), "{gone:?}");
+    assert!((10.0..10.1).contains(&stubborn), "{gone:?}");
+}
+
+#[test]
+fn active_deadline_fails_the_pod() {
+    let mut n = Node::new(16, "10.244.0.0/24");
+    let spec = json!({"activeDeadlineSeconds": 5, "containers": [{"name": "c", "image": "i"}]});
+    n.create("p", spec, json!({}));
+    n.run(4 * S);
+    assert_eq!(n.pod("p")["status"]["phase"], "Running");
+    n.run(3 * S);
+    let p = n.pod("p");
+    assert_eq!(p["status"]["phase"], "Failed");
+    assert_eq!(p["status"]["reason"], "DeadlineExceeded");
+    assert_eq!(cond(&p, "Ready")["reason"], "PodCompleted");
+}
+
+/// A kubelet that never ran a pod (a fork's) restarts its containers as
+/// after a node reboot: the restart count carries on, the phase holds.
+#[test]
+fn a_new_kubelet_restarts_running_pods() {
+    let mut n = Node::new(17, "10.244.0.0/24");
+    let spec = json!({"initContainers": [{"name": "init", "image": "i"}],
+        "containers": [{"name": "c", "image": "i"}]});
+    n.create("p", spec, json!({}));
+    n.run(3 * S);
+    let before = n.pod("p");
+    assert_eq!(before["status"]["phase"], "Running");
+    n.m = Manager::new(vec![Box::new(Kubelet::sim(
+        n.sim.env.clone(),
+        "n1",
+        "10.244.0.0/24".parse().unwrap(),
+    ))]);
+    n.run_with(3 * S, |n| {
+        assert_eq!(n.pod("p")["status"]["phase"], "Running");
+    });
+    let after = n.pod("p");
+    assert_eq!(after["status"]["podIP"], before["status"]["podIP"]);
+    let c = cs(&after, "containerStatuses", "c");
+    assert_eq!(c["restartCount"], 1);
+    assert_eq!(c["lastState"]["terminated"]["reason"], "Unknown");
+    assert!(c["state"]["running"].is_object());
+    assert_eq!(
+        cs(&after, "initContainerStatuses", "init")["state"],
+        cs(&before, "initContainerStatuses", "init")["state"],
+        "init containers are not rerun"
+    );
+}
+
+#[test]
+fn qos() {
+    let p = |res: Value| json!({"spec": {"containers": [{"resources": res}]}});
+    assert_eq!(qos_class(&p(json!({}))), "BestEffort");
+    assert_eq!(
+        qos_class(&p(json!({"requests": {"cpu": "1"}}))),
+        "Burstable"
+    );
+    assert_eq!(
+        qos_class(&p(json!({"limits": {"cpu": "1", "memory": "1"}}))),
+        "Guaranteed"
+    );
+}

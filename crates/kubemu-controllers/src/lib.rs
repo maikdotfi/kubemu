@@ -20,9 +20,10 @@
 //!   ServiceAccount in every namespace.
 //! - [`endpoints::EndpointsController`]: Endpoints and EndpointSlices from
 //!   Services and their ready pods.
-//! - [`kubelet::SimKubelet`]: a logical node and a fake kubelet that runs
-//!   pods assigned to it (Running/Ready after a seeded delay) and finishes
-//!   their graceful deletion.
+//! - [`kubelet::Kubelet`]: a logical node and the pod lifecycle (init
+//!   containers, restarts and back-off, probes, hooks, graceful
+//!   termination, status) over a `WorkloadExecutor` (ADR 0015);
+//!   `standard()` gives it the simulated executor.
 //!
 //! The scheduler lives in `kubemu-scheduler`.
 
@@ -158,7 +159,7 @@ pub fn standard(
         Box::new(namespace::NamespaceController),
         Box::new(serviceaccount::ServiceAccountController),
         Box::new(gc::GarbageCollector),
-        Box::new(kubelet::SimKubelet::new(
+        Box::new(kubelet::Kubelet::sim(
             env.clone(),
             &format!("{cluster}-node"),
             pod_cidr,

@@ -885,7 +885,7 @@ mod tests {
 
     use super::*;
     use crate::Manager;
-    use crate::kubelet::SimKubelet;
+    use crate::kubelet::Kubelet;
 
     /// Binds each unbound pod to the node its `metadata.name` node
     /// affinity names, as the real scheduler would (kubemu-scheduler
@@ -936,8 +936,8 @@ mod tests {
             api.add_cluster("c");
             let cidr = api.network("c").unwrap().pod_cidr;
             let m = Manager::new(vec![
-                Box::new(SimKubelet::new(sim.env.clone(), "n1", cidr)),
-                Box::new(SimKubelet::new(sim.env.clone(), "n2", cidr)),
+                Box::new(Kubelet::sim(sim.env.clone(), "n1", cidr)),
+                Box::new(Kubelet::sim(sim.env.clone(), "n2", cidr)),
                 Box::new(Binder),
                 Box::new(DaemonSetController::new(sim.env.clone())),
             ]);

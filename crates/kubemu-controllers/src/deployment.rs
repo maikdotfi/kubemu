@@ -990,7 +990,7 @@ mod tests {
             let cidr = "10.244.0.0/24".parse().unwrap();
             let m = Manager::new(vec![
                 Box::new(gc::GarbageCollector),
-                Box::new(kubelet::SimKubelet::new(sim.env.clone(), "n1", cidr)),
+                Box::new(kubelet::Kubelet::sim(sim.env.clone(), "n1", cidr)),
                 Box::new(Binder),
                 Box::new(DeploymentController::new(sim.env.clone())),
                 Box::new(ReplicaSetController::new(sim.env.clone())),

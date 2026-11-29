@@ -170,6 +170,8 @@ struct Sim<'a> {
     trace: String,
     violations: Vec<String>,
     step: u32,
+    /// The highest restartCount seen per (cluster, pod UID, container).
+    restarts: BTreeMap<(String, String, String), i64>,
 }
 
 impl Sim<'_> {
@@ -319,6 +321,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         trace: String::new(),
         violations: Vec::new(),
         step: 0,
+        restarts: BTreeMap::new(),
     };
     let mut informers: BTreeMap<String, Informer> = BTreeMap::new();
     let mut pagers: BTreeMap<String, Pager> = BTreeMap::new();
@@ -521,9 +524,9 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
                 let p = format!("/api/v1/namespaces/{ns}/pods");
                 if rng.chance(0.6) {
                     let app = sim.pick(&["web", "db"]);
-                    let body = json!({"metadata": {"name": pod, "labels": {"app": app}}, "spec": {"containers": [
-                        {"name": "c", "image": "app:1", "ports": [{"name": "http", "containerPort": 8080}]}
-                    ]}});
+                    let (spec, annotations) = pod_spec(&sim);
+                    let body = json!({"metadata": {"name": pod, "labels": {"app": app},
+                        "annotations": annotations}, "spec": spec});
                     let (s, _) = sim.call(c, HttpRequest::new("POST", &p).json(&body), CREATE_OK);
                     format!("create pod {ns}/{pod} -> {s}")
                 } else {
@@ -630,6 +633,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
             }
         };
         check_ips(&mut sim, c);
+        check_pods(&mut sim, c);
         for f in &faults.injected()[faults_before..] {
             let _ = writeln!(sim.trace, "{step} {f}");
         }
@@ -648,6 +652,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         let m = managers.get_mut(c).expect("manager exists");
         for _ in 0..50 {
             let n = m.settle(&mut sim.api, c, 50);
+            check_pods(&mut sim, c);
             let now = simenv.env.clock.now();
             match m.next_wake() {
                 Some(t) if t > now => simenv.clock.advance(t.saturating_since(now)),
@@ -953,6 +958,118 @@ fn check_ips(sim: &mut Sim<'_>, c: &str) {
     }
 }
 
+/// A bare pod's spec and annotations: plain, with init containers and a
+/// sidecar, with a readiness probe (failing half the time), crash-looping,
+/// or with a short grace period, a `preStop` hook and maybe a container
+/// that ignores SIGTERM.
+fn pod_spec(sim: &Sim<'_>) -> (Value, Value) {
+    use kubemu_controllers::kubelet::{SIM_EXIT_PREFIX, SIM_FAIL_HANDLERS, SIM_IGNORE_SIGTERM};
+    let mut spec = json!({"containers": [
+        {"name": "c", "image": "app:1", "ports": [{"name": "http", "containerPort": 8080}]}
+    ]});
+    let mut ann = json!({});
+    match sim.rng.below(5) {
+        0 => {}
+        1 => {
+            spec["initContainers"] = json!([
+                {"name": "init", "image": "app:1"},
+                {"name": "side", "image": "app:1", "restartPolicy": "Always"},
+            ]);
+        }
+        2 => {
+            spec["containers"][0]["readinessProbe"] =
+                json!({"httpGet": {"path": "/", "port": 8080}, "periodSeconds": 20});
+            if sim.rng.chance(0.5) {
+                ann[SIM_FAIL_HANDLERS] = json!("c:readiness");
+            }
+        }
+        3 => ann[format!("{SIM_EXIT_PREFIX}c")] = json!("1"),
+        _ => {
+            spec["terminationGracePeriodSeconds"] = json!(1 + sim.rng.below(5));
+            spec["containers"][0]["lifecycle"] = json!({"preStop": {"sleep": {"seconds": 1}}});
+            if sim.rng.chance(0.5) {
+                ann[SIM_IGNORE_SIGTERM] = json!("true");
+            }
+        }
+    }
+    (spec, ann)
+}
+
+/// Pod lifecycle invariants after every step, from the store: no app
+/// container ran before the init containers finished, restart counts
+/// never go down, and a pod whose readiness probe fails is never Ready.
+fn check_pods(sim: &mut Sim<'_>, c: &str) {
+    let Ok(cs) = sim.api.store().cluster(c) else {
+        return;
+    };
+    let r = kubemu_controllers::res("", "pods");
+    let pods: Vec<Value> = cs
+        .list(&object::storage_resource(r), None)
+        .0
+        .into_iter()
+        .map(|(_, o)| o.value.as_ref().clone())
+        .collect();
+    let mut bad = Vec::new();
+    for p in &pods {
+        let who = format!("pod {}/{}", object::namespace(p), object::name(p));
+        let st = &p["status"];
+        let statuses = |k: &str| st[k].as_array().cloned().unwrap_or_default();
+        let ran =
+            |s: &Value| !s["state"]["running"].is_null() || !s["state"]["terminated"].is_null();
+        let regular: Vec<&str> = p["spec"]["initContainers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|c| c["restartPolicy"] != "Always")
+            .filter_map(|c| c["name"].as_str())
+            .collect();
+        let inits = statuses("initContainerStatuses");
+        let inits_done = regular.iter().all(|n| {
+            inits
+                .iter()
+                .any(|s| s["name"] == *n && s["state"]["terminated"]["exitCode"] == 0)
+        });
+        if statuses("containerStatuses").iter().any(ran) && !inits_done {
+            bad.push(format!(
+                "{who}: an app container ran before its init containers finished"
+            ));
+        }
+        let uid = object::uid(p).unwrap_or("").to_owned();
+        for s in inits.iter().chain(statuses("containerStatuses").iter()) {
+            let n = s["restartCount"].as_i64().unwrap_or(0);
+            let key = (
+                c.to_owned(),
+                uid.clone(),
+                s["name"].as_str().unwrap_or("").to_owned(),
+            );
+            let prev = sim.restarts.insert(key, n).unwrap_or(0);
+            if n < prev {
+                bad.push(format!(
+                    "{who}: restartCount of {} went from {prev} to {n}",
+                    s["name"]
+                ));
+            }
+        }
+        let failing = p["metadata"]["annotations"][kubemu_controllers::kubelet::SIM_FAIL_HANDLERS]
+            .as_str()
+            .is_some_and(|h| h.contains("c:readiness"));
+        let ready = st["conditions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|c| c["type"] == "Ready" && c["status"] == "True");
+        if failing && ready {
+            bad.push(format!("{who}: Ready while its readiness probe fails"));
+        }
+    }
+    for b in bad {
+        let v = format!("step {}: {c}: {b}", sim.step);
+        if !sim.violations.contains(&v) {
+            sim.violations.push(v);
+        }
+    }
+}
+
 /// End-state invariants once controllers have settled.
 fn check_settled(sim: &mut Sim<'_>, c: &str) {
     let mut all: Vec<(&str, Value)> = Vec::new();
@@ -1008,8 +1125,16 @@ fn check_settled(sim: &mut Sim<'_>, c: &str) {
         if app.is_null() {
             continue;
         }
+        let ready = |p: &Value| {
+            p["status"]["conditions"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|c| c["type"] == "Ready" && c["status"] == "True")
+        };
         let mut want: Vec<&str> = of(&all, "pods")
             .filter(|p| object::namespace(p) == ns && p["metadata"]["labels"]["app"] == *app)
+            .filter(|p| ready(p))
             .filter_map(|p| p["status"]["podIP"].as_str())
             .collect();
         want.sort_unstable();

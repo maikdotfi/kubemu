@@ -149,7 +149,7 @@ fn up(o: Opts) -> ExitCode {
         "kubemu: WARNING: plain HTTP and no authentication; every client is cluster-admin (ADR 0011)"
     );
     eprintln!(
-        "kubemu: WARNING: pods are simulated (SimKubelet on node {}-node): they turn Running and Ready but no containers run (real workloads arrive in M2)",
+        "kubemu: WARNING: pods are simulated (SimExecutor on node {}-node): their lifecycle, probes and restarts are modelled but no containers run (real workloads arrive in M2)",
         o.cluster
     );
     let rt = match tokio::runtime::Builder::new_multi_thread()

@@ -177,7 +177,7 @@ mod tests {
     use super::*;
     use kubemu_api::{Api, HttpRequest};
     use kubemu_controllers::Manager;
-    use kubemu_controllers::kubelet::SimKubelet;
+    use kubemu_controllers::kubelet::Kubelet;
     use kubemu_env_sim::SimEnv;
 
     #[test]
@@ -186,7 +186,7 @@ mod tests {
         let mut api = Api::new(sim.env.clone());
         api.add_cluster("c");
         let mut m = Manager::new(vec![
-            Box::new(SimKubelet::new(
+            Box::new(Kubelet::sim(
                 sim.env.clone(),
                 "n1",
                 api.network("c").unwrap().pod_cidr,

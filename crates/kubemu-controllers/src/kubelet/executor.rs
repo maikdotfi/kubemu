@@ -1,0 +1,133 @@
+//! The `WorkloadExecutor` boundary (ADR 0015): what the kubelet asks a
+//! container runtime to do, and what it reads back.
+//!
+//! Commands return at once; their effects show up in later
+//! [`WorkloadExecutor::observe`] calls, the way the real kubelet talks to
+//! CRI (commands, then a relist). Commands are idempotent: starting an
+//! attempt that already exists, stopping a container that is not running,
+//! or removing a sandbox that is gone does nothing. Failures are reported
+//! as states (a waiting reason, a failed sandbox), never as errors.
+//!
+//! Implementations: [`super::sim::SimExecutor`] (DST and `kubemu up` until
+//! the real executor lands) and, in M2 step 5, the youki executor in
+//! `kubemu-runtime`.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::time::Duration;
+
+use kubemu_env::MonoTime;
+use serde_json::Value;
+
+/// Names a [`WorkloadExecutor::run_handler`] call; its outcome is
+/// reported once, by the next `observe` after it finishes.
+pub type HandlerId = u64;
+
+/// What a handler is run for. Executors run them all the same way; the
+/// kind exists so a simulated runtime can pick outcomes per kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum HandlerKind {
+    Startup,
+    Liveness,
+    Readiness,
+    PostStart,
+    PreStop,
+}
+
+impl HandlerKind {
+    /// The kind's name as used in probe fields and sim annotations
+    /// (`startup`, `liveness`, `readiness`, `postStart`, `preStop`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Startup => "startup",
+            Self::Liveness => "liveness",
+            Self::Readiness => "readiness",
+            Self::PostStart => "postStart",
+            Self::PreStop => "preStop",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SandboxState {
+    Creating,
+    Ready,
+    Failed { message: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ContainerState {
+    /// Being created, or failed to (`ErrImagePull`, `CreateContainerError`).
+    Waiting {
+        reason: String,
+        message: String,
+    },
+    Running {
+        started_at: MonoTime,
+    },
+    Exited {
+        started_at: Option<MonoTime>,
+        finished_at: MonoTime,
+        exit_code: i64,
+        reason: String,
+    },
+}
+
+/// The latest attempt of one container.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContainerRuntime {
+    /// Unique per attempt, without a runtime prefix.
+    pub id: String,
+    pub attempt: u32,
+    pub state: ContainerState,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PodRuntime {
+    pub sandbox: SandboxState,
+    /// By container name.
+    pub containers: BTreeMap<String, ContainerRuntime>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HandlerOutcome {
+    Success,
+    Failure(String),
+}
+
+/// One relist.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RuntimeState {
+    /// Sandboxes by pod UID.
+    pub pods: BTreeMap<String, PodRuntime>,
+    /// Handlers that finished since the last `observe`.
+    pub handlers: Vec<(HandlerId, HandlerOutcome)>,
+}
+
+/// A container runtime as the kubelet sees it.
+pub trait WorkloadExecutor: Send + fmt::Debug {
+    /// Creates the pod's sandbox (its namespaces, with IP `ip` on the
+    /// cluster bridge, ADR 0003).
+    fn create_sandbox(&mut self, pod: &Value, ip: &str);
+    /// Starts attempt `attempt` (from 1) of `container` (its spec) in the
+    /// pod's sandbox.
+    fn start_container(&mut self, pod_uid: &str, container: &Value, attempt: u32);
+    /// Asks the container to stop (SIGTERM), killing it after `grace`.
+    fn stop_container(&mut self, pod_uid: &str, name: &str, grace: Duration);
+    /// Runs a probe or lifecycle handler (`exec`, `httpGet`, `tcpSocket`,
+    /// `grpc`) against `container`, failing it after `timeout`.
+    fn run_handler(
+        &mut self,
+        pod_uid: &str,
+        container: &str,
+        kind: HandlerKind,
+        handler: &Value,
+        timeout: Duration,
+    ) -> HandlerId;
+    /// Kills whatever still runs in the sandbox and removes it.
+    fn remove_sandbox(&mut self, pod_uid: &str);
+    /// The runtime's state at `now`.
+    fn observe(&mut self, now: MonoTime) -> RuntimeState;
+    /// The earliest time `observe` may report something new, if known.
+    fn next_change(&self) -> Option<MonoTime>;
+}

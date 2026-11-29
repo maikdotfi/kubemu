@@ -18,3 +18,4 @@ The decisions in README §14 are written here first. Copy `0000-template.md`, ta
 | [0012](0012-schema-source.md) | Source of schemas, discovery and OpenAPI | Accepted |
 | [0013](0013-validation-and-defaulting.md) | Validation and defaulting | Accepted |
 | [0014](0014-protobuf-request-bodies.md) | Protobuf request bodies for built-in types (amends 0010) | Accepted |
+| [0015](0015-pod-lifecycle-and-executor.md) | Pod lifecycle in the core, `WorkloadExecutor` as a non-blocking effect trait | Accepted |

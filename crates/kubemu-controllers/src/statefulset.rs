@@ -807,7 +807,7 @@ mod tests {
 
     use super::*;
     use crate::Manager;
-    use crate::kubelet::SimKubelet;
+    use crate::kubelet::Kubelet;
 
     const NODE: &str = "n1";
     const STS: &str = "/apis/apps/v1/namespaces/default/statefulsets";
@@ -860,7 +860,7 @@ mod tests {
             let m = Manager::new(vec![
                 Box::new(StatefulSetController::new(sim.env.clone())),
                 Box::new(Binder),
-                Box::new(SimKubelet::new(
+                Box::new(Kubelet::sim(
                     sim.env.clone(),
                     NODE,
                     "10.244.0.0/24".parse().unwrap(),
@@ -950,7 +950,7 @@ mod tests {
             Box::new(crate::gc::GarbageCollector),
             Box::new(StatefulSetController::new(t.sim.env.clone())),
             Box::new(Binder),
-            Box::new(SimKubelet::new(
+            Box::new(Kubelet::sim(
                 t.sim.env.clone(),
                 NODE,
                 "10.244.0.0/24".parse().unwrap(),
