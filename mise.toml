@@ -16,7 +16,12 @@ run = [
 ]
 
 [tasks.test]
+description = "Run all workspace tests"
 run = "cargo test --workspace"
+
+[tasks.test-fast]
+description = "Run workspace tests except the 100-seed DST test"
+run = "cargo test --workspace -- --skip tests::invariants_hold_across_seeds"
 
 [tasks.sim]
 description = "Run a DST seed sweep: mise run sim -- --seeds 1000"
@@ -105,4 +110,4 @@ run = "scripts/check-k8s-pins.sh"
 [tasks.ci]
 description = "Everything the PR pipeline runs locally"
 depends = ["lint", "test", "oracle", "pins", "core-deps", "fuzz", "openapi-v2-pb-check", "smoke", "informer", "bench", "image", "real-pods"]
-run = "cargo run -q -p kubemu-sim -- --seeds 1000 --check-determinism"
+run = "cargo run -q --release -p kubemu-sim -- --seeds 1000 --check-determinism"

@@ -5,7 +5,6 @@
   - pull first from remote
 - all ADRs must be signed off by a human before accepted and the work can be done
 - ask questions if something important is unclear
-- run `mise run ci` before committing
 - no real clock, threads, fs, net, processes or `HashMap` outside `kubemu-env-real`
   - go through `kubemu_env::Env`
   - never silence the clippy determinism lints
@@ -13,6 +12,11 @@
 - never change the `Xoshiro256StarStar` output stream
 - failing DST seed = new regression test
 - add deps only when code uses them
+
+## Testing on Linux
+- While editing, run `cargo test -p <crate>` with an optional test-name filter.
+- For a broad check, run `mise run test-fast`. It skips the 100-seed DST test and runs the saved regressions and property tests.
+- Run `mise run test` for all workspace tests and `mise run ci` before committing.
 
 ## Setup
 - `mise install` (Go, kubectl, helm, kind)
