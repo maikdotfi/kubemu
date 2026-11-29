@@ -1049,6 +1049,50 @@ fn service_cluster_ips() {
     assert_eq!(t.api.network("f"), t.api.network("c"));
 }
 
+/// Fuzz `service` seed 415721858 (issue #3): an update allocating a
+/// secondary IP may not pick the Service's own primary, which upstream
+/// frees only once the update commits. A /30 has room for one Service.
+#[test]
+fn service_update_keeps_own_ips_allocated() {
+    let mut t = T::new();
+    let net = kubemu_net::ClusterNetwork::new(
+        "10.64.0.0/16".parse().unwrap(),
+        "10.96.0.0/30".parse().unwrap(),
+    )
+    .unwrap();
+    t.api.add_cluster_with("small", net);
+    let svcs = "/api/v1/namespaces/default/services";
+    let mut call = |method: &str, path: &str, body: Value| {
+        let r = t
+            .api
+            .handle("small", &HttpRequest::new(method, path).json(&body))
+            .response();
+        (r.status, r.value().unwrap_or(Value::Null))
+    };
+    let (s, v) = call(
+        "POST",
+        svcs,
+        json!({"metadata": {"name": "s"}, "spec": {"ipFamilyPolicy": "PreferDualStack", "ports": [{"port": 80}]}}),
+    );
+    assert_eq!(
+        (s, &v["spec"]["clusterIP"]),
+        (201, &json!("10.96.0.2")),
+        "{v}"
+    );
+    // Headless and selectorless under PreferDualStack: the families
+    // default to IPv6 then IPv4, and upstream allocates the IPv4 one.
+    let mut u = v.clone();
+    u["spec"]["clusterIP"] = json!("None");
+    u["spec"]["ipFamilies"] = json!(["IPv6"]);
+    u["spec"].as_object_mut().unwrap().remove("clusterIPs");
+    let (s, e) = call("PUT", &format!("{svcs}/s"), u);
+    assert_eq!(s, 500, "{e}");
+    assert_eq!(
+        e["message"],
+        r#"Internal error occurred: failed to allocate a serviceIP for Service "s": range is full"#
+    );
+}
+
 fn deployment(name: &str, image: &str) -> Value {
     json!({
         "apiVersion": "apps/v1", "kind": "Deployment",

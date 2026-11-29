@@ -181,12 +181,10 @@ impl Api {
         }
     }
 
-    /// The cluster's CIDRs and the cluster IPs its Services hold, but for
-    /// the Service named `except` in the request's namespace.
+    /// The cluster's CIDRs and the cluster IPs its Services hold.
     fn service_ips(
         &self,
         ctx: &Ctx<'_>,
-        except: Option<&str>,
     ) -> ApiResult<(kubemu_net::ClusterNetwork, BTreeSet<Ipv4Addr>)> {
         let net = *self
             .networks
@@ -195,10 +193,7 @@ impl Api {
         let (items, _) = self
             .cluster(ctx.cluster)?
             .list(&o::storage_resource(ctx.r), None);
-        let used = services::used_ips(
-            items.iter().map(|(_, v)| v.value.as_ref()),
-            except.map(|n| (ctx.ns(), n)),
-        );
+        let used = services::used_ips(items.iter().map(|(_, v)| v.value.as_ref()));
         Ok((net, used))
     }
 
@@ -368,7 +363,7 @@ impl Api {
         self.admit_namespace(ctx, &name)?;
         self.admit_storage(ctx, &mut obj)?;
         if is_service(r) {
-            let (net, used) = self.service_ips(ctx, None)?;
+            let (net, used) = self.service_ips(ctx)?;
             let rng = self.env.rng.clone();
             services::begin_create(&mut obj, &net, &used, ctx.dry_run()?, rng.as_ref())?;
         }
@@ -462,7 +457,7 @@ impl Api {
             m.insert("resourceVersion".into(), json!(old_rv));
         }
         if is_service(r) && sub.is_none() {
-            let (net, used) = self.service_ips(ctx, Some(&url_name))?;
+            let (net, used) = self.service_ips(ctx)?;
             let rng = self.env.rng.clone();
             services::begin_update(&mut obj, &old, &net, &used, ctx.dry_run()?, rng.as_ref())?;
         }

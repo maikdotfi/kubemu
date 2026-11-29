@@ -81,18 +81,11 @@ fn invalid_service(svc: &Value, causes: Vec<Cause>) -> ApiError {
     ApiError::invalid("Service", "", crate::object::name(svc), causes)
 }
 
-/// The cluster IPs of every stored Service but `except` (a namespace and
-/// name), in `cidr`.
-pub(crate) fn used_ips<'a>(
-    services: impl Iterator<Item = &'a Value>,
-    except: Option<(&str, &str)>,
-) -> BTreeSet<Ipv4Addr> {
+/// The cluster IPs of every stored Service. On an update that includes
+/// the Service's own: upstream frees them only once the update commits,
+/// so a newly allocated secondary IP cannot be the current primary.
+pub(crate) fn used_ips<'a>(services: impl Iterator<Item = &'a Value>) -> BTreeSet<Ipv4Addr> {
     services
-        .filter(|s| {
-            except.is_none_or(|(ns, n)| {
-                crate::object::namespace(s) != ns || crate::object::name(s) != n
-            })
-        })
         .flat_map(|s| {
             s["spec"]["clusterIPs"]
                 .as_array()

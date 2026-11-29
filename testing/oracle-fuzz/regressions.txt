@@ -1,0 +1,13 @@
+# Oracle fuzz regression seeds, replayed by every `kubemu-oracle-fuzz` run
+# (so `mise run fuzz`, CI and the nightly) before its sweep, for the ops it
+# runs (AGENTS.md: a failing seed becomes a regression test).
+#
+# One case per line: `<op> <seed>  # what broke, and the fixing commit`.
+# When a run reports
+#   FAIL service seed=1234: ...
+#     replay: mise run fuzz -- --op service --seed 1234 --cases 1
+# fix the bug, add `service 1234  # <what broke>` here, and add a focused
+# unit test of the fix next to the code too. Keep lines even once later
+# changes make a seed's case take another path.
+
+service 415721858  # an update allocated the Service's own primary IP as its secondary (#3)

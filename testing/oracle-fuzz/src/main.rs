@@ -86,6 +86,31 @@ fn main() -> ExitCode {
         if only.as_ref().is_some_and(|o| o != name) {
             continue;
         }
+        let seeds: Vec<u64> = regressions()
+            .into_iter()
+            .filter_map(|(op, seed)| (op == *name).then_some(seed))
+            .collect();
+        let mut reg_failed = 0u64;
+        for &seed in &seeds {
+            match case(&mut o, seed) {
+                Ok(Ok(_)) => {}
+                Ok(Err(diff)) => {
+                    reg_failed += 1;
+                    eprintln!("FAIL {name} regression seed={seed}: {diff}");
+                }
+                Err(e) => {
+                    eprintln!("oracle transport error at {name} regression seed={seed}: {e}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        if !seeds.is_empty() {
+            println!(
+                "{name}: {} regression seeds, {reg_failed} failed",
+                seeds.len()
+            );
+        }
+        any_failed |= reg_failed > 0;
         let (mut failed, mut applied) = (0u64, 0u64);
         for seed in start..start + cases {
             match case(&mut o, seed) {
@@ -115,6 +140,26 @@ fn main() -> ExitCode {
     } else {
         ExitCode::SUCCESS
     }
+}
+
+/// `regressions.txt` as `(op, seed)` pairs.
+fn regressions() -> Vec<(&'static str, u64)> {
+    include_str!("../regressions.txt")
+        .lines()
+        .filter_map(|line| {
+            let line = line.split('#').next().unwrap_or("").trim();
+            let (op, seed) = line.split_once(' ')?;
+            let seed = seed
+                .trim()
+                .parse()
+                .unwrap_or_else(|_| panic!("regressions.txt: want `<op> <seed>`: {line:?}"));
+            assert!(
+                OPS.iter().any(|(name, _)| *name == op),
+                "regressions.txt: unknown op {op:?}"
+            );
+            Some((op, seed))
+        })
+        .collect()
 }
 
 fn openapi_v2_pb(o: &mut kubemu_oracle_fuzz::Oracle, mode: &str) -> ExitCode {
