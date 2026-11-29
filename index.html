@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A source-linked guide to kubemu, deterministic simulation, and fast Kubernetes application tests.">
+  <title>kubemu / Engineering guide</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #172721;
+      --muted: #4e6258;
+      --paper: #f6f5ef;
+      --surface: #fffefa;
+      --line: #d4ddd2;
+      --green: #195742;
+      --mint: #d8f1df;
+      --dark: #102c24;
+      --amber: #774612;
+      --sand: #f9e8ca;
+      --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-padding-top: 1.5rem; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.6 system-ui, sans-serif; }
+    a { color: var(--green); text-underline-offset: .2em; }
+    a:hover { text-decoration-thickness: .15em; }
+    :focus-visible { outline: 2px solid #ac5b18; outline-offset: 4px; }
+    h1, h2, h3, p, figure { margin: 0; }
+    h1, h2, h3 { line-height: 1.15; text-wrap: balance; }
+    h2 { font-size: clamp(1.8rem, 4vw, 2.8rem); letter-spacing: -.035em; }
+    h3 { font-size: 1.16rem; letter-spacing: -.015em; }
+    p + p { margin-top: .7rem; }
+    code, kbd { font: .88em var(--mono); }
+    :not(pre) > code { overflow-wrap: anywhere; }
+    .wrap { width: min(calc(100% - 3rem), 78rem); margin-inline: auto; }
+    .skip { position: absolute; left: 1rem; top: -10rem; z-index: 2; background: white; padding: .5rem 1rem; }
+    .skip:focus { top: .5rem; }
+    .hero { background: var(--dark); color: #f8fff7; }
+    .masthead { display: flex; gap: .65rem 1.5rem; flex-wrap: wrap; justify-content: space-between; align-items: center; padding-block: 1.1rem; border-bottom: 1px solid #436053; }
+    .brand { font: 700 1.18rem var(--mono); letter-spacing: -.045em; }
+    .hero a { color: #c4e8cd; }
+    .eyebrow, .chip { font: 700 .73rem/1.45 var(--mono); letter-spacing: .07em; text-transform: uppercase; }
+    .hero-body { display: grid; grid-template-columns: 1.55fr 1fr; align-items: center; gap: clamp(2rem, 6vw, 6rem); padding-block: clamp(2.4rem, 6.5vw, 5.3rem); }
+    .hero h1 { font-size: clamp(2.45rem, 5.5vw, 4.8rem); letter-spacing: -.039em; line-height: 1.02; margin-block: .75rem 1.2rem; }
+    .hero p { max-width: 57ch; color: #d5e5da; }
+    .hero .eyebrow { color: #a9d7b8; }
+    .hero-map { display: grid; gap: .05rem; margin: 0; padding: 0; list-style: none; }
+    .hero-map li { padding: .9rem; background: #1a392e; border: 1px solid #436053; border-radius: .65rem; }
+    .hero-map li + li { margin-top: .55rem; }
+    .hero-map strong { display: block; font-size: .98rem; }
+    .hero-map small { display: block; color: #cae1d1; line-height: 1.35; }
+    .layout { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: clamp(2rem, 5vw, 5rem); }
+    .contents { position: sticky; top: 1.5rem; align-self: start; padding-top: 2.7rem; }
+    .contents p { color: var(--muted); margin-bottom: .65rem; }
+    .contents a { display: block; border-left: 2px solid var(--line); padding: .38rem .7rem; text-decoration: none; font-size: .9rem; }
+    .contents a:hover, .contents a:focus-visible { border-left-color: var(--green); text-decoration: underline; }
+    main { min-width: 0; }
+    section { padding-block: 2.75rem; border-bottom: 1px solid var(--line); }
+    section > h2 { margin-bottom: .8rem; }
+    section > p { max-width: 80ch; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; margin-block: 1.05rem; }
+    .grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .card, .diagram, .walkthrough { padding: 1.15rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--surface); }
+    .card h3, .diagram h3 { margin-bottom: .45rem; }
+    .card p, .diagram p { font-size: .94rem; }
+    .card li + li { margin-top: .4rem; }
+    .lead { font-size: 1.09rem; }
+    .chip { display: inline-block; color: var(--green); background: var(--mint); border-radius: .3rem; padding: .18rem .4rem; margin-bottom: .55rem; }
+    .chip.planned { background: var(--sand); color: var(--amber); }
+    .source { color: var(--muted); font-size: .84rem; margin-top: .75rem; }
+    .source a { display: inline-block; margin-right: .65rem; }
+    .diagram { margin-block: 1rem; }
+    .diagram figcaption { margin-bottom: .85rem; font-weight: 750; }
+    .diagram .caption { margin-top: .75rem; color: var(--muted); }
+    .layers, .flow { margin: 0; padding: 0; list-style: none; display: grid; gap: .55rem; }
+    .layers { max-width: 48rem; margin-inline: auto; }
+    .layers > li, .flow > li, .branch { border-radius: .5rem; background: #edf2e9; border: 1px solid #d2dfd1; padding: .68rem .85rem; }
+    .layers > li + li::before { content: "↓"; display: block; margin: -.78rem auto .22rem; width: 1.3rem; background: var(--surface); text-align: center; line-height: 1; color: var(--green); }
+    .layers li.core { background: var(--mint); border-color: #9bc4a5; }
+    .mini-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+    .layers small, .flow small, .branch small { display: block; color: var(--muted); line-height: 1.4; }
+    .flow { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .95rem; }
+    .flow > li { position: relative; }
+    .flow > li + li::before { content: "→"; position: absolute; left: -.85rem; top: .85rem; color: var(--green); font-weight: 700; }
+    .fork-base { text-align: center; background: var(--mint); border: 1px solid #9bc4a5; padding: .65rem; border-radius: .5rem; }
+    .fork-lines { height: .85rem; width: 50%; margin: .7rem auto .15rem; border: 1px solid #91aa99; border-bottom: 0; }
+    .branch { text-align: center; }
+    details { margin-block: .8rem; background: var(--surface); border: 1px solid var(--line); border-radius: .55rem; }
+    summary { padding: .75rem 1rem; font-weight: 650; cursor: pointer; }
+    details > p { padding-inline: 1rem; }
+    details > p:last-child { padding-bottom: .8rem; }
+    pre { max-width: 100%; overflow: auto; margin: .55rem 0 0; padding: .85rem 1rem; background: #152a24; color: #edfaef; border-radius: .55rem; font: .85rem/1.6 var(--mono); tab-size: 4; }
+    pre code { font: inherit; }
+    details pre { margin: .2rem .75rem 0; }
+    .walkthrough { margin-block: 1rem; }
+    .walkthrough h3 { margin-bottom: .5rem; }
+    .walkthrough fieldset { margin: .8rem 0; border: 0; padding: 0; }
+    .walkthrough legend { font-size: .86rem; font-weight: 700; }
+    .fault-options, .controls { display: flex; flex-wrap: wrap; gap: .55rem; }
+    .fault-options label { background: #edf2e9; border-radius: .4rem; padding: .3rem .65rem; cursor: pointer; }
+    .fault-options input { accent-color: var(--green); }
+    .sim-state { padding: .85rem; background: var(--dark); color: #effaf0; border-radius: .5rem; }
+    .sim-state p { color: #d5e5da; }
+    #step-output { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .controls { align-items: center; margin-top: .65rem; }
+    button { font: inherit; font-weight: 650; background: var(--surface); color: var(--green); border: 1px solid #86a994; border-radius: .45rem; padding: .35rem .7rem; cursor: pointer; }
+    button:hover:not(:disabled) { background: var(--mint); }
+    button:disabled { cursor: default; opacity: .55; }
+    .steps { padding-left: 1.45rem; }
+    .steps li + li { margin-top: .45rem; }
+    .table-wrap { overflow: auto; margin-block: 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: .65rem; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: .68rem .85rem; vertical-align: top; text-align: left; border-bottom: 1px solid var(--line); font-size: .92rem; }
+    thead th { background: #e7eee3; }
+    tbody th { width: 21%; min-width: 8rem; }
+    tr:last-child > * { border-bottom: 0; }
+    .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .7rem; margin-block: 1rem; }
+    .metrics > div { padding: .9rem; border: 1px solid #b6cdbb; background: #e8f2e7; border-radius: .65rem; }
+    .metrics dt { font-size: .85rem; color: #314d3b; }
+    .metrics dd { margin: 0; font-weight: 750; font-size: clamp(1.2rem, 3.5vw, 2.2rem); line-height: 1.2; letter-spacing: -.04em; }
+    .callout { margin-block: 1rem; padding: .8rem 1rem; border-left: 3px solid #ad732f; background: #fbefdb; }
+    footer { padding: 1.3rem 0 2.5rem; color: var(--muted); font-size: .85rem; }
+    @media (max-width: 950px) {
+      .layout { grid-template-columns: 1fr; gap: 0; }
+      .contents { position: static; padding-top: 1.1rem; display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .55rem; }
+      .contents p { margin: 0 .35rem 0 0; }
+      .contents a { border-left: 0; border-bottom: 1px solid var(--line); padding: .1rem .3rem; }
+      section { padding-block: 2rem; }
+    }
+    @media (max-width: 650px) {
+      .wrap { width: calc(100% - 1.5rem); }
+      .hero-body, .grid, .grid.three, .flow { grid-template-columns: 1fr; }
+      .hero-body { gap: 1.35rem; }
+      .flow > li + li::before { content: "↓"; left: .9rem; top: -.95rem; }
+      .diagram, .card, .walkthrough { padding: .85rem; }
+      .metrics { gap: .35rem; }
+      .metrics > div { padding: .55rem; }
+      table { min-width: 34rem; }
+    }
+    @media print {
+      .hero, pre, .sim-state { background: white; color: black; }
+      .hero p, .hero a, .hero .eyebrow, .hero-map small, .sim-state p { color: black; }
+      .hero-map li { background: white; }
+      .layout { display: block; }
+      .contents, .controls, .skip { display: none; }
+      .wrap { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to guide</a>
+  <header class="hero" id="top">
+    <div class="wrap">
+      <div class="masthead">
+        <span class="brand">kubemu</span>
+        <span class="eyebrow">Engineering guide · <a href="README.md#12-milestones">M2 in progress</a></span>
+      </div>
+      <div class="hero-body">
+        <div>
+          <div class="eyebrow">Kubernetes application testing</div>
+          <h1>Test config changes.<br>Rehearse failures.</h1>
+          <p class="lead">Kubemu emulates the Kubernetes behavior that application tests can observe. The goal is to run the same deployment and recovery scenarios cheaply enough to make them routine in CI.</p>
+        </div>
+        <ul class="hero-map" aria-label="Three ways to exercise kubemu">
+          <li><strong>Drive the API</strong><small>Apply manifests and inspect reconciliation with kubectl or Helm.</small></li>
+          <li><strong>Run a container</strong><small>Exercise process exits, probes, and shutdown with the Linux executor.</small></li>
+          <li><strong>Replay a seed</strong><small>Explore kubemu's own API and controller behavior with virtual time.</small></li>
+        </ul>
+      </div>
+    </div>
+  </header>
+
+  <div class="wrap layout">
+    <nav class="contents" aria-label="On this page">
+      <p class="eyebrow">On this page</p>
+      <a href="#application">Application tests</a>
+      <a href="#architecture">Architecture</a>
+      <a href="#dst">DST and replay</a>
+      <a href="#forks">Snapshots and forks</a>
+      <a href="#scope">Compatibility</a>
+      <a href="#speed">Speed versus kind</a>
+    </nav>
+
+    <main id="content">
+      <section id="application" aria-labelledby="application-title">
+        <h2 id="application-title">What an application test can prove</h2>
+        <p class="lead">A configuration change can pass API validation and still break a rollout or the application itself. Each of those checks needs different evidence.</p>
+        <div class="grid">
+          <article class="card">
+            <span class="chip">API and controllers</span>
+            <h3>Does the change reconcile?</h3>
+            <p>The smoke test reapplies a ConfigMap and checks that its value updates and the Service keeps its IP. It also changes a Deployment image, checks rollout history, and undoes the change with simulated pods. These checks cover API state, patching, and controller behavior for the resources kubemu serves.</p>
+            <p class="source"><a href="scripts/kubectl-smoke.sh">kubectl and Helm smoke test</a></p>
+          </article>
+          <article class="card">
+            <span class="chip">Real containers</span>
+            <h3>Does the process recover?</h3>
+            <p>The rootful Linux smoke test exercises real process exit codes, HTTP and TCP probes inside a pod, a shared <code>emptyDir</code>, and SIGKILL after a grace period. Application-level assertions through a Service or Ingress still need M2 networking and routing.</p>
+            <p class="source"><a href="scripts/real-pod-check.sh">Real pod check</a><a href="README.md#123-m2-work-plan">M2 work plan</a></p>
+          </article>
+        </div>
+        <details>
+          <summary>Run the existing checks</summary>
+          <pre tabindex="0"><code># Linux, with the repo toolchain installed
+mise run smoke
+
+# Rootful OCI checks on a Linux host with a suitable filesystem
+mise run real-pods</code></pre>
+          <p class="source"><a href="mise.toml">Task definitions</a></p>
+        </details>
+        <details>
+          <summary>Code · A configuration assertion from the smoke test</summary>
+          <p>The script has already applied an app manifest with a ConfigMap and Service. It changes the manifest, applies it again, and checks both the intended update and the invariant that should survive it.</p>
+          <pre tabindex="0"><code>sed -i.bak 's/mode: fast/mode: slow/' "$work/app.yaml"
+expect "$(k apply -f "$work/app.yaml" | grep settings)" "configmap/settings configured" "re-apply"
+expect "$(k -n smoke get cm settings -o jsonpath='{.data.mode}')" "slow" "apply updated data"
+expect "$(k -n smoke get svc web -o jsonpath='{.spec.clusterIP}')" "$svcip" "re-apply keeps the cluster IP"</code></pre>
+          <p class="source"><a href="scripts/kubectl-smoke.sh">Full smoke test</a></p>
+        </details>
+        <figure class="diagram">
+          <figcaption>One planned application test, from baseline to assertion</figcaption>
+          <ol class="flow">
+            <li><strong>Install once</strong><small>Deploy app and database, migrate, seed, wait for readiness.</small></li>
+            <li><strong>Fork baseline</strong><small>Give each scenario its own API and writable data.</small></li>
+            <li><strong>Run the scenario</strong><small>Apply candidate Helm values, inject a database connection reset, or combine the two.</small></li>
+            <li><strong>Assert and replay</strong><small>Check rollout and whether a request succeeds after recovery. Keep the seed and fault trace for a failure.</small></li>
+          </ol>
+          <p class="caption">The app + Postgres + Ingress reference chart is the M2 exit test. Snapshot-backed isolation and scripted fault replay are M4 work. Keep app-level assertions in the test suite.</p>
+          <p class="source"><a href="README.md#12-milestones">Milestones</a><a href="README.md#124-review-findings-2026-11-28-at-m2-step-1">Open reference-chart work</a></p>
+        </figure>
+      </section>
+
+      <section id="architecture" aria-labelledby="architecture-title">
+        <h2 id="architecture-title">One core, two drivers</h2>
+        <p class="lead">The API and controllers are synchronous Rust. The Tokio shell handles HTTP and real effects. The DST harness calls the same core directly and chooses when each actor gets a turn.</p>
+        <figure class="diagram">
+          <figcaption>How a request reaches the store and reconcilers</figcaption>
+          <ol class="layers">
+            <li class="mini-grid">
+              <div><strong>HTTP driver</strong><small>kubectl / Helm → <code>kubemu-apiserver</code></small></div>
+              <div><strong>DST driver</strong><small>Seeded clients → <code>testing/sim</code></small></div>
+            </li>
+            <li class="core"><strong><code>kubemu-api</code> + <code>kubemu-store</code></strong><small>Decode, default, validate, apply built-in strategies and patching, then store objects and watch history. The request path varies by verb.</small></li>
+            <li><strong>Controllers and scheduler</strong><small>Read a cluster view, reconcile, then send generated requests back through the API or requeue for a later time.</small></li>
+            <li class="mini-grid">
+              <div><strong><code>SimExecutor</code></strong><small>Models pod lifecycle. Runs in DST and is the default for HTTP.</small></div>
+              <div><strong><code>RealExecutor</code></strong><small>Runs OCI containers. A single-threaded zygote handles process creation outside the Tokio runtime.</small></div>
+            </li>
+          </ol>
+          <p class="caption"><strong><code>Env</code> supplies the clock and RNG.</strong> DST uses virtual time and seeded Xoshiro256**. HTTP mode uses a real clock even with <code>--executor sim</code>. Clippy rules restrict direct use of operating-system effects, and CI checks that core crates stay free of async runtimes.</p>
+          <p class="source"><a href="docs/adr/0001-sim-executor.md">Deterministic core ADR</a><a href="crates/kubemu-cli/src/main.rs">CLI wiring</a><a href="docs/adr/0016-zygote.md">Zygote ADR</a><a href="clippy.toml">Determinism lints</a></p>
+        </figure>
+        <p>The real executor starts containers with <code>libcontainer</code>. The image store reuses unpacked layers by digest and each container gets a writable overlay. EROFS and lazy image pulling are later optimization work.</p>
+        <p class="source"><a href="crates/kubemu-runtime/src/lib.rs">Real executor</a><a href="crates/kubemu-image/src/store.rs">Image layer store</a><a href="docs/adr/0005-image-format.md">Image format ADR</a></p>
+        <details>
+          <summary>Code · How controllers submit API changes</summary>
+          <p>Inside <code>Manager::step_one</code>, a controller receives a view and the current time. The manager applies the returned actions. This excerpt shows the API request branch.</p>
+          <pre tabindex="0"><code>Action::Request(req) =&gt; {
+    round.requests += 1;
+    let status = api.handle(cluster, &amp;req).status();
+    if (200..300).contains(&amp;status) {
+        round.succeeded += 1;
+    }
+}</code></pre>
+          <p class="source"><a href="crates/kubemu-controllers/src/lib.rs">Controller manager</a></p>
+        </details>
+        <details>
+          <summary>Code · What the kubelet asks of an executor</summary>
+          <p>The same kubelet state machine handles init containers, restart backoff, probes, and pod status. These trait methods let it request a start or stop and observe the result on a later step.</p>
+          <pre tabindex="0"><code>fn start_container(&amp;mut self, pod_uid: &amp;str, container: &amp;Value, attempt: u32);
+fn stop_container(&amp;mut self, pod_uid: &amp;str, name: &amp;str, grace: Duration);
+fn observe(&amp;mut self, now: MonoTime) -&gt; RuntimeState;</code></pre>
+          <p class="source"><a href="crates/kubemu-controllers/src/kubelet/executor.rs">WorkloadExecutor</a><a href="docs/adr/0015-pod-lifecycle-and-executor.md">Pod lifecycle ADR</a></p>
+        </details>
+      </section>
+
+      <section id="dst" aria-labelledby="dst-title">
+        <h2 id="dst-title">Deterministic simulation testing</h2>
+        <p class="lead">DST searches for bugs in kubemu by varying the order of client requests, watcher reads, and controller steps. A seed drives those choices, injected watch faults, and advances of virtual time. Repeat the same seed, inputs, and build to reproduce the run.</p>
+        <figure class="diagram">
+          <figcaption>A seeded run, from active clients to a settled cluster</figcaption>
+          <ol class="flow">
+            <li><strong>Initialize</strong><small>Seed the RNG and start the virtual clock. Create clusters, managers, and informer mirrors.</small></li>
+            <li><strong>Interleave</strong><small>Advance time without sleeping and choose an actor. A writer might issue a stale update while a watcher or controller waits its turn.</small></li>
+            <li><strong>Check each step</strong><small>Check pod, IP, and volume invariants. Watchers check increasing resourceVersions and pagers check consistent lists.</small></li>
+            <li><strong>Settle and compare</strong><small>Stop clients, advance to controller requeues, check rollout and garbage collection, then compare informer mirrors with a fresh list.</small></li>
+          </ol>
+          <p class="caption">With <code>--check-determinism</code>, the CLI runs each seed twice and compares trace hashes. A failing seed and step count go into the saved regression list.</p>
+          <p class="source"><a href="testing/sim/src/lib.rs">Harness and invariants</a><a href="testing/sim/src/main.rs">Replay CLI</a><a href="testing/sim/regressions.txt">Saved seeds</a></p>
+        </figure>
+
+        <div class="walkthrough">
+          <h3>Walk through a watch fault</h3>
+          <p>A small example of the harness's two watch faults. Here the informer already has a list at resourceVersion 40.</p>
+          <div id="watch-controls" hidden>
+            <fieldset>
+              <legend>Fault to apply</legend>
+              <div class="fault-options">
+                <label><input type="radio" name="fault" value="drop" checked> Stream drops</label>
+                <label><input type="radio" name="fault" value="gone"> 410 Gone</label>
+              </div>
+            </fieldset>
+            <div class="sim-state" role="status" aria-atomic="true">
+              <p id="step-count" class="eyebrow"></p>
+              <strong id="step-title"></strong>
+              <pre id="step-output"></pre>
+              <p id="step-note"></p>
+            </div>
+            <div class="controls">
+              <button id="previous-step" type="button">Back</button>
+              <button id="next-step" type="button">Next step</button>
+              <button id="reset-steps" type="button">Reset</button>
+            </div>
+          </div>
+          <noscript>
+            <p>A stream drop can deliver part of a batch. The informer resumes from the last delivered resourceVersion. A 410 Gone forces a fresh list before the informer opens another watch.</p>
+          </noscript>
+          <p class="source"><a href="crates/kubemu-faults/src/lib.rs">Fault types and scheduling</a><a href="testing/sim/src/lib.rs">Informer sync</a></p>
+        </div>
+
+        <details>
+          <summary>Code · Where the harness takes control of time and faults</summary>
+          <p>These excerpts come from the main <code>run</code> loop and <code>Informer::sync</code>. Each turn advances time before picking a cluster and action. During watch sync, a drop delivers a prefix and discards the cursor so the next sync starts from the last delivered version.</p>
+          <pre tabindex="0"><code>simenv.clock.advance(Duration::from_millis(rng.below(2000)));
+let names: Vec&lt;String&gt; = informers.keys().cloned().collect();
+let cluster = names[rng.below(names.len() as u64) as usize].clone();</code></pre>
+          <pre tabindex="0"><code>let deliver = match faults.and_then(|f| f.on_watch(cluster, batch.events.len())) {
+    Some(Fault::WatchGone) =&gt; return self.relist(sim, cluster),
+    // The connection breaks: keep what arrived, rewatch later.
+    Some(Fault::WatchDrop { deliver }) =&gt; Some(deliver),
+    None =&gt; None,
+};</code></pre>
+          <p class="source"><a href="testing/sim/src/lib.rs">DST driver and informer</a><a href="crates/kubemu-env-sim/src/lib.rs">Virtual clock and seeded RNG</a></p>
+        </details>
+        <p><strong>One bug this found.</strong> Seed 88 exposed a StatefulSet recreating its ControllerRevision while foreground deletion was in progress. The seed and its 500-step configuration are saved and run in the regression suite.</p>
+        <pre tabindex="0"><code>$ cargo run --quiet -p kubemu-sim -- --seed 88 --steps 500 --check-determinism
+seed=88 trace=c7a9a377b6d2cb85 lines=1394 faults=8 forks=3 relists=7
+1 seeds from 88: 1 passed, 0 failed (determinism checked)</code></pre>
+        <p class="source">Recorded on Linux at the revision covered by this guide. Changes to simulation behavior can change the trace hash.</p>
+        <p class="source"><a href="testing/sim/regressions.txt">StatefulSet regression seed</a></p>
+        <p class="callout"><strong>Replay boundary.</strong> Current DST replays simulated control-plane behavior. The separate client-go harness uses seeded faults over real HTTP, where request interleavings can vary. M4 targets replay of a fault schedule against real workloads. Application timing, random input, and thread ordering can still vary across those runs.</p>
+        <p class="source"><a href="README.md#122-known-gaps-after-m1">HTTP informer replay gap</a><a href="README.md#32-the-determinism-ladder-for-workloads">Workload determinism scope</a></p>
+      </section>
+
+      <section id="forks" aria-labelledby="forks-title">
+        <h2 id="forks-title">Snapshots and forks</h2>
+        <p class="lead">A snapshot captures a reusable starting point. A fork gives one scenario a writable cluster from that point. The test suite pays for expensive setup once and can run branches independently.</p>
+        <figure class="diagram">
+          <figcaption>Sharing a warm baseline across scenarios</figcaption>
+          <div class="fork-base"><strong>Baseline</strong> · Objects and watch history today · Database and volume contents planned</div>
+          <div class="fork-lines" aria-hidden="true"></div>
+          <div class="mini-grid">
+            <div class="branch"><strong>Fork A</strong><small>Apply changed values and verify rollout.</small></div>
+            <div class="branch"><strong>Fork B</strong><small>Inject a fault and verify recovery.</small></div>
+          </div>
+          <p class="caption">The in-process fork shares persistent map data and the watch log until either side writes. The M4 design also copies writable data, preferably using filesystem copy-on-write. Pods restart from specs. Memory, live connections, and in-flight work are discarded.</p>
+          <p class="source"><a href="docs/adr/0002-store-snapshots-and-watch-cache.md">Store fork ADR</a><a href="README.md#43-snapshot-and-fork">Snapshot design</a></p>
+        </figure>
+        <p><strong>Today’s isolation boundary is the object store.</strong> Real PVs record absolute host paths, so forks still refer to the same directories. They also inherit the same CIDRs. Separate writable data and safe network isolation are prerequisites for parallel full-stack fork tests.</p>
+        <p class="source"><a href="docs/adr/0018-dir-backed-volumes.md">PVC ADR</a><a href="README.md#124-review-findings-2026-11-28-at-m2-step-1">Fork networking gap</a></p>
+        <details>
+          <summary>Code · The store fork</summary>
+          <p><code>ClusterStore::clone</code> shares persistent structures, so the cost of cloning cluster state stays constant as the object count grows. The cluster-name map still registers a new entry.</p>
+          <pre tabindex="0"><code>let forked = self.cluster(from)?.clone();
+Ok(self.clusters.entry(to).or_insert(forked))</code></pre>
+          <p class="source"><a href="crates/kubemu-store/src/lib.rs">Store implementation</a></p>
+        </details>
+      </section>
+
+      <section id="scope" aria-labelledby="scope-title">
+        <h2 id="scope-title">Compatibility boundaries</h2>
+        <p class="lead">Choose the test path based on which parts of Kubernetes the app depends on. The API schemas are pinned to Kubernetes v1.37.3. Kubemu targets selected behavior for tests and treats conformance as a metric.</p>
+        <div class="table-wrap" role="region" aria-label="Compatibility by feature" tabindex="0">
+          <table>
+            <thead><tr><th scope="col">Feature</th><th scope="col">Available today</th><th scope="col">Coverage gap or planned work</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Manifests and Helm</th><td>Discovery, OpenAPI, client-side apply, merge / strategic / JSON patch, list/watch, finalizers, and typed protobuf requests for supported kinds. Helm smoke uses <code>--server-side=false</code>.</td><td>Server-side apply and field ownership, CRDs, and admission webhooks are M3. Built-in validation covers selected upstream rules.</td></tr>
+              <tr><th scope="row">Rollout and placement</th><td>Deployment, ReplicaSet, StatefulSet, DaemonSet, Job, and CronJob controllers. The scheduler uses basic node eligibility, selectors, taints, and bound claims.</td><td>Capacity and resource limits are outside scope. Affinity, topology spread, and preemption are absent.</td></tr>
+              <tr><th scope="row">Pod runtime</th><td>Simulated lifecycle by default. Rootful OCI mode runs real containers with restart handling, exec / HTTP / TCP probes, and local log files.</td><td><code>envFrom</code>, <code>valueFrom</code>, ConfigMap / Secret / projected volumes, HTTPS and gRPC probes are unsupported in real mode. Kubernetes log, exec, attach, and port-forward endpoints are pending M2 work.</td></tr>
+              <tr><th scope="row">Services and routing</th><td>Pod and Service IP allocation in API state, plus Endpoints and EndpointSlice reconciliation. The real pod sandbox currently starts with loopback.</td><td>Pod bridge connectivity, Service proxy, cluster DNS, and Ingress routing are pending M2 work. NetworkPolicy and cross-cluster failover are later work.</td></tr>
+              <tr><th scope="row">Storage and databases</th><td>PVC binding and a default directory-backed StorageClass. The real executor can mount the resulting <code>hostPath</code>.</td><td>Access modes are metadata only. CSI, volume snapshots, and capacity enforcement are absent. Turso integration and opt-in substitution are M3, subject to design sign-off.</td></tr>
+              <tr><th scope="row">Fault scenarios</th><td>The DST informer injects watch drops and synthetic history expiration. Privileged runtime checks exercise process and probe failures directly.</td><td><code>FaultSchedule</code>, real workload fault injection, reports, and replay commands are M4. Planned hooks include pod failures, API errors, network and DNS faults, and database errors.</td></tr>
+              <tr><th scope="row">Auth and host</th><td>The HTTP API is plaintext and unauthenticated. Clients have administrator access. The supported host is Linux, including a Linux VM on macOS.</td><td>Real RBAC is later work. Production operation, HA, etcd, and rootless pod execution are outside project scope.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="source"><a href="README.md#5-kubernetes-api-scope-compatibility-tiers">API tiers</a><a href="README.md#123-m2-work-plan">M2 implementation status</a><a href="crates/kubemu-scheduler/src/lib.rs">Scheduler behavior</a><a href="docs/adr/0011-api-server-shell.md">HTTP API boundary</a><a href="docs/adr/0006-turso-boundary.md">Open Turso ADR</a></p>
+
+        <div class="grid three">
+          <article class="card">
+            <span class="chip">L0 · implemented</span>
+            <h3>Deterministic core</h3>
+            <p>Seeded scheduling, simulated pods, and virtual time let the harness reproduce API and controller traces.</p>
+          </article>
+          <article class="card">
+            <span class="chip planned">L1 · M4</span>
+            <h3>Replayable faults</h3>
+            <p>Apply a recorded fault schedule to real workloads. The app itself continues to run normally between faults.</p>
+          </article>
+          <article class="card">
+            <span class="chip planned">L2 / L3</span>
+            <h3>Workload determinism</h3>
+            <p>Control of workload time and randomness is research. Full deterministic thread scheduling and live process checkpointing are out of the current plan.</p>
+          </article>
+        </div>
+        <p class="source"><a href="README.md#32-the-determinism-ladder-for-workloads">Determinism ladder</a><a href="README.md#43-snapshot-and-fork">Process checkpoint scope</a></p>
+      </section>
+
+      <section id="speed" aria-labelledby="speed-title">
+        <h2 id="speed-title">Where the speed advantage comes from</h2>
+        <p class="lead">Kubemu keeps the control plane in one process, uses a logical node and built-in controllers, and can reuse state through copy-on-write. Kind bootstraps Kubernetes on containerized nodes and is the fidelity reference for behavior beyond kubemu's supported surface.</p>
+        <p class="source"><a href="README.md#1-core-principles-hard-constraints">Kubemu design</a><a href="https://kind.sigs.k8s.io/">Kind design overview</a></p>
+        <dl class="metrics">
+          <div><dt>Empty API ready</dt><dd>4.112 ms</dd></div>
+          <div><dt>Idle process RSS</dt><dd>4.109 MiB</dd></div>
+          <div><dt>Store fork, 10k objects</dt><dd>0.851 µs</dd></div>
+        </dl>
+        <p>Recorded release baseline on a 2-vCPU orb. API readiness means the default ServiceAccount answers over HTTP. The fork benchmark measures the in-memory API fork with 10,000 ConfigMaps. These figures cover control-plane startup, memory, and clone cost. Reference-app readiness and end-to-end suite speed against kind remain unmeasured in the repo.</p>
+        <p class="source"><a href="testing/bench/baseline.json">Recorded baseline</a><a href="testing/bench/README.md">Benchmark method</a><a href="README.md#44-resource-budgets-initial-targets-validated-in-m1-and-gated-in-ci-after">Resource budgets</a></p>
+        <details>
+          <summary>Local Linux benchmark run</summary>
+          <p>One Linux arm64 Podman run recorded 5.474 ms to API readiness and 0.625 µs to fork 10,000 objects. It recorded 22.688 MiB idle RSS and failed the 20 MiB memory gate.</p>
+          <pre tabindex="0"><code>mise run bench</code></pre>
+          <p class="source"><a href="testing/bench/src/main.rs">Benchmark implementation</a></p>
+        </details>
+
+        <figure class="diagram">
+          <figcaption>How to measure the benefit for application tests</figcaption>
+          <ol class="flow">
+            <li><strong>Same fixture</strong><small>Same chart, real images, database seed, machine, and assertions.</small></li>
+            <li><strong>Cold and warm</strong><small>Time cluster readiness and app readiness separately. Record image-cache state.</small></li>
+            <li><strong>Repeat scenarios</strong><small>Compare fresh setup and equivalent isolated reuse. Include reset, time to assertion, and teardown.</small></li>
+            <li><strong>Increase parallelism</strong><small>Measure suite wall time, peak memory, and failures as concurrent scenarios increase.</small></li>
+          </ol>
+          <p class="caption">The README targets a fork under 50 ms, a warm reference app reaching Ready in under 3 seconds, and 10 reference-app clusters running on a 4-vCPU / 8-GB runner. Compare the same app behavior on both systems. Once available, time snapshot creation, data restore, and app readiness separately.</p>
+        </figure>
+        <p>A fast smoke test, a seeded DST sweep, a Go-oracle comparison, and a kind run answer different questions. The smoke test checks client and controller integration, DST explores ordering and invariants, Go-oracle fuzzing compares selected semantics with upstream code, and a kind run exercises the real Kubernetes stack. Whole-response and watch-trace comparison against kind is still open.</p>
+        <p class="source"><a href="testing/README.md">Test harnesses</a><a href=".github/workflows/ci.yml">CI jobs</a><a href="README.md#124-review-findings-2026-11-28-at-m2-step-1">Open trace comparison</a></p>
+      </section>
+
+      <footer>Source walkthrough based on <code>fa4c31e</code>. <a href="#top">Back to top</a></footer>
+    </main>
+  </div>
+
+  <script>
+    const controlPanel = document.querySelector('#watch-controls');
+    const previous = document.querySelector('#previous-step');
+    const next = document.querySelector('#next-step');
+    const reset = document.querySelector('#reset-steps');
+    const stepCount = document.querySelector('#step-count');
+    const stepTitle = document.querySelector('#step-title');
+    const stepOutput = document.querySelector('#step-output');
+    const stepNote = document.querySelector('#step-note');
+    const faults = document.querySelectorAll('input[name="fault"]');
+    let step = 0;
+
+    const initial = {
+      title: 'The informer opens a watch',
+      output: 'Informer: settings=fast · rv=40\nWaiting: rv=41 settings=steady, rv=42 settings=slow',
+      note: 'The object store has two new versions waiting to be delivered.'
+    };
+
+    const paths = {
+      drop: [
+        initial,
+        {
+          title: 'The stream breaks after one event',
+          output: 'Delivered: rv=41 settings=steady\nInformer: settings=steady · rv=41',
+          note: 'The informer keeps what it saw and discards the closed watch cursor.'
+        },
+        {
+          title: 'Reopen the watch from rv=41',
+          output: 'Delivered: rv=42 settings=slow\nInformer: settings=slow · rv=42',
+          note: 'The retained history gives the informer the update it missed.'
+        }
+      ],
+      gone: [
+        initial,
+        {
+          title: 'A synthetic 410 forces a relist',
+          output: 'Watch: 410 Gone\nFresh list: settings=slow · rv=42',
+          note: 'The informer replaces its mirror with the fresh list and remembers the list resourceVersion.'
+        },
+        {
+          title: 'Reopen the watch from rv=42',
+          output: 'Informer: settings=slow · rv=42\nWatching for changes after rv=42',
+          note: 'Later changes arrive on the new watch.'
+        }
+      ]
+    };
+
+    function renderStep() {
+      const fault = document.querySelector('input[name="fault"]:checked').value;
+      const sequence = paths[fault];
+      const current = sequence[step];
+      stepCount.textContent = 'Step ' + (step + 1) + ' of ' + sequence.length;
+      stepTitle.textContent = current.title;
+      stepOutput.textContent = current.output;
+      stepNote.textContent = current.note;
+      previous.disabled = step === 0;
+      next.disabled = step === sequence.length - 1;
+    }
+
+    function resetSteps() {
+      step = 0;
+      renderStep();
+    }
+
+    previous.addEventListener('click', () => {
+      step -= 1;
+      renderStep();
+    });
+    next.addEventListener('click', () => {
+      step += 1;
+      renderStep();
+    });
+    reset.addEventListener('click', resetSteps);
+    faults.forEach((input) => input.addEventListener('change', resetSteps));
+    renderStep();
+    controlPanel.hidden = false;
+  </script>
+</body>
+</html>
