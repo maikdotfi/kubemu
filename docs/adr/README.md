@@ -22,3 +22,4 @@ The decisions in README §14 are written here first. Copy `0000-template.md`, ta
 | [0016](0016-zygote.md) | The zygote: a single-threaded fork server and its protocol | Accepted |
 | [0017](0017-container-runtime.md) | Containers: youki's libcontainer, a pinned-namespace sandbox, CRI logs | Accepted |
 | [0018](0018-dir-backed-volumes.md) | Dir-backed PVCs: built-in provisioner of `hostPath` PVs, directories left to the shell | Accepted |
+| [0019](0019-self-hosted-orb-go-cache.md) | Persistent Go caches for self-hosted Amp orbs | Accepted |

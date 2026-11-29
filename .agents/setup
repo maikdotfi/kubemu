@@ -50,13 +50,13 @@ export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$HOME/.local/share/mise/shims:$PA
 EOF
 }
 
-# Building the Go harnesses (k8s client-go) from a cold Go build cache takes
-# minutes; prebuild them so the cache lands in the snapshot. The oracle output
-# matches the oracle-build task.
-go_deps() {
-  (cd testing/oracle-go && go mod download && go build -o ../../target/oracle-go .)
-  (cd testing/informer-go && go mod download && go build -o /dev/null .)
-}
+# Prebuild the Go harnesses to seed the provider's cache or the snapshot.
+warm_go_harness() (
+  local harness=$1 output=$2
+  cd "testing/$harness"
+  step "$harness module download" go mod download
+  step "$harness build" go build -o "$output" .
+)
 
 # Prebuild what agents run most (`cargo test`, clippy, the CLI) so the first
 # check in a new orb is incremental. Cargo skips this quickly when up to date.
@@ -71,5 +71,7 @@ step "rust toolchain" install_rust_toolchain
 step "mise" install_mise
 step "mise tools" install_mise_tools
 step "persist PATH" persist_path
-step "go modules" go_deps
+step "Go cache paths (build, modules)" go env GOCACHE GOMODCACHE
+warm_go_harness oracle-go ../../target/oracle-go
+warm_go_harness informer-go /dev/null
 step "cargo warm build" warm_cargo
