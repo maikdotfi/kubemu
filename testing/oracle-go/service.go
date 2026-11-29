@@ -8,9 +8,13 @@ package main
 // object in memory (the old object of an update), and the IP allocator is
 // upstream's in-memory bitmap over the given CIDR with `used` reserved.
 // The bitmap words a requested IP outside the CIDR differently from the
-// 1.37 MetaAllocator, so callers send only IPs inside it.
+// 1.37 MetaAllocator, so callers send only IPs inside it. The node port
+// allocator is the in-memory one over 30000-32767 with `nodePorts` and the
+// old object's node ports reserved. An error that is not an API status
+// (upstream returns a few plain ones) is answered as the apiserver's
+// responsewriters do: a 500 with the error as its message.
 //
-//	payload  {"object": Service, "old": Service?, "cidr": "10.96.0.0/24", "used": ["10.96.0.1"]}
+//	payload  {"object": Service, "old": Service?, "cidr": "10.96.0.0/24", "used": ["10.96.0.1"], "nodePorts": [30100]}
 //	result   {"code": 201|200, "object": Service} or {"code": 4xx|5xx, "causes": [...]}
 
 import (
@@ -43,10 +47,11 @@ import (
 )
 
 type servicePayload struct {
-	Object json.RawMessage `json:"object"`
-	Old    json.RawMessage `json:"old,omitempty"`
-	CIDR   string          `json:"cidr"`
-	Used   []string        `json:"used"`
+	Object    json.RawMessage `json:"object"`
+	Old       json.RawMessage `json:"old,omitempty"`
+	CIDR      string          `json:"cidr"`
+	Used      []string        `json:"used"`
+	NodePorts []int32         `json:"nodePorts"`
 }
 
 // memStore is a storage.Interface holding at most one object. Only what
@@ -154,16 +159,39 @@ func serviceOp(raw json.RawMessage) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	reservePort := func(p int32) error {
+		if p == 0 {
+			return nil
+		}
+		if err := ports.Allocate(int(p)); err != nil {
+			return fmt.Errorf("reserve node port %d: %w", p, err)
+		}
+		return nil
+	}
+	for _, np := range p.NodePorts {
+		if err := reservePort(np); err != nil {
+			return nil, err
+		}
+	}
 	store := &memStore{codec: legacyscheme.Codecs.LegacyCodec(corev1.SchemeGroupVersion)}
 	if p.Old != nil {
 		old, _, err := internal(p.Old)
 		if err != nil {
 			return nil, fmt.Errorf("old: %w", err)
 		}
-		for _, ip := range old.(*api.Service).Spec.ClusterIPs {
+		oldSpec := &old.(*api.Service).Spec
+		for _, ip := range oldSpec.ClusterIPs {
 			if err := reserve(ip); err != nil {
 				return nil, err
 			}
+		}
+		for _, sp := range oldSpec.Ports {
+			if err := reservePort(sp.NodePort); err != nil {
+				return nil, err
+			}
+		}
+		if err := reservePort(oldSpec.HealthCheckNodePort); err != nil {
+			return nil, err
 		}
 		store.obj = old
 	}
@@ -208,7 +236,7 @@ func serviceOp(raw json.RawMessage) ([]byte, error) {
 	if err != nil {
 		var se apierrors.APIStatus
 		if !errors.As(err, &se) {
-			return nil, err
+			return json.Marshal(map[string]any{"code": 500, "causes": []cause{}, "message": err.Error()})
 		}
 		st := se.Status()
 		causes := []cause{}

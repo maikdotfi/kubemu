@@ -327,7 +327,7 @@ For the next agent; each is a deliberate deferral.
 - **Validation is partial by design** (ADR 0013): metadata for every kind, plus the common pod and Service mistakes. Everything else is accepted unchecked and listed in `UNPORTED`. Notably, pod updates are not checked for spec immutability, and update validation reuses the create rules.
 - *(Done in step 7.)* **Defaulting**: every scheme defaulter for the T0 kinds (`kubemu-validation`), and quantities canonicalized, both fuzzed against the oracle. Not ported: pod-level resource requests (deferred to `PrepareForCreate` upstream), H2C probe protocol (alpha, off).
 - **Go's typed round trip is not emulated**: fields Go drops as omitempty zero values (`hostNetwork: false`, `limits: {}`) stay in kubemu's JSON. Quantities sent as JSON floats in exponent form (`1e3`) canonicalize from serde_json's float text, not the original.
-- *(Done in M2 step 1.)* **Services get a `clusterIP`**, IPv4 single-stack only; no node port allocation yet (NodePort Services keep `nodePort` unset unless the client sets it).
+- *(Done in M2 step 1.)* **Services get a `clusterIP`**, IPv4 single-stack only. NodePort and LoadBalancer Services get node ports from 30000–32767 (since the §12.4 follow-up).
 - **No server-side Table output**: `kubectl get` shows only NAME and AGE.
 - **No `managedFields`**, no server-side apply (M3; apply requests get 415).
 - *(Checked in step 7 against the registry strategies, `strategy` fuzz op.)* Create-on-update is endpoints, events and services (not endpointslices); pods and endpointslices track `metadata.generation`. Still guessed: DELETE response shapes, deletecollection's response.
@@ -409,7 +409,7 @@ Open action items from a project review. Tick them off here as they land.
 **Networking, before step 6**
 - [ ] **Default CIDRs collide across processes.** `ClusterNetwork::default_for(n)` counts clusters per process, so every `kubemu up` on a host gives its first cluster `10.64.0.0/16` and `10.128.0.0/16`, and ADR 0003's bridges `kmu<N>` get the same names. Startup removal of leftover `kmu*` links could delete another running kubemu's bridges, for example in parallel CI jobs. Make bridge names and default CIDRs unique per host, and clean up only links this process owns. Done when a test runs two `kubemu up` at once.
 - [ ] **Forks share their parent's CIDRs** and IPs (`Api::fork_cluster`). Harmless without real networking; with bridges on the host (step 6, forks in M4) the same subnet sits on two bridges. Decide whether each cluster's bridge and proxy live in their own netns or forks re-address, as an ADR 0003 amendment.
-- [ ] **NodePorts are not allocated**, but step 6's proxy serves them. Allocate them like cluster IPs (derived from the objects, `service` fuzz op).
+- [x] **NodePorts are not allocated**, but step 6's proxy serves them. Allocate them like cluster IPs (derived from the objects, `service` fuzz op). *(Done: `kubemu-api/src/services.rs` allocates `nodePort`s and `healthCheckNodePort` from 30000–32767 with upstream's requested-port checks and messages, derives the ports in use from the stored Services, and frees them on delete or a change to a type without them; the `service` fuzz op compares them with the oracle.)*
 
 **Core**
 - [ ] **One node owns the whole pod CIDR.** With a second node (DaemonSet tests in step 2), two `SimKubelet`s could pick the same IP in one round. Give each node its own `spec.podCIDR` slice, as upstream does.

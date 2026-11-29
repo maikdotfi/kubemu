@@ -333,33 +333,58 @@ pub fn prepare_for_update(r: &ResourceInfo, new: &mut Value, old: &Value, sub: O
     }
 }
 
-/// `dropTypeDependentFields`, the cluster IP part: a Service turning
-/// ExternalName loses the cluster IPs, families and policy it had, unless
-/// the update changed them too (validation then refuses it).
+/// `dropTypeDependentFields`, the allocated parts: a Service turning
+/// ExternalName loses the cluster IPs, families and policy it had, and
+/// one turning a type without node ports (or without a health check)
+/// loses those, unless the update changed them too (validation then
+/// refuses it). Storing the update frees what it lost.
 fn drop_type_dependent_fields(new: &mut Value, old: &Value) {
-    let needs_ip = |v: &Value| v["spec"]["type"] != "ExternalName";
-    if !needs_ip(old) || needs_ip(new) {
-        return;
-    }
+    let ty = |v: &Value| v["spec"]["type"].as_str().unwrap_or("").to_owned();
     let list = |v: &Value, k: &str| v["spec"][k].as_array().cloned().unwrap_or_default();
+    let needs_ip = |v: &Value| ty(v) != "ExternalName";
     // The strategy's `sameClusterIPs` compares both fields.
     let same_ips = new["spec"]["clusterIP"].as_str() == old["spec"]["clusterIP"].as_str()
         && list(new, "clusterIPs") == list(old, "clusterIPs");
     let same_families = list(new, "ipFamilies") == list(old, "ipFamilies");
     let same_policy =
         new["spec"]["ipFamilyPolicy"].as_str() == old["spec"]["ipFamilyPolicy"].as_str();
+    let wipe_ips = needs_ip(old) && !needs_ip(new);
+    let needs_np = |v: &Value| matches!(ty(v).as_str(), "NodePort" | "LoadBalancer");
+    let nps = |v: &Value| -> std::collections::BTreeSet<i64> {
+        list(v, "ports")
+            .iter()
+            .filter_map(|p| p["nodePort"].as_i64())
+            .filter(|&n| n != 0)
+            .collect()
+    };
+    // `sameNodePorts`: the update adds no node port.
+    let wipe_nps = needs_np(old) && !needs_np(new) && nps(old).is_superset(&nps(new));
+    let needs_hc =
+        |v: &Value| ty(v) == "LoadBalancer" && v["spec"]["externalTrafficPolicy"] == "Local";
+    let hc = |v: &Value| v["spec"]["healthCheckNodePort"].as_i64().unwrap_or(0);
+    let wipe_hc = needs_hc(old) && !needs_hc(new) && hc(old) == hc(new);
     let Some(spec) = new.get_mut("spec").and_then(Value::as_object_mut) else {
         return;
     };
-    if same_ips {
-        spec.remove("clusterIP");
-        spec.remove("clusterIPs");
+    if wipe_ips {
+        if same_ips {
+            spec.remove("clusterIP");
+            spec.remove("clusterIPs");
+        }
+        if same_families {
+            spec.remove("ipFamilies");
+        }
+        if same_policy {
+            spec.remove("ipFamilyPolicy");
+        }
     }
-    if same_families {
-        spec.remove("ipFamilies");
+    if wipe_nps && let Some(ports) = spec.get_mut("ports").and_then(Value::as_array_mut) {
+        for p in ports.iter_mut().filter_map(Value::as_object_mut) {
+            p.remove("nodePort");
+        }
     }
-    if same_policy {
-        spec.remove("ipFamilyPolicy");
+    if wipe_hc {
+        spec.remove("healthCheckNodePort");
     }
 }
 

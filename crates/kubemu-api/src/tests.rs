@@ -1093,6 +1093,67 @@ fn service_update_keeps_own_ips_allocated() {
     );
 }
 
+#[test]
+fn service_node_ports() {
+    let mut t = T::new();
+    let svcs = "/api/v1/namespaces/default/services";
+    let np = |ports: Value| json!({"metadata": {"name": "n"}, "spec": {"type": "NodePort", "ports": ports}});
+    let message = |v: &Value| v["message"].as_str().unwrap_or("").to_owned();
+
+    // Allocated in range; two ports with one port number share one.
+    let (s, a) = t.post(
+        svcs,
+        json!({"metadata": {"name": "a"}, "spec": {"type": "NodePort", "ports": [
+            {"name": "tcp", "port": 53}, {"name": "udp", "port": 53, "protocol": "UDP"}]}}),
+    );
+    assert_eq!(s, 201, "{a}");
+    let got = a["spec"]["ports"][0]["nodePort"].as_i64().unwrap();
+    assert!((30000..=32767).contains(&got), "{got}");
+    assert_eq!(a["spec"]["ports"][1]["nodePort"], got);
+
+    // Requested: taken, out of range, free.
+    let (s, e) = t.post(svcs, np(json!([{"port": 80, "nodePort": got}])));
+    assert_eq!(s, 422);
+    assert_eq!(
+        message(&e),
+        format!(
+            r#"Service "n" is invalid: spec.ports[0].nodePort: Invalid value: {got}: provided port is already allocated"#
+        )
+    );
+    let (_, e) = t.post(svcs, np(json!([{"port": 80, "nodePort": 29999}])));
+    assert!(message(&e).ends_with("Invalid value: 29999: provided port is not in the valid range. The range of valid ports is 30000-32767"), "{e}");
+    let free = if got == 30000 { 30001 } else { 30000 };
+    let (s, n) = t.post(svcs, np(json!([{"port": 80, "nodePort": free}])));
+    assert_eq!(s, 201, "{n}");
+
+    // An update that leaves it out keeps it; turning ClusterIP frees it.
+    let mut u = n.clone();
+    u["spec"]["ports"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("nodePort");
+    let (s, u) = t.put(&format!("{svcs}/n"), u);
+    assert_eq!((s, &u["spec"]["ports"][0]["nodePort"]), (200, &json!(free)));
+    let mut c = u.clone();
+    c["spec"]["type"] = json!("ClusterIP");
+    c["spec"]
+        .as_object_mut()
+        .unwrap()
+        .remove("externalTrafficPolicy");
+    let (s, c) = t.put(&format!("{svcs}/n"), c);
+    assert_eq!(s, 200, "{c}");
+    assert_eq!(c["spec"]["ports"][0].get("nodePort"), None);
+    let take = |t: &mut T, name: &str, port: i64| {
+        let body = json!({"metadata": {"name": name}, "spec": {"type": "NodePort",
+            "ports": [{"port": 80, "nodePort": port}]}});
+        t.post(svcs, body).0
+    };
+    assert_eq!(take(&mut t, "m", free), 201);
+    // Deleting a Service frees its node ports.
+    assert_eq!(t.delete(&format!("{svcs}/a")).0, 200);
+    assert_eq!(take(&mut t, "o", got), 201);
+}
+
 fn deployment(name: &str, image: &str) -> Value {
     json!({
         "apiVersion": "apps/v1", "kind": "Deployment",

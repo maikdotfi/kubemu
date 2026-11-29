@@ -1,12 +1,17 @@
 //! Service cluster IPs (README §12.3 step 1) against the oracle's `service`
 //! op: a Service create or update through kubemu's API, and through
 //! upstream's Service REST storage. Compared: the status code, the causes
-//! of an `Invalid` error, and on success what IP allocation decides
-//! (`clusterIP`, `clusterIPs`, `ipFamilies`, `ipFamilyPolicy`).
+//! of an `Invalid` error, and on success what allocation decides
+//! (`clusterIP`, `clusterIPs`, `ipFamilies`, `ipFamilyPolicy`, each port's
+//! `nodePort` and `healthCheckNodePort`).
 //!
-//! Which free IP gets picked is not compared (both pick at random), only
-//! that it is free and in the CIDR. Requested IPv4 addresses stay inside
-//! the CIDR, where the oracle's allocator words errors as 1.37's does.
+//! Which free IP or port gets picked is not compared (both pick at
+//! random), only that it is free and in range, and which ports share one.
+//! Requested IPv4 addresses stay inside the CIDR, where the oracle's
+//! allocator words errors as 1.37's does. Node port choices come from a
+//! second generator, so a seed's cluster IP case stays what it was before
+//! node ports were fuzzed. Traffic policy, health check and load balancer
+//! fields are set only where they are valid: kubemu does not validate them.
 
 use std::net::Ipv4Addr;
 
@@ -19,6 +24,82 @@ const SVCS: &str = "/api/v1/namespaces/default/services";
 
 fn pick<'a, T>(g: &mut Gen, xs: &'a [T]) -> &'a T {
     &xs[g.below(xs.len() as u64) as usize]
+}
+
+/// The node port a taken Service holds, when there is one.
+const TAKEN_PORT: i64 = 30100;
+
+/// A requested node port: free (above and in the static part of the
+/// range), taken, out of range, or one a sibling port also asks for.
+fn node_port(n: &mut Gen) -> i64 {
+    match n.below(8) {
+        0..=2 => 30086 + n.below(2000) as i64,
+        3 => TAKEN_PORT,
+        4 => 30000 + n.below(86) as i64,
+        5 => *pick(n, &[80, 29999, 32768, 40000]),
+        6 => 32767,
+        _ => 30500,
+    }
+}
+
+/// Ports with and without requested node ports, two ports sharing a port
+/// number (and so a node port), and two asking for the same node port.
+fn ports(n: &mut Gen) -> Value {
+    let x = node_port(n);
+    match n.below(6) {
+        0 => json!([{"port": 80}]),
+        1 => json!([{"port": 80, "nodePort": x}]),
+        2 => json!([{"name": "a", "port": 80}, {"name": "b", "port": 81, "nodePort": x}]),
+        3 => json!([{"name": "a", "port": 80}, {"name": "b", "port": 80, "protocol": "UDP"}]),
+        4 => {
+            json!([{"name": "a", "port": 80, "nodePort": x}, {"name": "b", "port": 81, "nodePort": x}])
+        }
+        _ => {
+            json!([{"name": "a", "port": 80, "nodePort": x}, {"name": "b", "port": 80, "protocol": "UDP"}])
+        }
+    }
+}
+
+/// Node port fields for `spec`: other ports, and for NodePort and
+/// LoadBalancer Services the traffic policy, the health check node port
+/// and whether a load balancer gets node ports.
+fn add_node_port_fields(n: &mut Gen, spec: &mut Map<String, Value>) {
+    if spec.contains_key("ports") && n.chance(1, 2) {
+        spec.insert("ports".into(), ports(n));
+    }
+    let ty = spec
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    if ty == "LoadBalancer" && n.chance(1, 4) {
+        spec.insert("allocateLoadBalancerNodePorts".into(), json!(false));
+    }
+    if matches!(ty.as_str(), "NodePort" | "LoadBalancer") && n.chance(1, 3) {
+        spec.insert("externalTrafficPolicy".into(), json!("Local"));
+        if ty == "LoadBalancer" && n.chance(1, 2) {
+            spec.insert("healthCheckNodePort".into(), json!(node_port(n)));
+        }
+    }
+}
+
+/// Drops the fields `add_node_port_fields` sets where they would be invalid,
+/// after an update changed the type.
+fn keep_valid(spec: &mut Map<String, Value>) {
+    let ty = spec
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    if !matches!(ty.as_str(), "NodePort" | "LoadBalancer") {
+        spec.remove("externalTrafficPolicy");
+    }
+    if ty != "LoadBalancer" {
+        spec.remove("allocateLoadBalancerNodePorts");
+    }
+    if ty != "LoadBalancer" || spec.get("externalTrafficPolicy") != Some(&json!("Local")) {
+        spec.remove("healthCheckNodePort");
+    }
 }
 
 /// An IP or IP-like string for `clusterIP`/`clusterIPs`: free and taken
@@ -113,8 +194,30 @@ fn service_spec(g: &mut Gen, cidr: Cidr, used: &[String]) -> Map<String, Value> 
 }
 
 /// A valid Service to update: allocated, requested, headless or
-/// ExternalName.
-fn old_spec(g: &mut Gen, cidr: Cidr) -> Value {
+/// ExternalName; a NodePort one may instead (from `n`) be one with
+/// requested node ports or a load balancer, with or without a health
+/// check or node ports.
+fn old_spec(g: &mut Gen, n: &mut Gen, cidr: Cidr) -> Value {
+    let spec = old_ip_spec(g, cidr);
+    if spec["type"] != "NodePort" || n.chance(1, 3) {
+        return spec;
+    }
+    let ports = json!([{"port": 80}]);
+    pick(
+        n,
+        &[
+            json!({"type": "NodePort", "ports": [{"port": 80, "nodePort": 30200}]}),
+            json!({"type": "NodePort", "ports": [{"name": "a", "port": 80}, {"name": "b", "port": 81, "nodePort": 30201}]}),
+            json!({"type": "LoadBalancer", "ports": ports}),
+            json!({"type": "LoadBalancer", "externalTrafficPolicy": "Local", "ports": ports}),
+            json!({"type": "LoadBalancer", "externalTrafficPolicy": "Local", "healthCheckNodePort": 30202, "ports": ports}),
+            json!({"type": "LoadBalancer", "allocateLoadBalancerNodePorts": false, "ports": [{"port": 80, "nodePort": 30203}]}),
+        ],
+    )
+    .clone()
+}
+
+fn old_ip_spec(g: &mut Gen, cidr: Cidr) -> Value {
     let requested = Ipv4Addr::from(u32::from(cidr.first_host()) + 9).to_string();
     let ports = json!([{"port": 80}]);
     pick(
@@ -133,8 +236,9 @@ fn old_spec(g: &mut Gen, cidr: Cidr) -> Value {
 }
 
 /// An update of `stored`: retyped, IPs dropped or moved, families and
-/// policy changed.
-fn mutate(g: &mut Gen, stored: &Value, cidr: Cidr, used: &[String]) -> Value {
+/// policy changed; and from `n` node ports requested, dropped or added,
+/// or a load balancer made of it.
+fn mutate(g: &mut Gen, n: &mut Gen, stored: &Value, cidr: Cidr, used: &[String]) -> Value {
     let mut spec = stored["spec"].as_object().cloned().unwrap_or_default();
     for _ in 0..1 + g.below(3) {
         match g.below(8) {
@@ -177,6 +281,51 @@ fn mutate(g: &mut Gen, stored: &Value, cidr: Cidr, used: &[String]) -> Value {
             }
         }
     }
+    let had_health_check = spec.get("healthCheckNodePort").is_some();
+    match n.below(8) {
+        0 => {
+            if let Some(Value::Array(ps)) = spec.get_mut("ports")
+                && let Some(Value::Object(p)) = ps.first_mut()
+            {
+                p.insert("nodePort".into(), json!(node_port(n)));
+            }
+        }
+        1 => {
+            for p in spec
+                .get_mut("ports")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                if let Some(p) = p.as_object_mut() {
+                    p.remove("nodePort");
+                }
+            }
+        }
+        2 => {
+            spec.insert("ports".into(), ports(n));
+        }
+        3 => {
+            spec.insert("type".into(), json!("LoadBalancer"));
+            spec.insert("ports".into(), json!([{"port": 80}]));
+            spec.remove("externalName");
+            if n.chance(1, 2) {
+                spec.insert("externalTrafficPolicy".into(), json!("Local"));
+                // A health check node port may not change once set.
+                if !had_health_check && n.chance(1, 2) {
+                    spec.insert("healthCheckNodePort".into(), json!(node_port(n)));
+                }
+            }
+        }
+        4 => {
+            spec.insert(
+                "allocateLoadBalancerNodePorts".into(),
+                json!(n.chance(1, 2)),
+            );
+        }
+        _ => {}
+    }
+    keep_valid(&mut spec);
     json!({"apiVersion": "v1", "kind": "Service",
         "metadata": {"name": "s", "namespace": "default"}, "spec": spec})
 }
@@ -207,6 +356,39 @@ fn sorted_causes(v: &Value, asked: &[String]) -> Vec<(String, String, String)> {
         .collect();
     out.sort();
     out
+}
+
+/// Each port's `nodePort` and the `healthCheckNodePort`, with ports
+/// neither side asked for replaced by `<allocated N>`, numbered by first
+/// appearance (after checking kubemu's are free and in range).
+fn node_port_fields(
+    obj: &Value,
+    asked: &[i64],
+    used: &[i64],
+    check: bool,
+) -> Result<Value, String> {
+    let s = &obj["spec"];
+    let mut picked: Vec<i64> = Vec::new();
+    let mut label = |v: &Value| -> Result<Value, String> {
+        let p = match v.as_i64() {
+            None | Some(0) => return Ok(Value::Null),
+            Some(p) if asked.contains(&p) => return Ok(json!(p)),
+            Some(p) => p,
+        };
+        if check && (!(30000..=32767).contains(&p) || used.contains(&p)) {
+            return Err(format!("allocated node port {p}, not free in 30000-32767"));
+        }
+        let i = picked.iter().position(|&q| q == p).unwrap_or_else(|| {
+            picked.push(p);
+            picked.len() - 1
+        });
+        Ok(json!(format!("<allocated {i}>")))
+    };
+    let mut ports = Vec::new();
+    for p in s["ports"].as_array().into_iter().flatten() {
+        ports.push(label(&p["nodePort"])?);
+    }
+    Ok(json!({"nodePorts": ports, "healthCheckNodePort": label(&s["healthCheckNodePort"])?}))
 }
 
 /// What allocation decided, with IPs neither side was asked for replaced
@@ -248,6 +430,7 @@ fn ip_fields(obj: &Value, asked: &[String], cidr: Cidr, used: &[String]) -> Resu
 /// One case: a create, or an update of a Service kubemu stored.
 pub fn service_case(oracle: &mut Oracle, seed: u64) -> CaseResult {
     let mut g = Gen::new(seed);
+    let mut n = Gen::new(seed ^ 0x6e6f_6465_706f_7274);
     let cidr: Cidr = pick(&mut g, &["10.96.0.0/24", "10.96.0.0/28"])
         .parse()
         .expect("valid");
@@ -262,10 +445,17 @@ pub fn service_case(oracle: &mut Oracle, seed: u64) -> CaseResult {
         (r.status, r.value().unwrap_or(Value::Null))
     };
     // The `kubernetes` Service holds the first host; maybe one more is taken.
+    // A NodePort one holds TAKEN_PORT.
     let mut used = vec![cidr.first_host().to_string()];
+    let mut used_ports: Vec<i64> = Vec::new();
     if g.chance(1, 2) {
         let taken = Ipv4Addr::from(u32::from(cidr.first_host()) + 2).to_string();
-        let body = json!({"metadata": {"name": "taken"}, "spec": {"clusterIP": taken, "ports": [{"port": 80}]}});
+        let mut body = json!({"metadata": {"name": "taken"}, "spec": {"clusterIP": taken, "ports": [{"port": 80}]}});
+        if n.chance(1, 2) {
+            body["spec"]["type"] = json!("NodePort");
+            body["spec"]["ports"][0]["nodePort"] = json!(TAKEN_PORT);
+            used_ports.push(TAKEN_PORT);
+        }
         let (s, v) = call(&mut api, "POST", SVCS, &body);
         if s != 201 {
             return Ok(Err(format!("setup: taken service refused: {v}")));
@@ -273,20 +463,22 @@ pub fn service_case(oracle: &mut Oracle, seed: u64) -> CaseResult {
         used.push(taken);
     }
     let (old, obj) = if g.chance(1, 3) {
-        let body = json!({"metadata": {"name": "s"}, "spec": old_spec(&mut g, cidr)});
+        let body = json!({"metadata": {"name": "s"}, "spec": old_spec(&mut g, &mut n, cidr)});
         let (s, stored) = call(&mut api, "POST", SVCS, &body);
         if s != 201 {
             return Ok(Err(format!("setup: old service refused: {stored}")));
         }
-        let new = mutate(&mut g, &stored, cidr, &used);
+        let new = mutate(&mut g, &mut n, &stored, cidr, &used);
         (Some(stored), new)
     } else {
-        let spec = service_spec(&mut g, cidr, &used);
+        let mut spec = service_spec(&mut g, cidr, &used);
+        add_node_port_fields(&mut n, &mut spec);
         let obj = json!({"apiVersion": "v1", "kind": "Service",
             "metadata": {"name": "s", "namespace": "default"}, "spec": spec});
         (None, obj)
     };
-    let mut payload = json!({"object": obj, "cidr": cidr.to_string(), "used": used});
+    let mut payload =
+        json!({"object": obj, "cidr": cidr.to_string(), "used": used, "nodePorts": used_ports});
     if let Some(o) = &old {
         payload["old"] = o.clone();
     }
@@ -323,7 +515,52 @@ pub fn service_case(oracle: &mut Oracle, seed: u64) -> CaseResult {
             asked.extend(x.as_str().map(str::to_owned));
         }
     }
+    let mut asked_ports: Vec<i64> = Vec::new();
+    for v in [&obj, old.as_ref().unwrap_or(&Value::Null)] {
+        asked_ports.extend(v["spec"]["healthCheckNodePort"].as_i64());
+        for p in v["spec"]["ports"].as_array().into_iter().flatten() {
+            asked_ports.extend(p["nodePort"].as_i64());
+        }
+    }
+    // A requested node port that only one port asks for and nothing held
+    // can still be "already allocated": a random pick for an earlier port
+    // took it. Which side that happens to is chance.
+    let mut held = used_ports.clone();
+    if let Some(o) = &old {
+        held.extend(o["spec"]["healthCheckNodePort"].as_i64());
+        for p in o["spec"]["ports"].as_array().into_iter().flatten() {
+            held.extend(p["nodePort"].as_i64());
+        }
+    }
+    let mut requested: Vec<i64> = obj["spec"]["healthCheckNodePort"]
+        .as_i64()
+        .into_iter()
+        .collect();
+    for p in obj["spec"]["ports"].as_array().into_iter().flatten() {
+        requested.extend(p["nodePort"].as_i64());
+    }
+    let collided = |v: &Value| {
+        let messages: Vec<String> =
+            match v["details"]["causes"].as_array().or(v["causes"].as_array()) {
+                Some(cs) if !cs.is_empty() => cs
+                    .iter()
+                    .map(|c| c["message"].as_str().unwrap_or("").to_owned())
+                    .collect(),
+                _ => vec![v["message"].as_str().unwrap_or("").to_owned()],
+            };
+        messages.iter().any(|m| {
+            m.contains("provided port is already allocated")
+                && requested.iter().any(|&p| {
+                    !held.contains(&p)
+                        && requested.iter().filter(|&&q| q == p).count() == 1
+                        && (m.contains(&format!(" {p}:")) || m.contains(&format!("Port {p}:")))
+                })
+        })
+    };
     let their_code = theirs["code"].as_u64().unwrap_or(0) as u16;
+    if collided(&ours) != collided(&theirs) {
+        return Ok(Ok(false));
+    }
     let mismatch = |what: String| {
         Ok(Err(format!(
             "service {what}\n  object: {obj}\n  old:    {}\n  kubemu: {code} {ours}\n  oracle: {theirs}",
@@ -347,9 +584,18 @@ pub fn service_case(oracle: &mut Oracle, seed: u64) -> CaseResult {
         Err(e) => return mismatch(e),
     };
     let other = ip_fields(&theirs["object"], &asked, cidr, &used).unwrap_or(Value::Null);
+    if mine != other {
+        return mismatch(format!("IP fields differ: kubemu {mine}, oracle {other}"));
+    }
+    let mine = match node_port_fields(&ours, &asked_ports, &used_ports, true) {
+        Ok(v) => v,
+        Err(e) => return mismatch(e),
+    };
+    let other = node_port_fields(&theirs["object"], &asked_ports, &used_ports, false)
+        .unwrap_or(Value::Null);
     if mine == other {
         Ok(Ok(true))
     } else {
-        mismatch(format!("IP fields differ: kubemu {mine}, oracle {other}"))
+        mismatch(format!("node ports differ: kubemu {mine}, oracle {other}"))
     }
 }

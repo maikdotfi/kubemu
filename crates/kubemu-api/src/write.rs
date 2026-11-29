@@ -2,8 +2,6 @@
 //! deletecollection, with built-in admission (namespace lifecycle,
 //! service accounts), preconditions, finalizers and graceful deletion.
 
-use std::collections::BTreeSet;
-use std::net::Ipv4Addr;
 use std::sync::Arc;
 
 use kubemu_api_types::ResourceInfo;
@@ -181,11 +179,12 @@ impl Api {
         }
     }
 
-    /// The cluster's CIDRs and the cluster IPs its Services hold.
+    /// The cluster's CIDRs and the cluster IPs and node ports its Services
+    /// hold.
     fn service_ips(
         &self,
         ctx: &Ctx<'_>,
-    ) -> ApiResult<(kubemu_net::ClusterNetwork, BTreeSet<Ipv4Addr>)> {
+    ) -> ApiResult<(kubemu_net::ClusterNetwork, services::InUse)> {
         let net = *self
             .networks
             .get(ctx.cluster)
@@ -193,7 +192,7 @@ impl Api {
         let (items, _) = self
             .cluster(ctx.cluster)?
             .list(&o::storage_resource(ctx.r), None);
-        let used = services::used_ips(items.iter().map(|(_, v)| v.value.as_ref()));
+        let used = services::in_use(items.iter().map(|(_, v)| v.value.as_ref()));
         Ok((net, used))
     }
 
