@@ -1175,6 +1175,41 @@ mod tests {
         assert_ne!(run(1, &cfg).trace_hash, run(2, &cfg).trace_hash);
     }
 
+    /// Replays every seed in `testing/sim/regressions.txt`.
+    #[test]
+    fn regression_seeds_pass() {
+        let mut n = 0;
+        for line in include_str!("../regressions.txt").lines() {
+            let line = line.split('#').next().unwrap_or("").trim();
+            if line.is_empty() {
+                continue;
+            }
+            let num = |s: Option<&str>| -> u64 {
+                s.and_then(|s| s.parse().ok())
+                    .unwrap_or_else(|| panic!("regressions.txt: want `<seed> <steps>`: {line:?}"))
+            };
+            let mut words = line.split_whitespace();
+            let seed = num(words.next());
+            let cfg = Config {
+                steps: u32::try_from(num(words.next())).expect("steps fit u32"),
+                ..Config::default()
+            };
+            assert!(
+                words.next().is_none(),
+                "regressions.txt: extra words: {line:?}"
+            );
+            let o = run(seed, &cfg);
+            assert!(
+                o.ok(),
+                "regression seed {seed} ({} steps): {:?}",
+                cfg.steps,
+                o.violations
+            );
+            n += 1;
+        }
+        assert!(n > 0, "regressions.txt lists no seeds");
+    }
+
     #[test]
     fn invariants_hold_across_seeds() {
         let cfg = Config::default();

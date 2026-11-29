@@ -92,5 +92,5 @@ Failure:
 $(cut -c1-3000 <<<"$detail")
 \`\`\`
 
-Once fixed, add the seed as a regression test (AGENTS.md)."
+Once fixed, add the seed as a regression test (AGENTS.md; a DST seed is a line in testing/sim/regressions.txt)."
 done

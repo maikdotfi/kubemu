@@ -1,0 +1,15 @@
+# DST regression seeds, replayed by `cargo test -p kubemu-sim` (AGENTS.md:
+# a failing DST seed becomes a regression test).
+#
+# One seed per line: `<seed> <steps>  # what broke, and the fixing commit`.
+# `<steps>` is the `--steps` the seed failed with (default 500, as in the
+# nightly sweep); the rest of the config is `Config::default()`. When a
+# sweep reports
+#   FAIL seed=1234: ...
+#     replay: kubemu-sim --seed 1234 --steps 500
+# fix the bug, add `1234 500  # <what broke>` here, and add a focused unit
+# test of the fix next to the code too. Keep lines even once later changes
+# make a seed's run take another path: a seed that found a bug once is
+# still a cheap probe.
+
+88 500  # a foreground-deleted StatefulSet recreated its revision (db7c597)
