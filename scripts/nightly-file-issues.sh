@@ -14,18 +14,27 @@ max_issues=5 # per run and kind, so a systematic bug does not file thousands
 label=nightly
 run_url="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID:-unknown}"
 
+# The log with each failure's indented detail lines (the fuzzer's object, old,
+# kubemu and oracle lines) joined onto it with \x1f; replay lines dropped.
+joined() {
+  awk '/^  replay: / { next } /^  / && n { printf "\x1f%s", $0; next } { if (n) print ""; printf "%s", $0; n = 1 } END { if (n) print "" }' "$log"
+}
+
 # Each failure is "title<TAB>replay<TAB>detail".
 failures() {
+  local j
+  j=$(mktemp)
+  joined >"$j"
   case $kind in
     dst)
-      sed -nE 's/^FAIL seed=([0-9]+): (.*)$/Nightly DST: seed \1 fails\tmise run sim -- --seed \1\t\2/p' "$log"
-      sed -nE 's/^NONDETERMINISM seed=([0-9]+): (.*)$/Nightly DST: seed \1 is nondeterministic\tmise run sim -- --seed \1 --check-determinism\t\2/p' "$log"
+      sed -nE 's/^FAIL seed=([0-9]+): (.*)$/Nightly DST: seed \1 fails\tmise run sim -- --seed \1\t\2/p' "$j"
+      sed -nE 's/^NONDETERMINISM seed=([0-9]+): (.*)$/Nightly DST: seed \1 is nondeterministic\tmise run sim -- --seed \1 --check-determinism\t\2/p' "$j"
       ;;
     fuzz)
-      sed -nE 's/^FAIL ([a-z0-9]+) seed=([0-9]+): (.*)$/Nightly fuzz: \1 seed \2 differs from the Go oracle\tmise run fuzz -- --op \1 --seed \2 --cases 1\t\3/p' "$log"
+      sed -nE 's/^FAIL ([a-z0-9]+) seed=([0-9]+): (.*)$/Nightly fuzz: \1 seed \2 differs from the Go oracle\tmise run fuzz -- --op \1 --seed \2 --cases 1\t\3/p' "$j"
       ;;
     informer)
-      sed -nE "s/^INFORMER HARNESS FAIL \\(seed ([0-9]+)\\): (.*)\$/Nightly informer: seed \\1 fails\tmise run informer -- -seed \\1 -duration ${INFORMER_DURATION:-20s}\t\\2/p" "$log"
+      sed -nE "s/^INFORMER HARNESS FAIL \\(seed ([0-9]+)\\): (.*)\$/Nightly informer: seed \\1 fails\tmise run informer -- -seed \\1 -duration ${INFORMER_DURATION:-20s}\t\\2/p" "$j"
       ;;
     *)
       echo "unknown kind $kind" >&2
@@ -65,6 +74,7 @@ fi
 echo "${#found[@]} failing seeds; filing up to $max_issues"
 for line in "${found[@]:0:max_issues}"; do
   IFS=$'\t' read -r title replay detail <<<"$line"
+  detail=$(tr '\037' '\n' <<<"$detail")
   note=""
   if [[ $kind == informer ]]; then
     note="
