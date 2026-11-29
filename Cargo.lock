@@ -391,6 +391,7 @@ name = "kubemu-net"
 version = "0.0.0"
 dependencies = [
  "kubemu-env",
+ "proptest",
 ]
 
 [[package]]
@@ -447,6 +448,7 @@ dependencies = [
  "kubemu-env-sim",
  "kubemu-faults",
  "kubemu-scheduler",
+ "proptest",
  "serde_json",
 ]
 

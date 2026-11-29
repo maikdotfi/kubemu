@@ -379,7 +379,7 @@ Open action items from a project review. Tick them off here as they land.
 - [x] **Regression seeds.** AGENTS.md says a failing DST seed becomes a regression test, but nothing stores or replays saved seeds. Add a seed list that `cargo test` replays. *(Done: `testing/sim/regressions.txt`, replayed by `cargo test -p kubemu-sim`; how to add a seed is in its header and in `testing/README.md`.)*
 - [ ] **Trace differential against kind** (§10). Every compatibility check so far compares against Go libraries; nothing compares whole responses or watch streams with a real kube-apiserver. Start with the smoke-test request sequences.
 - [ ] **Reference chart in `testing/corpus/`** (app + Postgres + ingress) now, so each M2 step can be measured against the exit criteria.
-- [ ] **Property tests** exist only in `kubemu-store`. Add one for `kubemu_net::allocate` (never hands out an IP twice, never leaves the range) and use them for the step 2 controllers.
+- [x] **Property tests** exist only in `kubemu-store`. Add one for `kubemu_net::allocate` (never hands out an IP twice, never leaves the range) and use them for the step 2 controllers. *(Done: `kubemu-net` allocation; `testing/sim/tests/workloads.rs` for Deployment, ReplicaSet and StatefulSet through a `Manager` on `SimEnv`. It found a Deployment rollback that skipped scaling its ReplicaSet for a round, now fixed with a regression test.)*
 - [ ] **`testing/README.md` is stale**: it calls the sim "store-only" and lists only merge, JSON patch and SMP for the oracle.
 
 **Networking, before step 6**

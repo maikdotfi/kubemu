@@ -207,21 +207,36 @@ fn set_new_rs_annotations(d: &Value, rs: &mut Value, new_revision: i64, exists: 
 #[derive(Default)]
 struct Plan {
     actions: Vec<Action>,
-    /// ReplicaSets written this round (by name): no second write.
-    touched: Vec<String>,
+    /// ReplicaSets written this round (by name), with the index of their
+    /// action: one write each.
+    touched: Vec<(String, usize)>,
     /// Every ReplicaSet name in the namespace, whoever owns it.
     taken: Vec<String>,
 }
 
+fn is_update(a: &Action) -> bool {
+    matches!(a, Action::Request(r) if r.method == "PUT")
+}
+
 impl Plan {
+    /// Plans a write of `rs`. A second update replaces the first (it is
+    /// made from the first's copy, as when the new ReplicaSet's
+    /// annotations are synced and it is then scaled in the same round);
+    /// any other second write is refused.
     fn write(&mut self, rs: &Value, a: Action) -> bool {
-        let n = object::name(rs).to_owned();
-        if self.touched.contains(&n) {
-            return false;
+        let n = object::name(rs);
+        match self.touched.iter().find(|(t, _)| t == n) {
+            None => {
+                self.touched.push((n.to_owned(), self.actions.len()));
+                self.actions.push(a);
+                true
+            }
+            Some(&(_, i)) if is_update(&self.actions[i]) && is_update(&a) => {
+                self.actions[i] = a;
+                true
+            }
+            Some(_) => false,
         }
-        self.touched.push(n);
-        self.actions.push(a);
-        true
     }
 
     /// `scaleReplicaSet`: a new size (and the replica annotations).
@@ -1286,6 +1301,38 @@ mod tests {
             back["metadata"]["annotations"]["deployment.kubernetes.io/revision-history"],
             "2"
         );
+    }
+
+    /// Found by `testing/sim/tests/workloads.rs`: a rollback to an
+    /// earlier ReplicaSet updates its revision annotations, and the scale
+    /// in the same round was dropped as a second write, so the Deployment
+    /// reported the new generation observed with the ReplicaSet still
+    /// over `replicas + maxSurge`.
+    #[test]
+    fn rollback_scales_in_the_round_it_syncs_annotations() {
+        let mut c = Cluster::new(8);
+        let mut d = deployment("web", 3, "nginx:1");
+        d["spec"]["strategy"] = json!({"type": "RollingUpdate",
+            "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}});
+        create(&mut c, &d);
+        c.run(Duration::from_secs(60));
+        c.update_deploy("web", |d| {
+            d["spec"]["template"]["spec"]["containers"][0]["image"] = json!("nginx:2");
+        });
+        c.m.step(&mut c.api, "c");
+        c.update_deploy("web", |d| {
+            d["spec"]["replicas"] = json!(0);
+            d["spec"]["template"]["spec"]["containers"][0]["image"] = json!("nginx:1");
+        });
+        c.m.step(&mut c.api, "c");
+        let d = c.deploy("web");
+        assert_eq!(
+            d["status"]["observedGeneration"],
+            d["metadata"]["generation"]
+        );
+        for rs in c.replicasets() {
+            assert_eq!(rs["spec"]["replicas"], 0, "{}", object::name(&rs));
+        }
     }
 
     #[test]

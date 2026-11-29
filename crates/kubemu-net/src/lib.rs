@@ -228,4 +228,60 @@ mod tests {
         let outside = BTreeSet::from([Ipv4Addr::new(192, 168, 0, 1)]);
         assert!(allocate(c.first_host(), c.first_host(), &outside, &rng).is_some());
     }
+
+    mod prop {
+        use super::*;
+        use proptest::prelude::*;
+        use proptest::test_runner::RngSeed;
+
+        proptest! {
+            // Fixed seed: the property run is reproducible like everything else.
+            #![proptest_config(ProptestConfig {
+                cases: 512,
+                rng_seed: RngSeed::Fixed(0x6b75_6265_6d75),
+                failure_persistence: None,
+                ..ProptestConfig::default()
+            })]
+
+            /// Allocating until `None` hands out every free address in
+            /// `first..=last` exactly once, never one outside the range or
+            /// already used, wherever the range sits (including the ends
+            /// of the address space and empty ranges).
+            #[test]
+            fn hands_out_each_free_address_once(
+                first in prop_oneof![any::<u32>(), Just(0u32), (u32::MAX - 70)..=u32::MAX],
+                len in 0u32..64,
+                backwards in proptest::bool::weighted(0.1),
+                taken in proptest::collection::vec(any::<i8>(), 0..40),
+                seed: u64,
+            ) {
+                let last = if backwards {
+                    first.saturating_sub(len.max(1))
+                } else {
+                    first.saturating_add(len)
+                };
+                // Used addresses around and inside the range.
+                let mut used: BTreeSet<Ipv4Addr> = taken
+                    .iter()
+                    .map(|d| Ipv4Addr::from(first.wrapping_add(*d as u32)))
+                    .collect();
+                let (first, last) = (Ipv4Addr::from(first), Ipv4Addr::from(last));
+                let free = if last < first {
+                    0
+                } else {
+                    (u32::from(last) - u32::from(first)) as usize + 1
+                        - used.range(first..=last).count()
+                };
+                let rng = Seq(Mutex::new(seed));
+                let mut handed = 0;
+                while let Some(ip) = allocate(first, last, &used, &rng) {
+                    prop_assert!(first <= ip && ip <= last, "{ip} outside {first}..={last}");
+                    prop_assert!(used.insert(ip), "{ip} handed out twice");
+                    handed += 1;
+                    prop_assert!(handed <= free, "more addresses than the range holds");
+                }
+                prop_assert_eq!(handed, free);
+            }
+        }
+    }
 }
