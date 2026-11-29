@@ -81,13 +81,22 @@ const CONTROLLER_IDLE: Duration = Duration::from_secs(10);
 const ROUNDS_PER_WAKE: usize = 20;
 
 /// Runs controllers against the served cluster: rounds until nothing
-/// changes, then waits for a write or the earliest requeue (ADR 0001: the
-/// shell carries out the core's actions).
-pub async fn run_controllers(s: Arc<Shared>, mut m: kubemu_controllers::Manager) {
+/// changes, then waits for a write, the earliest requeue, or a change the
+/// workload executor reports on `executor_changed` (ADR 0001: the shell
+/// carries out the core's actions; ADR 0015).
+pub async fn run_controllers(
+    s: Arc<Shared>,
+    mut m: kubemu_controllers::Manager,
+    executor_changed: Arc<Notify>,
+) {
     loop {
         let waker = Arc::clone(&s);
         let mut notified = pin!(waker.changed.notified());
         notified.as_mut().enable();
+        // Enabled before the round, so a change reported during it wakes
+        // the next wait.
+        let mut executor = pin!(executor_changed.notified());
+        executor.as_mut().enable();
         let (changed, wait) = {
             let mut api = s.api.lock().expect("api lock poisoned");
             let mut changed = 0;
@@ -111,6 +120,7 @@ pub async fn run_controllers(s: Arc<Shared>, mut m: kubemu_controllers::Manager)
         }
         tokio::select! {
             () = notified => {}
+            () = executor => {}
             () = tokio::time::sleep(wait) => {}
         }
     }

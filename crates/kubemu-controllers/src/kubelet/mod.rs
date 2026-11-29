@@ -452,7 +452,7 @@ impl Kubelet {
                     "bootID": "kubemu",
                     "kernelVersion": "kubemu",
                     "osImage": "kubemu",
-                    "containerRuntimeVersion": "kubemu://sim",
+                    "containerRuntimeVersion": self.executor.version(),
                     "kubeletVersion": kubemu_api_types::KUBERNETES_VERSION,
                     "kubeProxyVersion": "",
                     "operatingSystem": "linux",

@@ -1,3 +1,922 @@
-//! WorkloadExecutor trait plus the youki-based and simulated executors
+//! The real `WorkloadExecutor` (README §12.3 step 5, ADR 0016, 0017).
 //!
-//! Status: placeholder. Scheduled for **M2** (see README §12).
+//! The kubelet core (`kubemu_controllers::kubelet`) decides everything;
+//! this crate carries its commands out. Every command returns at once and
+//! starts a tokio task; tasks that fork, mount or create namespaces send a
+//! request to the zygote, whose single-threaded workers run [`worker`].
+//! Results land in shared state that [`RealExecutor::observe`] reads, and
+//! every change wakes `kubemu up`'s controller loop through a `Notify`.
+//!
+//! - **Sandbox**: the pod's network, IPC and UTS namespaces pinned under
+//!   `<state>/clusters/<cluster>/pods/<uid>/ns`, with `lo` up; its
+//!   `/etc/hosts`, `hostname`, `resolv.conf`; `emptyDir` and
+//!   `DirectoryOrCreate` hostPath directories. No veth or IP yet (step 6).
+//! - **Containers**: image from [`kubemu_image`] (anonymous pulls), an
+//!   overlay rootfs, a config from [`spec`], run by libcontainer as a child
+//!   of the zygote, which reports its exit. Stops are SIGTERM, then
+//!   SIGKILL after the grace period, through a pidfd.
+//! - **Logs**: stdout and stderr in the kubelet's CRI format under
+//!   `<state>/clusters/<cluster>/logs/<ns>_<pod>_<uid>/<container>/<restartCount>.log`.
+//! - **Handlers**: `exec` in the container; `httpGet` and `tcpSocket` from
+//!   inside the pod's netns, to 127.0.0.1 unless a host is given; `grpc`
+//!   fails as unsupported.
+
+pub mod spec;
+pub mod worker;
+
+use std::collections::BTreeMap;
+use std::io::{self, BufRead, Write};
+use std::os::fd::{AsFd, OwnedFd};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use kubemu_controllers::kubelet::executor::{
+    ContainerRuntime, ContainerState, HandlerId, HandlerKind, HandlerOutcome, PodRuntime,
+    RuntimeState, SandboxState, WorkloadExecutor,
+};
+use kubemu_env::{Env, MonoTime};
+use kubemu_env_real::zygote::{self, Message, Zygote};
+use kubemu_env_real::{fs, linux};
+use kubemu_image::{ImageStore, OverlayStore, PullPolicy};
+use serde_json::{Value, json};
+use tokio::io::unix::AsyncFd;
+use tokio::runtime::Handle;
+use tokio::sync::{Notify, oneshot};
+
+/// Where the real executor keeps its state.
+#[derive(Clone, Debug)]
+pub struct Config {
+    /// `--state-dir`: images under `images/`, clusters under `clusters/`.
+    pub state_dir: PathBuf,
+    pub cluster: String,
+}
+
+impl Config {
+    fn cluster_dir(&self) -> PathBuf {
+        self.state_dir.join("clusters").join(&self.cluster)
+    }
+    pub fn pods_dir(&self) -> PathBuf {
+        self.cluster_dir().join("pods")
+    }
+    pub fn logs_dir(&self) -> PathBuf {
+        self.cluster_dir().join("logs")
+    }
+    /// libcontainer's state root.
+    fn containers_dir(&self) -> PathBuf {
+        self.cluster_dir().join("containers")
+    }
+    pub fn images_dir(&self) -> PathBuf {
+        self.state_dir.join("images")
+    }
+    /// This process's cgroup, relative to the cgroup root.
+    fn cgroup(&self) -> String {
+        format!("/kubemu-{}", std::process::id())
+    }
+}
+
+const CGROUP_ROOT: &str = "/sys/fs/cgroup";
+
+/// Checks what the real executor needs before anything starts (ADR 0004:
+/// a clear error at startup, not per pod): root, and a state directory
+/// that is not on overlayfs.
+pub fn check_host(cfg: &Config) -> Result<(), String> {
+    if !kubemu_env_real::process::is_root() {
+        return Err("the real executor needs root (ADR 0004); run `sudo kubemu up --executor real`, or drop the flag for simulated pods".into());
+    }
+    for d in [
+        cfg.images_dir(),
+        cfg.pods_dir(),
+        cfg.logs_dir(),
+        cfg.containers_dir(),
+    ] {
+        fs::create_dir_all(&d).map_err(|e| format!("cannot create {}: {e}", d.display()))?;
+    }
+    if linux::is_overlayfs(&cfg.state_dir)
+        .map_err(|e| format!("{}: {e}", cfg.state_dir.display()))?
+    {
+        return Err(format!(
+            "the state directory {} is on overlayfs, which cannot hold image layers or container upper dirs; pass --state-dir on another filesystem",
+            cfg.state_dir.display()
+        ));
+    }
+    Ok(())
+}
+
+/// Forks the zygote (ADR 0016). Call before any thread starts.
+pub fn start_zygote(cfg: &Config) -> io::Result<Zygote> {
+    let close = json!({
+        "op": "close",
+        "pods": cfg.pods_dir(),
+        "containers": cfg.containers_dir(),
+        "cgroup": Path::new(CGROUP_ROOT).join(cfg.cgroup().trim_start_matches('/')),
+    });
+    zygote::start(worker::handle, close.to_string().into_bytes())
+}
+
+type ReplyTx = oneshot::Sender<Result<(Vec<u8>, Vec<OwnedFd>), String>>;
+
+#[derive(Debug)]
+struct Ctr {
+    id: String,
+    attempt: u32,
+    state: ContainerState,
+    pidfd: Option<Arc<OwnedFd>>,
+    /// Image pull and start still in flight.
+    creating: bool,
+    /// A stop that arrived while creating.
+    stop: Option<Duration>,
+    stopping: bool,
+}
+
+#[derive(Debug)]
+struct Pod {
+    pod: Value,
+    sandbox: SandboxState,
+    containers: BTreeMap<String, Ctr>,
+    /// Every libcontainer ID of this pod, for cleanup.
+    ids: Vec<String>,
+}
+
+#[derive(Debug, Default)]
+struct State {
+    pods: BTreeMap<String, Pod>,
+    handlers: Vec<(HandlerId, HandlerOutcome)>,
+    next_handler: HandlerId,
+    pending: BTreeMap<u64, ReplyTx>,
+    /// Container init pids: (pod UID, container, attempt).
+    owners: BTreeMap<i32, (String, String, u32)>,
+    /// Exits of pids not (yet) known as containers, in reap order.
+    early: BTreeMap<i32, i32>,
+    zygote_gone: bool,
+}
+
+struct Inner {
+    env: Env,
+    cfg: Config,
+    store: OverlayStore,
+    sock: AsyncFd<OwnedFd>,
+    state: Mutex<State>,
+    changed: Arc<Notify>,
+    next_request: AtomicU64,
+}
+
+impl std::fmt::Debug for Inner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RealExecutor")
+            .field("cfg", &self.cfg)
+            .field("store", &self.store)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The youki-based executor.
+#[derive(Debug)]
+pub struct RealExecutor {
+    inner: Arc<Inner>,
+    rt: Handle,
+}
+
+fn after(t: MonoTime, d: Duration) -> MonoTime {
+    MonoTime(t.0 + d.as_nanos() as u64)
+}
+
+impl Inner {
+    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().expect("executor state poisoned")
+    }
+
+    fn now(&self) -> MonoTime {
+        self.env.clock.now()
+    }
+
+    /// Runs `req` in a zygote worker.
+    async fn call(&self, req: Value) -> Result<(Value, Vec<OwnedFd>), String> {
+        let id = self.next_request.fetch_add(1, Ordering::Relaxed) + 1;
+        let (tx, rx) = oneshot::channel();
+        {
+            let mut s = self.lock();
+            if s.zygote_gone {
+                return Err("the zygote is gone".into());
+            }
+            s.pending.insert(id, tx);
+        }
+        let bytes = req.to_string().into_bytes();
+        loop {
+            let mut g = self.sock.writable().await.map_err(|e| e.to_string())?;
+            match g.try_io(|fd| zygote::send_request(fd.get_ref().as_fd(), id, &bytes, &[])) {
+                Ok(r) => {
+                    r.map_err(|e| format!("zygote: {e}"))?;
+                    break;
+                }
+                Err(_) => continue,
+            }
+        }
+        let (payload, fds) = rx.await.map_err(|_| "the zygote is gone".to_owned())??;
+        let v: Value = serde_json::from_slice(&payload).map_err(|e| e.to_string())?;
+        match v.get("error") {
+            Some(e) => Err(e.as_str().unwrap_or("worker failed").to_owned()),
+            None => Ok((v["ok"].clone(), fds)),
+        }
+    }
+
+    /// Marks container init `pid` exited.
+    fn exited(&self, s: &mut State, (uid, name, attempt): (String, String, u32), status: i32) {
+        let now = self.now();
+        let Some(c) = s
+            .pods
+            .get_mut(&uid)
+            .and_then(|p| p.containers.get_mut(&name))
+            .filter(|c| c.attempt == attempt)
+        else {
+            return;
+        };
+        let started_at = match c.state {
+            ContainerState::Running { started_at } => Some(started_at),
+            _ => None,
+        };
+        let code = zygote::exit_code(status);
+        c.state = ContainerState::Exited {
+            started_at,
+            finished_at: now,
+            exit_code: code,
+            reason: if code == 0 { "Completed" } else { "Error" }.into(),
+        };
+        c.pidfd = None;
+    }
+
+    async fn read_loop(self: Arc<Self>) {
+        loop {
+            let Ok(mut g) = self.sock.readable().await else {
+                break;
+            };
+            let m = match g.try_io(|fd| zygote::recv_message(fd.get_ref().as_fd())) {
+                Err(_) => continue,
+                Ok(Ok(Some(m))) => m,
+                Ok(Ok(None) | Err(_)) => break,
+            };
+            let mut s = self.lock();
+            match m {
+                Message::Reply { id, payload, fds } => {
+                    if let Some(tx) = s.pending.remove(&id) {
+                        let _ = tx.send(Ok((payload, fds)));
+                    }
+                }
+                Message::WorkerFailed { id, status } => {
+                    if let Some(tx) = s.pending.remove(&id) {
+                        let _ = tx.send(Err(format!(
+                            "worker exited without replying (code {})",
+                            zygote::exit_code(status)
+                        )));
+                    }
+                }
+                Message::Exited { pid, status } => match s.owners.remove(&pid) {
+                    Some(owner) => {
+                        self.exited(&mut s, owner, status);
+                        drop(s);
+                        self.changed.notify_one();
+                    }
+                    None => {
+                        s.early.insert(pid, status);
+                        while s.early.len() > 4096 {
+                            s.early.pop_first();
+                        }
+                    }
+                },
+            }
+        }
+        // The zygote died: nothing it ran can be trusted to be alive.
+        eprintln!("kubemu: ERROR: the zygote exited; real pods' containers are reported as exited");
+        let mut s = self.lock();
+        s.zygote_gone = true;
+        s.pending.clear();
+        let owners = std::mem::take(&mut s.owners);
+        for owner in owners.into_values() {
+            self.exited(&mut s, owner, 255 << 8);
+        }
+        drop(s);
+        self.changed.notify_one();
+    }
+
+    fn set_waiting(&self, uid: &str, name: &str, attempt: u32, reason: &str, message: String) {
+        let mut s = self.lock();
+        let Some(c) = ctr(&mut s, uid, name, attempt) else {
+            return;
+        };
+        c.creating = false;
+        c.state = if c.stop.is_some() {
+            never_started(self.now())
+        } else {
+            ContainerState::Waiting {
+                reason: reason.into(),
+                message,
+            }
+        };
+        drop(s);
+        self.changed.notify_one();
+    }
+
+    /// Pulls, mounts and starts attempt `attempt` of container `c`.
+    async fn start(
+        self: Arc<Self>,
+        uid: String,
+        c: Value,
+        attempt: u32,
+        id: String,
+        prev: Option<String>,
+    ) {
+        let name = c["name"].as_str().unwrap_or("").to_owned();
+        let Some(pod) = self.lock().pods.get(&uid).map(|p| p.pod.clone()) else {
+            return;
+        };
+        let pod_dir = self.cfg.pods_dir().join(&uid);
+        if let Some(prev) = prev {
+            // The previous attempt's state and rootfs go before the next starts.
+            let dir = pod_dir.join("containers").join(&prev);
+            let _ = self.call(self.remove_request(&uid, &dir, &[prev])).await;
+        }
+        let image = c["image"].as_str().unwrap_or("").to_owned();
+        let policy = c["imagePullPolicy"]
+            .as_str()
+            .and_then(PullPolicy::parse)
+            .unwrap_or(PullPolicy::IfNotPresent);
+        let cdir = pod_dir.join("containers").join(&id);
+        let me = Arc::clone(&self);
+        let dir = cdir.clone();
+        let pulled = tokio::task::spawn_blocking(move || {
+            let img = me.store.ensure(&image, policy, None)?;
+            let rootfs = me.store.rootfs(&img, &dir)?;
+            Ok::<_, kubemu_image::Error>((img, rootfs))
+        })
+        .await;
+        let (img, rootfs) = match pulled {
+            Ok(Ok(v)) => v,
+            Ok(Err(e)) => {
+                let reason = match e {
+                    kubemu_image::Error::InvalidReference(_) => "InvalidImageName",
+                    kubemu_image::Error::NotPresent(_) => "ErrImageNeverPull",
+                    _ => "ErrImagePull",
+                };
+                return self.set_waiting(&uid, &name, attempt, reason, e.to_string());
+            }
+            Err(e) => {
+                return self.set_waiting(&uid, &name, attempt, "ErrImagePull", e.to_string());
+            }
+        };
+        let tlog = cdir.join("termination-log");
+        let _ = fs::write(&tlog, b"");
+        let paths = spec::Paths {
+            rootfs: rootfs.target.clone(),
+            ns_dir: pod_dir.join("ns"),
+            etc_dir: pod_dir.join("etc"),
+            volumes_dir: pod_dir.join("volumes"),
+            termination_log: tlog,
+            cgroup: format!("{}/{uid}/{id}", self.cfg.cgroup()),
+        };
+        let config = match spec::oci_config(&pod, &c, &img.config, &spec::User::default(), &paths) {
+            Ok(v) => v,
+            Err(e) => {
+                return self.set_waiting(&uid, &name, attempt, "CreateContainerConfigError", e);
+            }
+        };
+        let (uid_n, gid_n, user, group) = spec::wanted_user(&pod, &c, &img.config);
+        let req = json!({
+            "op": "start",
+            "id": id,
+            "root": self.cfg.containers_dir(),
+            "bundle": cdir,
+            "rootfs": {
+                "lower": rootfs.lower,
+                "upper": rootfs.upper,
+                "work": rootfs.work,
+                "target": rootfs.target,
+                "userxattr": rootfs.userxattr,
+            },
+            "config": config,
+            "user": {
+                "uid": uid_n, "gid": gid_n, "user": user, "group": group,
+                "supplemental": pod["spec"]["securityContext"]["supplementalGroups"],
+            },
+        });
+        let reply = self.call(req).await;
+        let now = self.now();
+        let mut s = self.lock();
+        let (pid, fds) = match reply {
+            Ok((v, fds)) if fds.len() == 3 => (v["pid"].as_i64().unwrap_or(0) as i32, fds),
+            Ok(_) | Err(_) => {
+                let msg = reply.err().unwrap_or_else(|| "bad start reply".into());
+                if let Some(c) = ctr(&mut s, &uid, &name, attempt) {
+                    eprintln!("kubemu: container {name} of pod {uid}: {msg}");
+                    c.creating = false;
+                    c.state = ContainerState::Exited {
+                        started_at: None,
+                        finished_at: now,
+                        exit_code: 128,
+                        reason: "StartError".into(),
+                    };
+                }
+                drop(s);
+                self.changed.notify_one();
+                return;
+            }
+        };
+        let mut fds = fds.into_iter();
+        let pidfd = Arc::new(fds.next().expect("three fds"));
+        let (out, err) = (
+            fds.next().expect("three fds"),
+            fds.next().expect("three fds"),
+        );
+        let log = self.log_path(&pod, &name, attempt);
+        spawn_log(&self.env, out, "stdout", log.clone());
+        spawn_log(&self.env, err, "stderr", log);
+        let early = s.early.remove(&pid);
+        let Some(c) = ctr(&mut s, &uid, &name, attempt) else {
+            // The sandbox went away while this started.
+            let _ = linux::pidfd_signal(pidfd.as_fd(), true);
+            return;
+        };
+        c.creating = false;
+        c.state = ContainerState::Running { started_at: now };
+        c.pidfd = Some(Arc::clone(&pidfd));
+        let stop = c.stop;
+        match early {
+            Some(status) => self.exited(&mut s, (uid.clone(), name.clone(), attempt), status),
+            None => {
+                s.owners.insert(pid, (uid.clone(), name.clone(), attempt));
+            }
+        }
+        drop(s);
+        if let Some(grace) = stop {
+            self.stop(&uid, &name, grace);
+        }
+        self.changed.notify_one();
+    }
+
+    fn log_path(&self, pod: &Value, name: &str, attempt: u32) -> PathBuf {
+        let m = &pod["metadata"];
+        let s = |v: &Value| v.as_str().unwrap_or("").to_owned();
+        self.cfg
+            .logs_dir()
+            .join(format!(
+                "{}_{}_{}",
+                s(&m["namespace"]),
+                s(&m["name"]),
+                s(&m["uid"])
+            ))
+            .join(name)
+            .join(format!("{}.log", attempt.saturating_sub(1)))
+    }
+
+    fn remove_request(&self, uid: &str, dir: &Path, ids: &[String]) -> Value {
+        let cg = Path::new(CGROUP_ROOT)
+            .join(self.cfg.cgroup().trim_start_matches('/'))
+            .join(uid);
+        let cg = match ids {
+            [one] if dir.starts_with(self.cfg.pods_dir().join(uid).join("containers")) => {
+                cg.join(one)
+            }
+            _ => cg,
+        };
+        json!({"op": "remove", "dir": dir, "containers": self.cfg.containers_dir(), "ids": ids, "cgroup": cg})
+    }
+
+    /// SIGTERM now, SIGKILL after `grace`, unless it exits first.
+    fn stop(self: &Arc<Self>, uid: &str, name: &str, grace: Duration) {
+        let now = self.now();
+        let mut s = self.lock();
+        let Some(c) = s.pods.get_mut(uid).and_then(|p| p.containers.get_mut(name)) else {
+            return;
+        };
+        match &c.state {
+            ContainerState::Exited { .. } => {}
+            ContainerState::Waiting { .. } if c.creating => c.stop = Some(grace),
+            ContainerState::Waiting { .. } => c.state = never_started(now),
+            ContainerState::Running { .. } => {
+                let Some(pidfd) = c.pidfd.clone().filter(|_| !c.stopping) else {
+                    return;
+                };
+                c.stopping = true;
+                let _ = linux::pidfd_signal(pidfd.as_fd(), false);
+                tokio::spawn(async move {
+                    tokio::time::sleep(grace).await;
+                    let _ = linux::pidfd_signal(pidfd.as_fd(), true);
+                });
+            }
+        }
+        drop(s);
+        self.changed.notify_one();
+    }
+
+    async fn handler(
+        self: Arc<Self>,
+        uid: String,
+        container: String,
+        handler: Value,
+        timeout: Duration,
+    ) -> HandlerOutcome {
+        let (id, spec) = {
+            let s = self.lock();
+            let Some(p) = s.pods.get(&uid) else {
+                return HandlerOutcome::Failure("no sandbox".into());
+            };
+            let Some(c) = p
+                .containers
+                .get(&container)
+                .filter(|c| matches!(c.state, ContainerState::Running { .. }))
+            else {
+                return HandlerOutcome::Failure(format!("container {container} is not running"));
+            };
+            let spec = ["containers", "initContainers"]
+                .iter()
+                .flat_map(|k| p.pod["spec"][k].as_array().into_iter().flatten())
+                .find(|c| c["name"] == container.as_str())
+                .cloned()
+                .unwrap_or(Value::Null);
+            (c.id.clone(), spec)
+        };
+        let ms = timeout.as_millis().max(1) as u64;
+        let netns = self.cfg.pods_dir().join(&uid).join("ns").join("net");
+        let req = if let Some(cmd) = handler["exec"]["command"].as_array() {
+            json!({"op": "exec", "root": self.cfg.containers_dir(), "id": id, "args": cmd, "timeoutMs": ms})
+        } else if let Some(h) = handler.get("httpGet") {
+            if h["scheme"]
+                .as_str()
+                .is_some_and(|s| s.eq_ignore_ascii_case("HTTPS"))
+            {
+                return HandlerOutcome::Failure(
+                    "HTTPS handlers are not supported by kubemu yet".into(),
+                );
+            }
+            let Some(port) = port(&h["port"], &spec) else {
+                return HandlerOutcome::Failure(format!("unknown port {}", h["port"]));
+            };
+            json!({"op": "probe", "netns": netns, "host": h["host"].as_str().filter(|h| !h.is_empty()).unwrap_or("127.0.0.1"),
+                   "port": port, "path": h["path"].as_str().unwrap_or("/"), "headers": h["httpHeaders"], "timeoutMs": ms})
+        } else if let Some(t) = handler.get("tcpSocket") {
+            let Some(port) = port(&t["port"], &spec) else {
+                return HandlerOutcome::Failure(format!("unknown port {}", t["port"]));
+            };
+            json!({"op": "probe", "netns": netns, "host": t["host"].as_str().filter(|h| !h.is_empty()).unwrap_or("127.0.0.1"),
+                   "port": port, "timeoutMs": ms})
+        } else if handler.get("grpc").is_some() {
+            return HandlerOutcome::Failure("gRPC handlers are not supported by kubemu yet".into());
+        } else {
+            return HandlerOutcome::Failure("handler has no action".into());
+        };
+        let is_exec = req["op"] == "exec";
+        let is_http = req.get("path").is_some();
+        let call = tokio::time::timeout(timeout + Duration::from_secs(1), self.call(req)).await;
+        match call {
+            Err(_) => HandlerOutcome::Failure(format!("timed out after {timeout:?}")),
+            Ok(Err(e)) => HandlerOutcome::Failure(e),
+            Ok(Ok((v, _))) => {
+                let code = v.as_i64().unwrap_or(-1);
+                match () {
+                    () if is_exec && code == 0 => HandlerOutcome::Success,
+                    () if is_exec => HandlerOutcome::Failure(format!("command exited with {code}")),
+                    () if is_http && (200..400).contains(&code) => HandlerOutcome::Success,
+                    () if is_http => HandlerOutcome::Failure(format!(
+                        "HTTP probe failed with statuscode: {code}"
+                    )),
+                    () => HandlerOutcome::Success,
+                }
+            }
+        }
+    }
+}
+
+fn never_started(now: MonoTime) -> ContainerState {
+    ContainerState::Exited {
+        started_at: None,
+        finished_at: now,
+        exit_code: 137,
+        reason: "ContainerStatusUnknown".into(),
+    }
+}
+
+fn ctr<'a>(s: &'a mut State, uid: &str, name: &str, attempt: u32) -> Option<&'a mut Ctr> {
+    s.pods
+        .get_mut(uid)?
+        .containers
+        .get_mut(name)
+        .filter(|c| c.attempt == attempt)
+}
+
+/// A handler's port: a number, or a named port of the container.
+fn port(p: &Value, container: &Value) -> Option<u64> {
+    if let Some(n) = p.as_u64() {
+        return Some(n);
+    }
+    let name = p.as_str()?;
+    if let Ok(n) = name.parse() {
+        return Some(n);
+    }
+    container["ports"]
+        .as_array()?
+        .iter()
+        .find(|cp| cp["name"] == name)?["containerPort"]
+        .as_u64()
+}
+
+/// Longest log line before it is split into partial (`P`) lines.
+const MAX_LOG_LINE: usize = 16 << 10;
+
+/// `<RFC 3339 nano> <stream> <P|F> <line>`, the kubelet's CRI log format.
+fn cri_lines(wall_ns: u64, stream: &str, line: &[u8]) -> Vec<u8> {
+    let t = kubemu_api::object::rfc3339(wall_ns / 1_000_000_000);
+    let t = format!(
+        "{}.{:09}Z",
+        t.trim_end_matches('Z'),
+        wall_ns % 1_000_000_000
+    );
+    let body = line.strip_suffix(b"\n").unwrap_or(line);
+    let chunks: Vec<&[u8]> = if body.is_empty() {
+        vec![body]
+    } else {
+        body.chunks(MAX_LOG_LINE).collect()
+    };
+    let mut out = Vec::new();
+    for (i, c) in chunks.iter().enumerate() {
+        let tag = if i + 1 == chunks.len() { "F" } else { "P" };
+        out.extend_from_slice(format!("{t} {stream} {tag} ").as_bytes());
+        out.extend_from_slice(c);
+        out.push(b'\n');
+    }
+    out
+}
+
+/// Copies one stream of a container into its log file.
+fn spawn_log(env: &Env, pipe: OwnedFd, stream: &'static str, path: PathBuf) {
+    let clock = Arc::clone(&env.clock);
+    tokio::task::spawn_blocking(move || {
+        let Some(dir) = path.parent() else { return };
+        if fs::create_dir_all(dir).is_err() {
+            return;
+        }
+        let Ok(mut out) = fs::open_append(&path) else {
+            return;
+        };
+        let mut r = io::BufReader::new(fs::from_fd(pipe));
+        let mut line = Vec::new();
+        while r.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) {
+            if out
+                .write_all(&cri_lines(clock.wall().0, stream, &line))
+                .is_err()
+            {
+                return;
+            }
+            line.clear();
+        }
+    });
+}
+
+impl RealExecutor {
+    /// The executor over a started zygote, running its tasks on `rt` and
+    /// waking `changed` on every change.
+    pub fn new(
+        zygote: Zygote,
+        cfg: Config,
+        env: Env,
+        rt: Handle,
+        changed: Arc<Notify>,
+    ) -> io::Result<Self> {
+        let store = OverlayStore::open(
+            cfg.images_dir(),
+            kubemu_image::Mode::Rootful,
+            kubemu_image::Platform::host(),
+            env.clone(),
+            Box::new(kubemu_image::Registry::new()),
+        )
+        .map_err(io::Error::other)?;
+        let (_, sock) = zygote.into_socket()?;
+        let _guard = rt.enter();
+        // SAFETY: `sock` is an open OwnedFd that the AsyncFd owns until it
+        // drops, so its raw fd stays valid and the same.
+        let sock = unsafe { AsyncFd::register(sock) }?;
+        let inner = Arc::new(Inner {
+            env,
+            cfg,
+            store,
+            sock,
+            state: Mutex::default(),
+            changed,
+            next_request: AtomicU64::new(0),
+        });
+        rt.spawn(Arc::clone(&inner).read_loop());
+        Ok(Self { inner, rt })
+    }
+}
+
+impl WorkloadExecutor for RealExecutor {
+    fn create_sandbox(&mut self, pod: &Value, ip: &str) {
+        let Some(uid) = pod["metadata"]["uid"].as_str().map(str::to_owned) else {
+            return;
+        };
+        let inner = &self.inner;
+        let dir = inner.cfg.pods_dir().join(&uid);
+        {
+            let mut s = inner.lock();
+            if s.pods.contains_key(&uid) {
+                return;
+            }
+            s.pods.insert(
+                uid.clone(),
+                Pod {
+                    pod: pod.clone(),
+                    sandbox: SandboxState::Creating,
+                    containers: BTreeMap::new(),
+                    ids: Vec::new(),
+                },
+            );
+        }
+        let mut dirs = Vec::new();
+        for v in pod["spec"]["volumes"].as_array().into_iter().flatten() {
+            if v["emptyDir"].is_object() {
+                dirs.push(dir.join("volumes").join(v["name"].as_str().unwrap_or("")));
+            } else if v["hostPath"]["type"] == "DirectoryOrCreate"
+                && let Some(p) = v["hostPath"]["path"].as_str()
+            {
+                dirs.push(PathBuf::from(p));
+            }
+        }
+        let req = json!({"op": "sandbox", "dir": dir, "hostname": spec::hostname(pod), "ip": ip, "dirs": dirs});
+        let inner = Arc::clone(inner);
+        self.rt.spawn(async move {
+            let r = inner.call(req).await;
+            if let Some(p) = inner.lock().pods.get_mut(&uid) {
+                p.sandbox = match r {
+                    Ok(_) => SandboxState::Ready,
+                    Err(message) => SandboxState::Failed { message },
+                };
+            }
+            inner.changed.notify_one();
+        });
+    }
+
+    fn start_container(&mut self, pod_uid: &str, container: &Value, attempt: u32) {
+        let name = container["name"].as_str().unwrap_or("").to_owned();
+        let id = format!("{pod_uid}-{name}-{attempt}");
+        let prev = {
+            let mut s = self.inner.lock();
+            let Some(p) = s
+                .pods
+                .get_mut(pod_uid)
+                .filter(|p| p.sandbox == SandboxState::Ready)
+            else {
+                return;
+            };
+            if p.containers
+                .get(&name)
+                .is_some_and(|c| c.attempt >= attempt)
+            {
+                return;
+            }
+            p.ids.push(id.clone());
+            let c = Ctr {
+                id: id.clone(),
+                attempt,
+                state: ContainerState::Waiting {
+                    reason: "ContainerCreating".into(),
+                    message: String::new(),
+                },
+                pidfd: None,
+                creating: true,
+                stop: None,
+                stopping: false,
+            };
+            p.containers.insert(name, c).map(|old| old.id)
+        };
+        let inner = Arc::clone(&self.inner);
+        self.rt
+            .spawn(inner.start(pod_uid.to_owned(), container.clone(), attempt, id, prev));
+    }
+
+    fn stop_container(&mut self, pod_uid: &str, name: &str, grace: Duration) {
+        let _guard = self.rt.enter();
+        self.inner.stop(pod_uid, name, grace);
+    }
+
+    fn run_handler(
+        &mut self,
+        pod_uid: &str,
+        container: &str,
+        _kind: HandlerKind,
+        handler: &Value,
+        timeout: Duration,
+    ) -> HandlerId {
+        let id = {
+            let mut s = self.inner.lock();
+            s.next_handler += 1;
+            s.next_handler
+        };
+        let inner = Arc::clone(&self.inner);
+        let (uid, c, h) = (pod_uid.to_owned(), container.to_owned(), handler.clone());
+        self.rt.spawn(async move {
+            let outcome = Arc::clone(&inner).handler(uid, c, h, timeout).await;
+            inner.lock().handlers.push((id, outcome));
+            inner.changed.notify_one();
+        });
+        id
+    }
+
+    fn remove_sandbox(&mut self, pod_uid: &str) {
+        let Some(p) = self.inner.lock().pods.remove(pod_uid) else {
+            return;
+        };
+        let pidfds: Vec<Arc<OwnedFd>> = p
+            .containers
+            .values()
+            .filter_map(|c| c.pidfd.clone())
+            .collect();
+        for fd in &pidfds {
+            let _ = linux::pidfd_signal(fd.as_fd(), true);
+        }
+        let inner = Arc::clone(&self.inner);
+        let dir = inner.cfg.pods_dir().join(pod_uid);
+        let req = inner.remove_request(pod_uid, &dir, &p.ids);
+        self.rt.spawn(async move {
+            let _ = tokio::task::spawn_blocking(move || {
+                for fd in pidfds {
+                    let _ = linux::pidfd_wait(fd.as_fd(), Duration::from_secs(5));
+                }
+            })
+            .await;
+            if let Err(e) = inner.call(req).await {
+                eprintln!("kubemu: removing a sandbox: {e}");
+            }
+        });
+        self.inner.changed.notify_one();
+    }
+
+    fn observe(&mut self, _now: MonoTime) -> RuntimeState {
+        let mut s = self.inner.lock();
+        let pods = s
+            .pods
+            .iter()
+            .map(|(uid, p)| {
+                let containers = p
+                    .containers
+                    .iter()
+                    .map(|(n, c)| {
+                        let rt = ContainerRuntime {
+                            id: c.id.clone(),
+                            attempt: c.attempt,
+                            state: c.state.clone(),
+                        };
+                        (n.clone(), rt)
+                    })
+                    .collect();
+                let rt = PodRuntime {
+                    sandbox: p.sandbox.clone(),
+                    containers,
+                };
+                (uid.clone(), rt)
+            })
+            .collect();
+        RuntimeState {
+            pods,
+            handlers: std::mem::take(&mut s.handlers),
+        }
+    }
+
+    fn next_change(&self) -> Option<MonoTime> {
+        // Changes arrive through the notifier; a slow safety net in case one
+        // is missed.
+        let busy = !self.inner.lock().pods.is_empty();
+        busy.then(|| after(self.inner.now(), Duration::from_secs(5)))
+    }
+
+    fn version(&self) -> &'static str {
+        "kubemu://real"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cri_log_lines() {
+        let t = 1_764_417_600_123_456_789;
+        assert_eq!(
+            String::from_utf8(cri_lines(t, "stdout", b"hello\n")).unwrap(),
+            "2025-11-29T12:00:00.123456789Z stdout F hello\n"
+        );
+        let long = vec![b'x'; MAX_LOG_LINE + 3];
+        let out = String::from_utf8(cri_lines(t, "stderr", &long)).unwrap();
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].starts_with("2025-11-29T12:00:00.123456789Z stderr P xxx"));
+        assert_eq!(lines[1], "2025-11-29T12:00:00.123456789Z stderr F xxx");
+    }
+
+    #[test]
+    fn named_ports() {
+        let c = json!({"ports": [{"name": "http", "containerPort": 8080}]});
+        assert_eq!(port(&json!(80), &c), Some(80));
+        assert_eq!(port(&json!("http"), &c), Some(8080));
+        assert_eq!(port(&json!("9090"), &c), Some(9090));
+        assert_eq!(port(&json!("grpc"), &c), None);
+    }
+}

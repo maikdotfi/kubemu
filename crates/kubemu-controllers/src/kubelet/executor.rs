@@ -8,9 +8,8 @@
 //! or removing a sandbox that is gone does nothing. Failures are reported
 //! as states (a waiting reason, a failed sandbox), never as errors.
 //!
-//! Implementations: [`super::sim::SimExecutor`] (DST and `kubemu up` until
-//! the real executor lands) and, in M2 step 5, the youki executor in
-//! `kubemu-runtime`.
+//! Implementations: [`super::sim::SimExecutor`] (DST and `kubemu up`'s
+//! default) and `kubemu-runtime`'s real executor (ADR 0017).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -130,4 +129,8 @@ pub trait WorkloadExecutor: Send + fmt::Debug {
     fn observe(&mut self, now: MonoTime) -> RuntimeState;
     /// The earliest time `observe` may report something new, if known.
     fn next_change(&self) -> Option<MonoTime>;
+    /// The node's `containerRuntimeVersion`.
+    fn version(&self) -> &'static str {
+        "kubemu://sim"
+    }
 }

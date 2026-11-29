@@ -14,8 +14,21 @@ workspace = true
 kubemu-env.workspace = true
 rustix.workspace = true
 ureq = { workspace = true, optional = true }
+libc = { workspace = true, optional = true }
 
 [features]
 # Blocking HTTPS client for registry pulls (kubemu-image). Off by default so
 # crates that don't pull images don't build a TLS stack.
 http = ["dep:ureq"]
+# The zygote (ADR 0016): fork server, fd passing, reaper. Only the real
+# executor (kubemu-runtime) needs it.
+zygote = ["dep:libc", "rustix/net", "rustix/event", "rustix/thread", "rustix/system", "rustix/mount", "rustix/pipe"]
+
+[dev-dependencies]
+libc.workspace = true
+
+# Forks a zygote, which needs a process with one thread: no test harness.
+[[test]]
+name = "zygote"
+harness = false
+required-features = ["zygote"]

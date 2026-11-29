@@ -93,11 +93,16 @@ description = "kubemu-image tests including real pulls and rootful extraction (n
 env = { CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER = "sudo -E" }
 run = "cargo test -p kubemu-image -- --include-ignored"
 
+[tasks.real-pods]
+description = "Real pods under `kubemu up --executor real` (needs sudo and network; CI's privileged job)"
+depends = ["build-kubemu"]
+run = 'sudo -E KUBECTL="$(mise which kubectl)" scripts/real-pod-check.sh'
+
 [tasks.pins]
 description = "Check that all Kubernetes pins target one minor (ADR 0007)"
 run = "scripts/check-k8s-pins.sh"
 
 [tasks.ci]
 description = "Everything the PR pipeline runs locally"
-depends = ["lint", "test", "oracle", "pins", "core-deps", "fuzz", "openapi-v2-pb-check", "smoke", "informer", "bench", "image"]
+depends = ["lint", "test", "oracle", "pins", "core-deps", "fuzz", "openapi-v2-pb-check", "smoke", "informer", "bench", "image", "real-pods"]
 run = "cargo run -q -p kubemu-sim -- --seeds 1000 --check-determinism"

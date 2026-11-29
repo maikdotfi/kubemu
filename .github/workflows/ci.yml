@@ -89,8 +89,8 @@ jobs:
 
   privileged:
     # Checks that need root (ADR 0004): hosted runners have passwordless sudo
-    # and a fresh VM per job. M2 steps 5-6 add the real executor and pod
-    # networking tests here, run with `sudo -E`.
+    # and a fresh VM per job. Real pods (step 5) run here; step 6 adds pod
+    # networking, run with `sudo -E`.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -106,6 +106,15 @@ jobs:
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
         run: cargo test -p kubemu-image -- --include-ignored
+      - uses: jdx/mise-action@v3
+        with:
+          install_args: kubectl
+      # Real executor (README §12.3 step 5, ADR 0016, 0017): busybox pods run
+      # as containers under `kubemu up --executor real`.
+      - name: real pods
+        run: |
+          cargo build -q -p kubemu-cli
+          sudo -E KUBECTL="$(mise which kubectl)" scripts/real-pod-check.sh
 
   bench:
     # Resource and latency budgets (README §4.4, testing/bench).

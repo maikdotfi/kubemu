@@ -1,6 +1,7 @@
 //! The kubemu binary. Commands are wired up milestone by milestone (README §9, §12).
 
 use std::process::ExitCode;
+use std::sync::Arc;
 
 const COMMANDS: &[(&str, &str, &str)] = &[
     ("up", "serve one cluster until interrupted", "M1"),
@@ -32,7 +33,7 @@ fn usage() {
     }
 }
 
-const UP_USAGE: &str = "usage: kubemu up [--cluster NAME] [--host HOST] [--port PORT] [--kubeconfig FILE] [--seed N] [--watch-log EVENTS] [--pod-cidr CIDR] [--service-cidr CIDR]\n  CIDRs default to 10.64.0.0/16 (pods) and 10.128.0.0/16 (Services); give clusters run side by side their own.";
+const UP_USAGE: &str = "usage: kubemu up [--cluster NAME] [--host HOST] [--port PORT] [--kubeconfig FILE] [--seed N] [--watch-log EVENTS] [--pod-cidr CIDR] [--service-cidr CIDR] [--executor sim|real] [--state-dir DIR]\n  --executor real runs pods as real containers (needs root, ADR 0004); state, images and logs live under --state-dir (default /var/lib/kubemu, not on overlayfs).\n  CIDRs default to 10.64.0.0/16 (pods) and 10.128.0.0/16 (Services); give clusters run side by side their own.";
 const KUBECONFIG_USAGE: &str =
     "usage: kubemu kubeconfig [--cluster NAME] [--host HOST] [--port PORT]";
 
@@ -48,6 +49,9 @@ struct Opts {
     watch_log: usize,
     pod_cidr: Option<kubemu_api::Cidr>,
     service_cidr: Option<kubemu_api::Cidr>,
+    /// Real containers (ADR 0016, 0017) instead of simulated pods.
+    real: bool,
+    state_dir: std::path::PathBuf,
 }
 
 fn parse_opts(args: &[String], allow_up: bool) -> Result<Opts, String> {
@@ -60,6 +64,8 @@ fn parse_opts(args: &[String], allow_up: bool) -> Result<Opts, String> {
         watch_log: kubemu_api::LOG_CAPACITY,
         pod_cidr: None,
         service_cidr: None,
+        real: false,
+        state_dir: "/var/lib/kubemu".into(),
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -89,6 +95,14 @@ fn parse_opts(args: &[String], allow_up: bool) -> Result<Opts, String> {
             }
             "--pod-cidr" if allow_up => o.pod_cidr = Some(val()?.parse()?),
             "--service-cidr" if allow_up => o.service_cidr = Some(val()?.parse()?),
+            "--executor" if allow_up => {
+                o.real = match val()?.as_str() {
+                    "sim" => false,
+                    "real" => true,
+                    v => return Err(format!("--executor is sim or real, not {v:?}")),
+                }
+            }
+            "--state-dir" if allow_up => o.state_dir = val()?.into(),
             other => return Err(format!("unknown argument {other:?}")),
         }
     }
@@ -113,8 +127,57 @@ fn up(o: Opts) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // The real executor's checks and zygote come first: the zygote must be
+    // forked while this process has one thread (ADR 0016).
+    let runtime_cfg = kubemu_runtime::Config {
+        state_dir: o.state_dir.clone(),
+        cluster: o.cluster.clone(),
+    };
+    let zygote = if o.real {
+        if let Err(e) = kubemu_runtime::check_host(&runtime_cfg) {
+            eprintln!("kubemu up: {e}");
+            return ExitCode::FAILURE;
+        }
+        match kubemu_runtime::start_zygote(&runtime_cfg) {
+            Ok(z) => Some(z),
+            Err(e) => {
+                eprintln!("kubemu up: cannot start the zygote: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        None
+    };
+    let rt = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("kubemu up: cannot start the runtime: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     let (env, seed) = kubemu_env_real::real_env(o.seed);
-    let mut controllers = kubemu_controllers::standard(&env, &o.cluster, net.pod_cidr);
+    let executor_changed = Arc::new(tokio::sync::Notify::new());
+    let executor: Box<dyn kubemu_controllers::kubelet::executor::WorkloadExecutor> = match zygote {
+        Some(z) => match kubemu_runtime::RealExecutor::new(
+            z,
+            runtime_cfg.clone(),
+            env.clone(),
+            rt.handle().clone(),
+            executor_changed.clone(),
+        ) {
+            Ok(x) => Box::new(x),
+            Err(e) => {
+                eprintln!("kubemu up: cannot start the real executor: {e}");
+                return ExitCode::FAILURE;
+            }
+        },
+        None => Box::new(kubemu_controllers::kubelet::SimExecutor::new(env.clone())),
+    };
+    let mut controllers =
+        kubemu_controllers::standard_with(&env, &o.cluster, net.pod_cidr, executor);
     controllers.push(Box::new(kubemu_scheduler::Scheduler::new(env.clone())));
     let mut manager = kubemu_controllers::Manager::new(controllers);
     let mut api = kubemu_api::Api::with_log_capacity(env, o.watch_log);
@@ -148,22 +211,24 @@ fn up(o: Opts) -> ExitCode {
     eprintln!(
         "kubemu: WARNING: plain HTTP and no authentication; every client is cluster-admin (ADR 0011)"
     );
-    eprintln!(
-        "kubemu: WARNING: pods are simulated (SimExecutor on node {}-node): their lifecycle, probes and restarts are modelled but no containers run (real workloads arrive in M2)",
-        o.cluster
-    );
-    let rt = match tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(rt) => rt,
-        Err(e) => {
-            eprintln!("kubemu up: cannot start the runtime: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
+    if o.real {
+        eprintln!(
+            "kubemu: real containers on node {}-node (state in {}); not supported yet, and failing a container with CreateContainerConfigError: env valueFrom/envFrom, volumes other than emptyDir and hostPath (Secrets, ConfigMaps, projected service account tokens), RuntimeDefault seccomp, shareProcessNamespace; pods get no pod IP on an interface yet (step 6) and use the host's resolv.conf",
+            o.cluster,
+            o.state_dir.display()
+        );
+    } else {
+        eprintln!(
+            "kubemu: WARNING: pods are simulated (SimExecutor on node {}-node): their lifecycle, probes and restarts are modelled but no containers run (--executor real runs them)",
+            o.cluster
+        );
+    }
     let shared = kubemu_apiserver::Shared::new(api, o.cluster);
-    rt.spawn(kubemu_apiserver::run_controllers(shared.clone(), manager));
+    rt.spawn(kubemu_apiserver::run_controllers(
+        shared.clone(),
+        manager,
+        executor_changed,
+    ));
     let result = rt.block_on(kubemu_apiserver::serve(listener, shared, async {
         let _ = tokio::signal::ctrl_c().await;
         eprintln!("kubemu: shutting down");

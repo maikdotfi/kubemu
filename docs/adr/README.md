@@ -9,13 +9,15 @@ The decisions in README §14 are written here first. Copy `0000-template.md`, ta
 | [0003](0003-pod-networking.md) | Pod networking default: netns+veth, per-cluster bridge | Accepted |
 | [0004](0004-rootful-first.md) | Rootful privilege model | Accepted |
 | [0005](0005-image-format.md) | Image format: plain overlay for v1 | Accepted |
-| [0006](0006-turso-boundary.md) | Turso integration boundary | Proposed |
+| [0006](0006-turso-boundary.md) | Turso integration boundary | Accepted |
 | [0007](0007-k8s-version-policy.md) | Kubernetes version policy | Accepted |
 | [0008](0008-ci-forge.md) | Forge choice for CI | Accepted; root trigger amended by 0004 |
-| [0009](0009-license-and-naming.md) | License and naming | Proposed |
+| [0009](0009-license-and-naming.md) | License and naming | Accepted |
 | [0010](0010-object-model-and-wire-format.md) | Object model and wire format | Accepted; wire format amended by 0014 |
 | [0011](0011-api-server-shell.md) | API server layering: synchronous frontend, thin HTTP shell | Accepted |
 | [0012](0012-schema-source.md) | Source of schemas, discovery and OpenAPI | Accepted |
 | [0013](0013-validation-and-defaulting.md) | Validation and defaulting | Accepted |
 | [0014](0014-protobuf-request-bodies.md) | Protobuf request bodies for built-in types (amends 0010) | Accepted |
 | [0015](0015-pod-lifecycle-and-executor.md) | Pod lifecycle in the core, `WorkloadExecutor` as a non-blocking effect trait | Accepted |
+| [0016](0016-zygote.md) | The zygote: a single-threaded fork server and its protocol | Accepted |
+| [0017](0017-container-runtime.md) | Containers: youki's libcontainer, a pinned-namespace sandbox, CRI logs | Accepted |

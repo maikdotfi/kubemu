@@ -23,7 +23,7 @@
 //! - [`kubelet::Kubelet`]: a logical node and the pod lifecycle (init
 //!   containers, restarts and back-off, probes, hooks, graceful
 //!   termination, status) over a `WorkloadExecutor` (ADR 0015);
-//!   `standard()` gives it the simulated executor.
+//!   `standard()` gives it the simulated executor, `standard_with()` any.
 //!
 //! The scheduler lives in `kubemu-scheduler`.
 
@@ -149,20 +149,33 @@ pub trait Controller: Send + fmt::Debug {
 }
 
 /// The controllers of `kubemu up` minus the scheduler, which lives in
-/// `kubemu-scheduler`, for a cluster with pod CIDR `pod_cidr`.
+/// `kubemu-scheduler`, for a cluster with pod CIDR `pod_cidr`, with pods
+/// on a [`kubelet::SimExecutor`].
 pub fn standard(
     env: &kubemu_env::Env,
     cluster: &str,
     pod_cidr: kubemu_api::Cidr,
 ) -> Vec<Box<dyn Controller>> {
+    let exec = Box::new(kubelet::SimExecutor::new(env.clone()));
+    standard_with(env, cluster, pod_cidr, exec)
+}
+
+/// [`standard`] with the kubelet running pods on `executor`.
+pub fn standard_with(
+    env: &kubemu_env::Env,
+    cluster: &str,
+    pod_cidr: kubemu_api::Cidr,
+    executor: Box<dyn kubelet::executor::WorkloadExecutor>,
+) -> Vec<Box<dyn Controller>> {
     vec![
         Box::new(namespace::NamespaceController),
         Box::new(serviceaccount::ServiceAccountController),
         Box::new(gc::GarbageCollector),
-        Box::new(kubelet::Kubelet::sim(
+        Box::new(kubelet::Kubelet::new(
             env.clone(),
             &format!("{cluster}-node"),
             pod_cidr,
+            executor,
         )),
         Box::new(endpoints::EndpointsController),
         Box::new(deployment::DeploymentController::new(env.clone())),

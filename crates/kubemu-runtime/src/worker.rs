@@ -1,0 +1,358 @@
+//! What the zygote's workers do (ADR 0016, 0017). Each request is one
+//! JSON object with an `op`; each reply is `{"ok": ...}` or
+//! `{"error": "..."}`, plus fds. Workers are single-threaded, blocking,
+//! and exit after replying, so they may change their own namespaces.
+
+use std::os::fd::OwnedFd;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use kubemu_env_real::{fs, linux};
+use libcontainer::container::Container;
+use libcontainer::container::builder::ContainerBuilder;
+use libcontainer::syscall::syscall::SyscallType;
+use serde_json::{Value, json};
+
+use crate::spec;
+
+/// The zygote's request handler.
+pub fn handle(req: &[u8], _fds: Vec<OwnedFd>) -> (Vec<u8>, Vec<OwnedFd>) {
+    let (reply, fds) = match serde_json::from_slice::<Value>(req) {
+        Ok(r) => match dispatch(&r) {
+            Ok((v, fds)) => (json!({"ok": v}), fds),
+            Err(e) => (json!({"error": e}), Vec::new()),
+        },
+        Err(e) => (json!({"error": format!("bad request: {e}")}), Vec::new()),
+    };
+    (reply.to_string().into_bytes(), fds)
+}
+
+type Reply = Result<(Value, Vec<OwnedFd>), String>;
+
+fn path(v: &Value) -> PathBuf {
+    PathBuf::from(v.as_str().unwrap_or(""))
+}
+
+fn err(what: &str, e: impl std::fmt::Display) -> String {
+    format!("{what}: {e}")
+}
+
+fn dispatch(r: &Value) -> Reply {
+    match r["op"].as_str() {
+        Some("sandbox") => sandbox(r),
+        Some("start") => start(r),
+        Some("exec") => exec(r),
+        Some("probe") => probe(r),
+        Some("remove") => {
+            remove(
+                &path(&r["dir"]),
+                &path(&r["containers"]),
+                &r["ids"],
+                &path(&r["cgroup"]),
+            );
+            Ok((Value::Null, Vec::new()))
+        }
+        Some("close") => {
+            close(r);
+            Ok((Value::Null, Vec::new()))
+        }
+        op => Err(format!("unknown op {op:?}")),
+    }
+}
+
+/// The pod's namespaces, `/etc` files and volume directories.
+fn sandbox(r: &Value) -> Reply {
+    let dir = path(&r["dir"]);
+    let hostname = r["hostname"].as_str().unwrap_or("pod");
+    let etc = dir.join("etc");
+    fs::create_dir_all(&etc).map_err(|e| err("pod directory", e))?;
+    let ip = r["ip"].as_str().unwrap_or("127.0.0.1");
+    let hosts = format!(
+        "# Kubernetes-managed hosts file (kubemu).\n127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost ip6-loopback\n{ip}\t{hostname}\n"
+    );
+    let resolv = fs::read(Path::new("/etc/resolv.conf")).unwrap_or_default();
+    for (f, b) in [
+        ("hosts", hosts.into_bytes()),
+        ("hostname", format!("{hostname}\n").into_bytes()),
+        ("resolv.conf", resolv),
+    ] {
+        fs::write(&etc.join(f), &b).map_err(|e| err(f, e))?;
+    }
+    for d in r["dirs"].as_array().into_iter().flatten() {
+        fs::create_dir_all(&path(d)).map_err(|e| err("volume directory", e))?;
+    }
+    linux::create_pod_namespaces(&dir.join("ns"), hostname)
+        .map_err(|e| err("pod namespaces", e))?;
+    Ok((Value::Null, Vec::new()))
+}
+
+/// The uid, gid and groups the container runs as, from the image's
+/// `/etc/passwd` and `/etc/group` where names need looking up.
+fn resolve_user(rootfs: &Path, w: &Value) -> Result<spec::User, String> {
+    let read = |f: &str| {
+        String::from_utf8(fs::read(&rootfs.join(f)).unwrap_or_default()).unwrap_or_default()
+    };
+    let (passwd, group) = (read("etc/passwd"), read("etc/group"));
+    let num = |v: &Value| v.as_u64().map(|n| n as u32);
+    let mut uid = num(&w["uid"]);
+    let mut gid = num(&w["gid"]);
+    let mut name = None;
+    if uid.is_none() {
+        match w["user"].as_str() {
+            Some(u) => match u.parse::<u32>() {
+                Ok(n) => uid = Some(n),
+                Err(_) => {
+                    let (id, g) = spec::lookup(&passwd, u)
+                        .ok_or_else(|| format!("user {u:?} is not in the image's /etc/passwd"))?;
+                    uid = Some(id);
+                    gid = gid.or(Some(g));
+                    name = Some(u.to_owned());
+                }
+            },
+            None => uid = Some(0),
+        }
+    }
+    let uid = uid.unwrap_or(0);
+    let name = name.or_else(|| {
+        passwd.lines().find_map(|l| {
+            let f: Vec<&str> = l.split(':').collect();
+            (f.len() >= 3 && f[2] == uid.to_string()).then(|| f[0].to_owned())
+        })
+    });
+    if gid.is_none() {
+        gid = match w["group"].as_str() {
+            Some(g) => Some(match g.parse::<u32>() {
+                Ok(n) => n,
+                Err(_) => {
+                    spec::lookup(&group, g)
+                        .ok_or_else(|| format!("group {g:?} is not in the image's /etc/group"))?
+                        .0
+                }
+            }),
+            None => name
+                .as_deref()
+                .and_then(|n| spec::lookup(&passwd, n))
+                .map(|(_, g)| g),
+        };
+    }
+    let mut groups = spec::groups_of(&group, name.as_deref());
+    groups.extend(
+        w["supplemental"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|g| g.as_u64().map(|g| g as u32)),
+    );
+    Ok(spec::User {
+        uid,
+        gid: gid.unwrap_or(0),
+        groups,
+    })
+}
+
+/// Mounts the rootfs and runs a container with libcontainer. Replies with
+/// the init's pid and fds `[pidfd, stdout, stderr]`.
+fn start(r: &Value) -> Reply {
+    let rootfs = path(&r["rootfs"]["target"]);
+    let lower: Vec<PathBuf> = r["rootfs"]["lower"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(path)
+        .collect();
+    linux::mount_overlay(
+        &lower,
+        &path(&r["rootfs"]["upper"]),
+        &path(&r["rootfs"]["work"]),
+        &rootfs,
+        r["rootfs"]["userxattr"] == true,
+    )
+    .map_err(|e| err("mounting the rootfs", e))?;
+    let mut config = r["config"].clone();
+    let user = resolve_user(&rootfs, &r["user"])?;
+    config["process"]["user"] =
+        json!({"uid": user.uid, "gid": user.gid, "additionalGids": user.groups});
+    // Mount targets that are not in the image are created by the runtime;
+    // hostPath sources with DirectoryOrCreate are created here.
+    for d in r["create"].as_array().into_iter().flatten() {
+        fs::create_dir_all(&path(d)).map_err(|e| err("hostPath directory", e))?;
+    }
+    prepare_cgroup(config["linux"]["cgroupsPath"].as_str().unwrap_or(""))?;
+    let bundle = path(&r["bundle"]);
+    fs::write(&bundle.join("config.json"), config.to_string().as_bytes())
+        .map_err(|e| err("config.json", e))?;
+    let (out_r, out_w) = linux::pipe().map_err(|e| err("pipe", e))?;
+    let (err_r, err_w) = linux::pipe().map_err(|e| err("pipe", e))?;
+    let null = fs::open(Path::new("/dev/null")).map_err(|e| err("/dev/null", e))?;
+    let id = r["id"].as_str().unwrap_or("").to_owned();
+    let (mut container, _) = ContainerBuilder::new(id, SyscallType::Linux)
+        .with_root_path(path(&r["root"]))
+        .map_err(|e| err("container root", e))?
+        .with_stdin(OwnedFd::from(null))
+        .with_stdout(out_w)
+        .with_stderr(err_w)
+        .as_init(&bundle)
+        .with_systemd(false)
+        .as_sibling(true)
+        .with_detach(true)
+        .build()
+        .map_err(|e| err("creating the container", e))?;
+    container
+        .start()
+        .map_err(|e| err("starting the container", e))?;
+    let pid = container.pid().ok_or("the container has no pid")?.as_raw();
+    let pidfd = linux::pidfd_open(pid).map_err(|e| err("pidfd", e))?;
+    Ok((json!({"pid": pid}), vec![pidfd, out_r, err_r]))
+}
+
+/// Creates the container's cgroup path. Under a threaded parent (some
+/// container hosts make the cgroup root `domain threaded`), a new child
+/// is `domain invalid` and refuses processes until it is made threaded
+/// too; libcontainer does not do that, so it is done here first.
+fn prepare_cgroup(rel: &str) -> Result<(), String> {
+    let mut dir = PathBuf::from("/sys/fs/cgroup");
+    for part in rel.split('/').filter(|p| !p.is_empty()) {
+        let parent_type = fs::read(&dir.join("cgroup.type")).unwrap_or_default();
+        dir.push(part);
+        match fs::create_dir(&dir, 0o755) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(err("cgroup", e)),
+        }
+        let threaded = String::from_utf8_lossy(&parent_type).contains("threaded");
+        let own = fs::read(&dir.join("cgroup.type")).unwrap_or_default();
+        if threaded && String::from_utf8_lossy(&own).trim() == "domain invalid" {
+            fs::write(&dir.join("cgroup.type"), b"threaded").map_err(|e| err("cgroup.type", e))?;
+        }
+    }
+    Ok(())
+}
+
+/// Runs a command in a running container and waits for it, at most
+/// `timeoutMs`. Replies with its exit code, or an error on timeout.
+fn exec(r: &Value) -> Reply {
+    let args: Vec<String> = r["args"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| a.as_str().map(str::to_owned))
+        .collect();
+    let null = || fs::open(Path::new("/dev/null")).map(OwnedFd::from);
+    let id = r["id"].as_str().unwrap_or("").to_owned();
+    let (pid, _) = ContainerBuilder::new(id, SyscallType::Linux)
+        .with_root_path(path(&r["root"]))
+        .map_err(|e| err("container root", e))?
+        .with_stdin(null().map_err(|e| err("/dev/null", e))?)
+        .with_stdout(null().map_err(|e| err("/dev/null", e))?)
+        .with_stderr(null().map_err(|e| err("/dev/null", e))?)
+        .as_tenant()
+        .with_container_args(args)
+        .with_detach(true)
+        .build()
+        .map_err(|e| err("exec", e))?;
+    let pid = pid.as_raw();
+    let pidfd = linux::pidfd_open(pid).map_err(|e| err("pidfd", e))?;
+    let timeout = Duration::from_millis(r["timeoutMs"].as_u64().unwrap_or(1000));
+    let done = linux::pidfd_wait(std::os::fd::AsFd::as_fd(&pidfd), timeout)
+        .map_err(|e| err("waiting", e))?;
+    if !done {
+        let _ = linux::pidfd_signal(std::os::fd::AsFd::as_fd(&pidfd), true);
+    }
+    let status = linux::waitpid(pid).map_err(|e| err("waiting", e))?;
+    if !done {
+        return Err(format!("command timed out after {timeout:?}"));
+    }
+    Ok((
+        json!(kubemu_env_real::zygote::exit_code(status)),
+        Vec::new(),
+    ))
+}
+
+/// A `tcpSocket` or `httpGet` handler from inside the pod's netns.
+fn probe(r: &Value) -> Reply {
+    linux::enter_netns(&path(&r["netns"])).map_err(|e| err("netns", e))?;
+    let addr: std::net::SocketAddr = format!(
+        "{}:{}",
+        r["host"].as_str().unwrap_or("127.0.0.1"),
+        r["port"].as_u64().unwrap_or(0)
+    )
+    .parse()
+    .map_err(|e| err("address", e))?;
+    let timeout = Duration::from_millis(r["timeoutMs"].as_u64().unwrap_or(1000));
+    if r["path"].is_null() {
+        kubemu_env_real::net::probe_tcp(addr, timeout).map_err(|e| err("dial", e))?;
+        return Ok((json!(0), Vec::new()));
+    }
+    let headers: Vec<(String, String)> = r["headers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|h| {
+            (
+                h["name"].as_str().unwrap_or("").to_owned(),
+                h["value"].as_str().unwrap_or("").to_owned(),
+            )
+        })
+        .collect();
+    let code = kubemu_env_real::net::probe_http(
+        addr,
+        r["path"].as_str().unwrap_or("/"),
+        &headers,
+        timeout,
+    )
+    .map_err(|e| err("GET", e))?;
+    Ok((json!(code), Vec::new()))
+}
+
+/// Deletes libcontainer's state of containers `ids` (killing what is
+/// left), unmounts everything under `dir` and removes it and `cgroup`.
+fn remove(dir: &Path, root: &Path, ids: &Value, cgroup: &Path) {
+    for id in ids
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        if let Ok(mut c) = Container::load(root.join(id)) {
+            let _ = c.delete(true);
+        }
+        let _ = fs::remove_dir_all(&root.join(id));
+    }
+    for m in linux::mounts_under(dir) {
+        let _ = linux::unmount(&m);
+    }
+    let _ = fs::remove_dir_all(dir);
+    remove_cgroups(cgroup);
+}
+
+/// Removes a cgroup tree bottom-up (its processes are gone).
+fn remove_cgroups(dir: &Path) {
+    let Ok(names) = fs::read_dir_names(dir) else {
+        return;
+    };
+    for n in names {
+        let p = dir.join(n);
+        if fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir()) {
+            remove_cgroups(&p);
+        }
+    }
+    let _ = linux::remove_dir(dir);
+}
+
+/// The main process went away (the zygote already killed every
+/// container): clean up everything this process created.
+fn close(r: &Value) {
+    let containers = path(&r["containers"]);
+    let ids: Vec<Value> = fs::read_dir_names(&containers)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|n| json!(n.to_string_lossy()))
+        .collect();
+    remove(
+        &path(&r["pods"]),
+        &containers,
+        &json!(ids),
+        &path(&r["cgroup"]),
+    );
+    let _ = fs::remove_dir_all(&containers);
+}

@@ -133,6 +133,11 @@ pub mod process {
     }
 }
 
+#[cfg(feature = "zygote")]
+pub mod linux;
+#[cfg(feature = "zygote")]
+pub mod zygote;
+
 /// File access for build scripts (`build.rs`), which run at compile time
 /// and so sit outside the runtime determinism boundary, but are linted like
 /// everything else. Not for runtime code.
@@ -191,6 +196,49 @@ pub mod net {
         let s = std::net::TcpStream::connect(addr)?;
         s.set_nonblocking(true)?;
         Ok(s)
+    }
+
+    /// A TCP probe: connects within `timeout`.
+    pub fn probe_tcp(
+        addr: std::net::SocketAddr,
+        timeout: std::time::Duration,
+    ) -> std::io::Result<()> {
+        std::net::TcpStream::connect_timeout(&addr, timeout).map(drop)
+    }
+
+    /// An HTTP probe: `GET path` with `headers` (a `Host` among them
+    /// replaces the default), all within `timeout`; returns the status code.
+    pub fn probe_http(
+        addr: std::net::SocketAddr,
+        path: &str,
+        headers: &[(String, String)],
+        timeout: std::time::Duration,
+    ) -> std::io::Result<u16> {
+        use std::io::{Read, Write};
+        let mut s = std::net::TcpStream::connect_timeout(&addr, timeout)?;
+        s.set_read_timeout(Some(timeout))?;
+        s.set_write_timeout(Some(timeout))?;
+        let mut req = format!("GET {path} HTTP/1.1\r\n");
+        if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("host")) {
+            req.push_str(&format!("Host: {addr}\r\n"));
+        }
+        if !headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("user-agent"))
+        {
+            req.push_str("User-Agent: kube-probe/1.37\r\n");
+        }
+        for (k, v) in headers {
+            req.push_str(&format!("{k}: {v}\r\n"));
+        }
+        req.push_str("Connection: close\r\n\r\n");
+        s.write_all(req.as_bytes())?;
+        let mut head = [0u8; 12];
+        s.read_exact(&mut head)?;
+        std::str::from_utf8(&head[9..12])
+            .ok()
+            .and_then(|c| c.parse().ok())
+            .ok_or_else(|| std::io::Error::other("malformed HTTP status line"))
     }
 
     /// A blocking `GET` over a fresh connection; returns the status code
@@ -268,6 +316,19 @@ pub mod fs {
 
     pub fn remove_file(path: &Path) -> io::Result<()> {
         std::fs::remove_file(path)
+    }
+
+    /// Opens a file for appending, creating it (container logs).
+    pub fn open_append(path: &Path) -> io::Result<File> {
+        std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(path)
+    }
+
+    /// A `File` over an fd this process owns (a pipe's read end).
+    pub fn from_fd(fd: std::os::fd::OwnedFd) -> File {
+        File::from(fd)
     }
 
     pub fn remove_dir_all(path: &Path) -> io::Result<()> {
