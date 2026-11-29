@@ -1,17 +1,22 @@
 //! Cluster networking (README §6, ADR 0003).
 //!
-//! So far only the deterministic core, IPAM: each cluster's pod and Service
-//! CIDRs ([`ClusterNetwork`]) and picking free addresses in them
-//! ([`allocate`]). The API allocates Service cluster IPs with it, the
+//! The deterministic core of pod networking: IPAM, each cluster's pod and
+//! Service CIDRs ([`ClusterNetwork`]) and picking free addresses in them
+//! ([`allocate`]); what the Service proxy serves ([`proxy`]); what cluster
+//! DNS answers ([`dns`]); and the names of the host links ([`links`]). The API allocates Service cluster IPs with it, the
 //! kubelet pod IPs. What is allocated is not recorded here: callers derive
 //! the addresses in use from the objects in the store (Services'
 //! `clusterIPs`, live pods' `podIPs`), so snapshots and forks carry them.
 //!
 //! This crate is checked as a core crate (`scripts/check-core-deps.sh`):
-//! the privileged parts (bridge, veths, proxy, DNS; README §12.3 step 6)
-//! must live in a shell crate, not here.
+//! the privileged parts (netlink, nftables, sockets; README §12.3 step 6)
+//! live in `kubemu-env-real` and `kubemu-runtime`.
 //!
 //! IPv4 only, single-stack: a cluster has one pod and one Service CIDR.
+
+pub mod dns;
+pub mod links;
+pub mod proxy;
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -30,6 +35,10 @@ pub struct Cidr {
 impl Cidr {
     fn mask(&self) -> u32 {
         u32::MAX << (32 - self.prefix)
+    }
+
+    pub fn prefix(&self) -> u8 {
+        self.prefix
     }
 
     pub fn network(&self) -> Ipv4Addr {

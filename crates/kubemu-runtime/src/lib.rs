@@ -9,8 +9,10 @@
 //!
 //! - **Sandbox**: the pod's network, IPC and UTS namespaces pinned under
 //!   `<state>/clusters/<cluster>/pods/<uid>/ns`, with `lo` up; its
-//!   `/etc/hosts`, `hostname`, `resolv.conf`; `emptyDir` and
-//!   `DirectoryOrCreate` hostPath directories. No veth or IP yet (step 6).
+//!   `/etc/hosts`, `hostname`, `resolv.conf` (cluster DNS on the bridge
+//!   gateway, by `dnsPolicy`); `emptyDir` and `DirectoryOrCreate` hostPath
+//!   directories; `eth0` with the pod IP, one end of a veth whose host end
+//!   is on the cluster bridge ([`network`]), default route via the gateway.
 //! - **Containers**: image from [`kubemu_image`] (anonymous pulls), an
 //!   overlay rootfs, a config from [`spec`], run by libcontainer as a child
 //!   of the zygote, which reports its exit. Stops are SIGTERM, then
@@ -18,9 +20,11 @@
 //! - **Logs**: stdout and stderr in the kubelet's CRI format under
 //!   `<state>/clusters/<cluster>/logs/<ns>_<pod>_<uid>/<container>/<restartCount>.log`.
 //! - **Handlers**: `exec` in the container; `httpGet` and `tcpSocket` from
-//!   inside the pod's netns, to 127.0.0.1 unless a host is given; `grpc`
-//!   fails as unsupported.
+//!   the host to the pod IP unless a host is given, as the kubelet does;
+//!   `grpc` fails as unsupported.
+//! - **Services and DNS**: [`network`] (ADR 0003).
 
+pub mod network;
 pub mod spec;
 pub mod worker;
 
@@ -111,6 +115,7 @@ pub fn start_zygote(cfg: &Config) -> io::Result<Zygote> {
         "pods": cfg.pods_dir(),
         "containers": cfg.containers_dir(),
         "cgroup": Path::new(CGROUP_ROOT).join(cfg.cgroup().trim_start_matches('/')),
+        "pid": std::process::id(),
     });
     zygote::start(worker::handle, close.to_string().into_bytes())
 }
@@ -133,6 +138,9 @@ struct Ctr {
 #[derive(Debug)]
 struct Pod {
     pod: Value,
+    ip: String,
+    /// The host end of its veth, when it has a pod IP on the bridge.
+    veth: Option<String>,
     sandbox: SandboxState,
     containers: BTreeMap<String, Ctr>,
     /// Every libcontainer ID of this pod, for cleanup.
@@ -155,6 +163,8 @@ struct State {
 struct Inner {
     env: Env,
     cfg: Config,
+    net: network::Network,
+    next_veth: AtomicU64,
     store: OverlayStore,
     sock: AsyncFd<OwnedFd>,
     state: Mutex<State>,
@@ -515,11 +525,14 @@ impl Inner {
         handler: Value,
         timeout: Duration,
     ) -> HandlerOutcome {
-        let (id, spec) = {
+        let (id, spec, pod_ip) = {
             let s = self.lock();
             let Some(p) = s.pods.get(&uid) else {
                 return HandlerOutcome::Failure("no sandbox".into());
             };
+            // Probes go from the host to the pod IP, as the kubelet's; a
+            // pod without one on the bridge is probed inside its netns.
+            let pod_ip = p.veth.as_ref().map(|_| p.ip.clone());
             let Some(c) = p
                 .containers
                 .get(&container)
@@ -533,10 +546,23 @@ impl Inner {
                 .find(|c| c["name"] == container.as_str())
                 .cloned()
                 .unwrap_or(Value::Null);
-            (c.id.clone(), spec)
+            (c.id.clone(), spec, pod_ip)
         };
         let ms = timeout.as_millis().max(1) as u64;
-        let netns = self.cfg.pods_dir().join(&uid).join("ns").join("net");
+        let (netns, default_host) = match pod_ip {
+            Some(ip) => (Value::Null, ip),
+            None => (
+                json!(self.cfg.pods_dir().join(&uid).join("ns").join("net")),
+                "127.0.0.1".to_owned(),
+            ),
+        };
+        let host_of = |h: &Value| {
+            h["host"]
+                .as_str()
+                .filter(|h| !h.is_empty())
+                .unwrap_or(&default_host)
+                .to_owned()
+        };
         let req = if let Some(cmd) = handler["exec"]["command"].as_array() {
             json!({"op": "exec", "root": self.cfg.containers_dir(), "id": id, "args": cmd, "timeoutMs": ms})
         } else if let Some(h) = handler.get("httpGet") {
@@ -551,13 +577,13 @@ impl Inner {
             let Some(port) = port(&h["port"], &spec) else {
                 return HandlerOutcome::Failure(format!("unknown port {}", h["port"]));
             };
-            json!({"op": "probe", "netns": netns, "host": h["host"].as_str().filter(|h| !h.is_empty()).unwrap_or("127.0.0.1"),
+            json!({"op": "probe", "netns": netns, "host": host_of(h),
                    "port": port, "path": h["path"].as_str().unwrap_or("/"), "headers": h["httpHeaders"], "timeoutMs": ms})
         } else if let Some(t) = handler.get("tcpSocket") {
             let Some(port) = port(&t["port"], &spec) else {
                 return HandlerOutcome::Failure(format!("unknown port {}", t["port"]));
             };
-            json!({"op": "probe", "netns": netns, "host": t["host"].as_str().filter(|h| !h.is_empty()).unwrap_or("127.0.0.1"),
+            json!({"op": "probe", "netns": netns, "host": host_of(t),
                    "port": port, "timeoutMs": ms})
         } else if handler.get("grpc").is_some() {
             return HandlerOutcome::Failure("gRPC handlers are not supported by kubemu yet".into());
@@ -677,6 +703,7 @@ impl RealExecutor {
     pub fn new(
         zygote: Zygote,
         cfg: Config,
+        net: network::Network,
         env: Env,
         rt: Handle,
         changed: Arc<Notify>,
@@ -697,6 +724,8 @@ impl RealExecutor {
         let inner = Arc::new(Inner {
             env,
             cfg,
+            net,
+            next_veth: AtomicU64::new(0),
             store,
             sock,
             state: Mutex::default(),
@@ -715,6 +744,15 @@ impl WorkloadExecutor for RealExecutor {
         };
         let inner = &self.inner;
         let dir = inner.cfg.pods_dir().join(&uid);
+        let net = &inner.net;
+        let veth = ip
+            .parse()
+            .ok()
+            .filter(|ip| net.cluster.pod_cidr.contains(*ip))
+            .map(|_| {
+                let n = inner.next_veth.fetch_add(1, Ordering::Relaxed);
+                kubemu_net::links::veth(std::process::id(), n)
+            });
         {
             let mut s = inner.lock();
             if s.pods.contains_key(&uid) {
@@ -724,6 +762,8 @@ impl WorkloadExecutor for RealExecutor {
                 uid.clone(),
                 Pod {
                     pod: pod.clone(),
+                    ip: ip.to_owned(),
+                    veth: veth.clone(),
                     sandbox: SandboxState::Creating,
                     containers: BTreeMap::new(),
                     ids: Vec::new(),
@@ -740,7 +780,14 @@ impl WorkloadExecutor for RealExecutor {
                 dirs.push(PathBuf::from(p));
             }
         }
-        let req = json!({"op": "sandbox", "dir": dir, "hostname": spec::hostname(pod), "ip": ip, "dirs": dirs});
+        let resolv =
+            kubemu_net::dns::pod_resolv_conf(pod, net.gateway, &net.domain, &net.host_resolv);
+        let link = veth.map(|v| {
+            json!({"bridge": net.bridge, "veth": v, "gateway": net.gateway.to_string(),
+                   "prefix": net.cluster.pod_cidr.prefix()})
+        });
+        let req = json!({"op": "sandbox", "dir": dir, "hostname": spec::hostname(pod), "ip": ip,
+                         "dirs": dirs, "resolv": resolv, "network": link});
         let inner = Arc::clone(inner);
         self.rt.spawn(async move {
             let r = inner.call(req).await;
@@ -844,6 +891,18 @@ impl WorkloadExecutor for RealExecutor {
             .await;
             if let Err(e) = inner.call(req).await {
                 eprintln!("kubemu: removing a sandbox: {e}");
+            }
+            // The veth goes with the pod's netns; this is for a netns some
+            // process still holds.
+            if let Some(v) = p.veth {
+                let _ = tokio::task::spawn_blocking(move || {
+                    let mut rtnl = kubemu_env_real::netlink::Rtnl::open()?;
+                    match rtnl.link_index(&v)? {
+                        Some(i) => rtnl.delete_link(i),
+                        None => Ok(()),
+                    }
+                })
+                .await;
             }
         });
         self.inner.changed.notify_one();

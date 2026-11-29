@@ -7,6 +7,7 @@ use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use kubemu_env_real::netlink::Rtnl;
 use kubemu_env_real::{fs, linux};
 use libcontainer::container::Container;
 use libcontainer::container::builder::ContainerBuilder;
@@ -70,7 +71,10 @@ fn sandbox(r: &Value) -> Reply {
     let hosts = format!(
         "# Kubernetes-managed hosts file (kubemu).\n127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost ip6-loopback\n{ip}\t{hostname}\n"
     );
-    let resolv = fs::read(Path::new("/etc/resolv.conf")).unwrap_or_default();
+    let resolv = match r["resolv"].as_str() {
+        Some(r) => r.as_bytes().to_vec(),
+        None => fs::read(Path::new("/etc/resolv.conf")).unwrap_or_default(),
+    };
     for (f, b) in [
         ("hosts", hosts.into_bytes()),
         ("hostname", format!("{hostname}\n").into_bytes()),
@@ -81,9 +85,42 @@ fn sandbox(r: &Value) -> Reply {
     for d in r["dirs"].as_array().into_iter().flatten() {
         fs::create_dir_all(&path(d)).map_err(|e| err("volume directory", e))?;
     }
+    // Opened before unsharing, so it keeps working on the host's links.
+    let host = match r["network"].is_object() {
+        true => Some(Rtnl::open().map_err(|e| err("netlink", e))?),
+        false => None,
+    };
     linux::create_pod_namespaces(&dir.join("ns"), hostname)
         .map_err(|e| err("pod namespaces", e))?;
+    if let Some(host) = host {
+        pod_link(host, &r["network"], ip).map_err(|e| err("pod network", e))?;
+    }
     Ok((Value::Null, Vec::new()))
+}
+
+/// From inside the new pod netns: a veth with its host end on the
+/// bridge and `eth0` here, with the pod IP and a default route.
+fn pod_link(mut host: Rtnl, n: &Value, ip: &str) -> std::io::Result<()> {
+    let bad = |what: &str| std::io::Error::other(format!("bad {what}"));
+    let s = |k: &str| n[k].as_str().unwrap_or("");
+    let ip: std::net::Ipv4Addr = ip.parse().map_err(|_| bad("pod IP"))?;
+    let gw: std::net::Ipv4Addr = s("gateway").parse().map_err(|_| bad("gateway"))?;
+    let prefix = n["prefix"].as_u64().ok_or_else(|| bad("prefix"))? as u8;
+    let own_ns = fs::open(Path::new("/proc/self/ns/net"))?;
+    host.add_veth(s("veth"), "eth0", std::os::fd::AsFd::as_fd(&own_ns))?;
+    let missing = |l: &str| std::io::Error::other(format!("link {l} is missing"));
+    let bridge = host
+        .link_index(s("bridge"))?
+        .ok_or_else(|| missing(s("bridge")))?;
+    let veth = host
+        .link_index(s("veth"))?
+        .ok_or_else(|| missing(s("veth")))?;
+    host.set_up(veth, Some(bridge))?;
+    let mut pod = Rtnl::open()?;
+    let eth0 = pod.link_index("eth0")?.ok_or_else(|| missing("eth0"))?;
+    pod.add_addr(eth0, ip, prefix)?;
+    pod.set_up(eth0, None)?;
+    pod.add_default_route(gw)
 }
 
 /// The uid, gid and groups the container runs as, from the image's
@@ -273,7 +310,9 @@ fn exec(r: &Value) -> Reply {
 
 /// A `tcpSocket` or `httpGet` handler from inside the pod's netns.
 fn probe(r: &Value) -> Reply {
-    linux::enter_netns(&path(&r["netns"])).map_err(|e| err("netns", e))?;
+    if r["netns"].is_string() {
+        linux::enter_netns(&path(&r["netns"])).map_err(|e| err("netns", e))?;
+    }
     let addr: std::net::SocketAddr = format!(
         "{}:{}",
         r["host"].as_str().unwrap_or("127.0.0.1"),
@@ -358,4 +397,8 @@ fn close(r: &Value) {
         &path(&r["cgroup"]),
     );
     let _ = fs::remove_dir_all(&containers);
+    // The bridge, any veth left and the nftables table (ADR 0003).
+    if let Some(pid) = r["pid"].as_u64() {
+        let _ = crate::network::remove_owned(pid as u32);
+    }
 }

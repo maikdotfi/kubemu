@@ -136,6 +136,8 @@ pub mod process {
 #[cfg(feature = "zygote")]
 pub mod linux;
 #[cfg(feature = "zygote")]
+pub mod netlink;
+#[cfg(feature = "zygote")]
 pub mod zygote;
 
 /// File access for build scripts (`build.rs`), which run at compile time
@@ -194,6 +196,25 @@ pub mod net {
     /// Connects a non-blocking TCP stream (shell tests, clients).
     pub fn connect_tcp(addr: std::net::SocketAddr) -> std::io::Result<std::net::TcpStream> {
         let s = std::net::TcpStream::connect(addr)?;
+        s.set_nonblocking(true)?;
+        Ok(s)
+    }
+
+    /// A connected, non-blocking TCP stream, connecting within `timeout`
+    /// (blocking; the Service proxy calls it from `spawn_blocking`).
+    pub fn connect_tcp_timeout(
+        addr: std::net::SocketAddr,
+        timeout: std::time::Duration,
+    ) -> std::io::Result<std::net::TcpStream> {
+        let s = std::net::TcpStream::connect_timeout(&addr, timeout)?;
+        s.set_nonblocking(true)?;
+        Ok(s)
+    }
+
+    /// A bound, non-blocking UDP socket (cluster DNS), for
+    /// `tokio::net::UdpSocket::from_std`.
+    pub fn bind_udp(addr: std::net::SocketAddr) -> std::io::Result<std::net::UdpSocket> {
+        let s = std::net::UdpSocket::bind(addr)?;
         s.set_nonblocking(true)?;
         Ok(s)
     }

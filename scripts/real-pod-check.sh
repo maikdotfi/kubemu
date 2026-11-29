@@ -8,8 +8,12 @@
 # code; a server pod gets Ready through httpGet and tcpSocket probes and
 # shares an emptyDir; deleting a pod whose container ignores SIGTERM kills
 # it after the grace period; unsupported fields fail with
-# CreateContainerConfigError; and nothing (mounts, pod dirs, cgroups) is
-# left after the pods are deleted and after shutdown.
+# CreateContainerConfigError; pod networking (README §12.3 step 6, ADR
+# 0003): two pods reach each other by IP, a pod reaches a Service by DNS
+# name and by cluster IP, a NodePort works from the host, startup removes a
+# dead kubemu's links but not a running one's; and nothing (mounts, pod
+# dirs, cgroups, links) is left after the pods are deleted and after
+# shutdown.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -24,6 +28,13 @@ work=$(mktemp -d)
 state="$work/state"
 log="$work/up.log"
 export KUBECONFIG="$work/kubeconfig"
+# Run as root with the user's $HOME: keep kubectl's cache out of ~/.kube, or
+# it is left root-owned and breaks the unprivileged smoke test.
+export KUBECACHEDIR="$work/kube-cache"
+# A leftover of a kubemu that is gone: the startup sweep removes it.
+stale=4194301
+while kill -0 $stale 2>/dev/null; do stale=$((stale - 1)); done
+ip link add "kmu$stale" type dummy
 "$KUBEMU" up --executor real --state-dir "$state" --port 0 --cluster real \
   --kubeconfig "$KUBECONFIG" 2>"$log" &
 pid=$!
@@ -32,6 +43,8 @@ cleanup() {
   wait $pid 2>/dev/null || true
   # The zygote cleans up after the main process exits.
   for _ in $(seq 40); do pgrep -x kubemu-zygote >/dev/null || break; sleep 0.25; done
+  ip link del "kmu$stale" 2>/dev/null || true
+  [ -n "${pid2:-}" ] && kill -INT "$pid2" 2>/dev/null || true
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -60,7 +73,7 @@ spec:
   containers:
   - name: main
     image: $IMAGE
-    command: ["sh", "-c", "echo hello from \$(hostname); sleep 3; echo bye >&2"]
+    command: ["sh", "-c", "echo hello from \$(hostname); sleep 10; echo bye >&2"]
     readinessProbe: {exec: {command: ["true"]}, periodSeconds: 1}
 ---
 apiVersion: v1
@@ -113,6 +126,87 @@ wait_for 30 "web Ready" is web '{.status.conditions[?(@.type=="Ready")].status}'
 wait_for 10 "the emptyDir shared" grep -q shared "$state"/clusters/real/logs/default_web_*/stubborn/0.log
 expect "$(jp unsupported '{.status.containerStatuses[0].state.waiting.reason}')" CreateContainerConfigError "unsupported reason"
 
+# Pod networking.
+bridge=kmu$pid
+ip link show "$bridge" >/dev/null || fail "bridge $bridge missing"
+! ip link show "kmu$stale" >/dev/null 2>&1 || fail "the leftover kmu$stale was not swept"
+k apply -f - <<YAML
+apiVersion: v1
+kind: Pod
+metadata: {name: echo, labels: {app: echo}}
+spec:
+  terminationGracePeriodSeconds: 1 # httpd as PID 1 ignores SIGTERM
+  containers:
+  - name: http
+    image: $IMAGE
+    command: ["sh", "-c", "mkdir -p /www && echo echo-says-hi > /www/index.html && exec httpd -f -p 8080 -h /www"]
+    ports: [{name: http, containerPort: 8080}]
+    readinessProbe: {httpGet: {path: /, port: http}, periodSeconds: 1}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: echo}
+spec:
+  type: NodePort
+  selector: {app: echo}
+  ports: [{name: web, port: 80, targetPort: http, nodePort: 30480}]
+YAML
+wait_for 60 "echo Ready (readiness probe to the pod IP)" is echo '{.status.conditions[?(@.type=="Ready")].status}' True
+echo_ip=$(jp echo '{.status.podIP}')
+cluster_ip=$(k get svc echo -o jsonpath='{.spec.clusterIP}')
+[ -n "$echo_ip" ] && [ -n "$cluster_ip" ] || fail "echo has no pod IP ($echo_ip) or cluster IP ($cluster_ip)"
+svc_ready() { k get endpointslices -l kubernetes.io/service-name=echo -o jsonpath='{.items[*].endpoints[*].addresses[*]}' | grep -qw "$echo_ip"; }
+wait_for 20 "echo's EndpointSlice" svc_ready
+# The client is a second pod; each check prints its name, so the log says which one failed.
+k apply -f - <<YAML
+apiVersion: v1
+kind: Pod
+metadata: {name: client}
+spec:
+  restartPolicy: Never
+  containers:
+  - name: main
+    image: $IMAGE
+    command:
+    - sh
+    - -c
+    - |
+      set -e
+      cat /etc/resolv.conf
+      echo "my IP \$(hostname -i)"
+      wget -qO- -T 5 http://$echo_ip:8080/ | grep -q echo-says-hi && echo "pod IP ok"
+      wget -qO- -T 5 http://$cluster_ip/ | grep -q echo-says-hi && echo "cluster IP ok"
+      wget -qO- -T 5 http://echo.default.svc.cluster.local/ | grep -q echo-says-hi && echo "FQDN ok"
+      wget -qO- -T 5 http://echo/ | grep -q echo-says-hi && echo "short name ok"
+      if nslookup nope.default.svc.cluster.local >/dev/null 2>&1; then exit 7; fi
+      echo "NXDOMAIN ok"
+YAML
+client_done() { jp client '{.status.phase}' | grep -Eq 'Succeeded|Failed'; }
+wait_for 90 "client done" client_done
+clog=$(cat "$state"/clusters/real/logs/default_client_*/main/0.log)
+[ "$(jp client '{.status.phase}')" = Succeeded ] || fail "client checks failed: $clog"
+grep -q 'nameserver 10.64.0.1' <<<"$clog" || fail "client resolv.conf: $clog"
+grep -q 'search default.svc.cluster.local svc.cluster.local cluster.local' <<<"$clog" || fail "client resolv.conf: $clog"
+# The NodePort, from the host.
+body=$(curl -fsS --max-time 5 http://127.0.0.1:30480/) || fail "NodePort 30480 from the host"
+[ "$body" = echo-says-hi ] || fail "NodePort body: $body"
+
+# A second kubemu at the same time, with CIDRs of its own: its startup
+# sweep leaves the first's bridge alone, and it removes only its own.
+log2="$work/up2.log"
+"$KUBEMU" up --executor real --state-dir "$work/state2" --port 0 --cluster second \
+  --pod-cidr 10.90.0.0/16 --service-cidr 10.91.0.0/16 --kubeconfig "$work/kubeconfig2" 2>"$log2" &
+pid2=$!
+for _ in $(seq 100); do grep -q serving "$log2" && break; sleep 0.1; done
+grep -q serving "$log2" || { cat "$log2"; fail "the second kubemu did not start"; }
+ip link show "kmu$pid2" >/dev/null || fail "second bridge kmu$pid2 missing"
+ip link show "$bridge" >/dev/null || fail "the second kubemu removed $bridge"
+kill -INT $pid2; wait $pid2 || true
+gone2() { ! ip link show "kmu$pid2" >/dev/null 2>&1; }
+wait_for 10 "the second bridge removed" gone2
+ip link show "$bridge" >/dev/null || fail "$bridge removed with the second kubemu"
+pid2=
+
 # stubborn ignores SIGTERM: the delete ends with SIGKILL after the 3 s grace.
 start=$(date +%s)
 k delete pod web --wait=true --timeout=30s >/dev/null
@@ -129,6 +223,8 @@ wait_for 20 "mounts under $state removed" no_mounts
 kill -INT $pid
 wait $pid || true
 [ -z "$(ls -d /sys/fs/cgroup/kubemu-$pid 2>/dev/null)" ] || fail "cgroup kubemu-$pid left"
+no_links() { ! ip -o link show | grep -q "kmu${pid}[: v@]"; }
+wait_for 10 "links kmu$pid* removed after shutdown" no_links
 zygote_gone() { ! pgrep -x kubemu-zygote; }
 wait_for 10 "the zygote to exit after shutdown" zygote_gone
-echo "real pod check passed: run to completion, exit codes, logs, probes, emptyDir, SIGKILL after grace, cleanup"
+echo "real pod check passed: run to completion, exit codes, logs, probes, emptyDir, SIGKILL after grace, pod IPs, Service by DNS and cluster IP, NodePort, concurrent kubemus, cleanup"

@@ -181,11 +181,35 @@ fn up(o: Opts) -> ExitCode {
         eprintln!("kubemu up: --volume-dir must be absolute\n{UP_USAGE}");
         return ExitCode::from(2);
     }
+    // Pod networking (ADR 0003): this process's bridge, after a sweep of
+    // dead kubemu processes' links; then cluster DNS and the Service proxy.
+    let pod_net = if zygote.is_some() {
+        match kubemu_runtime::network::setup(net, "cluster.local") {
+            Ok(n) => Some(n),
+            Err(e) => {
+                eprintln!("kubemu up: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        None
+    };
+    let dataplane = match &pod_net {
+        Some(n) => match kubemu_runtime::network::start(env.clone(), n, rt.handle()) {
+            Ok(p) => Some(p),
+            Err(e) => {
+                eprintln!("kubemu up: {e}");
+                return ExitCode::FAILURE;
+            }
+        },
+        None => None,
+    };
     let executor_changed = Arc::new(tokio::sync::Notify::new());
     let executor: Box<dyn kubemu_controllers::kubelet::executor::WorkloadExecutor> = match zygote {
         Some(z) => match kubemu_runtime::RealExecutor::new(
             z,
             runtime_cfg.clone(),
+            pod_net.clone().expect("real mode has a pod network"),
             env.clone(),
             rt.handle().clone(),
             executor_changed.clone(),
@@ -206,6 +230,11 @@ fn up(o: Opts) -> ExitCode {
         executor,
     );
     controllers.push(Box::new(kubemu_scheduler::Scheduler::new(env.clone())));
+    if let Some(d) = dataplane {
+        controllers.push(Box::new(
+            kubemu_controllers::network::ServiceProxyController::new(Box::new(d)),
+        ));
+    }
     let mut manager = kubemu_controllers::Manager::new(controllers);
     let mut api = kubemu_api::Api::with_log_capacity(env, o.watch_log);
     api.add_cluster_with(&o.cluster, net);
@@ -240,10 +269,16 @@ fn up(o: Opts) -> ExitCode {
     );
     if o.real {
         eprintln!(
-            "kubemu: real containers on node {}-node (state in {}); not supported yet, and failing a container with CreateContainerConfigError: env valueFrom/envFrom, volumes other than emptyDir and hostPath (Secrets, ConfigMaps, projected service account tokens), RuntimeDefault seccomp, shareProcessNamespace; pods get no pod IP on an interface yet (step 6) and use the host's resolv.conf",
+            "kubemu: real containers on node {}-node (state in {}); not supported yet, and failing a container with CreateContainerConfigError: env valueFrom/envFrom, volumes other than emptyDir and hostPath (Secrets, ConfigMaps, projected service account tokens), RuntimeDefault seccomp, shareProcessNamespace",
             o.cluster,
             o.state_dir.display()
         );
+        if let Some(n) = &pod_net {
+            eprintln!(
+                "kubemu: pod network on bridge {} (gateway and cluster DNS {}, domain {}); Services are proxied in userspace on TCP only (UDP and SCTP ports are not), DNS answers A and CNAME over UDP only",
+                n.bridge, n.gateway, n.domain
+            );
+        }
     } else {
         eprintln!(
             "kubemu: WARNING: pods are simulated (SimExecutor on node {}-node): their lifecycle, probes and restarts are modelled but no containers run (--executor real runs them)",

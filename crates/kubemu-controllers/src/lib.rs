@@ -28,6 +28,9 @@
 //!   provisions dir-backed `hostPath` volumes under the cluster's volume
 //!   root (ADR 0018).
 //!
+//! - [`network::ServiceProxyController`]: the Service proxy's and cluster
+//!   DNS's plan, for a `Dataplane` (real pods only, ADR 0003).
+//!
 //! The scheduler lives in `kubemu-scheduler`.
 
 pub mod cronjob;
@@ -38,6 +41,7 @@ pub mod gc;
 pub mod job;
 pub mod kubelet;
 pub mod namespace;
+pub mod network;
 pub mod replicaset;
 pub mod serviceaccount;
 pub mod statefulset;

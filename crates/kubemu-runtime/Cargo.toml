@@ -16,6 +16,7 @@ kubemu-controllers.workspace = true
 kubemu-env.workspace = true
 kubemu-env-real = { workspace = true, features = ["zygote"] }
 kubemu-image.workspace = true
+kubemu-net.workspace = true
 libcontainer.workspace = true
 serde_json.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["io-util"] }

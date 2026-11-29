@@ -54,6 +54,13 @@ libcontainer = { version = "=0.8.0", default-features = false, features = ["v2"]
 # kubemu-env-real's zygote (ADR 0016): fork, signalfd and waitpid, which rustix does not wrap.
 libc = "0.2.191"
 ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
+# Cluster DNS messages (kubemu-net's core answers queries, ADR 0003); no resolver, no std random IDs.
+hickory-proto = { version = "0.26.4", default-features = false }
+# Pod networking in kubemu-env-real (ADR 0003): blocking rtnetlink for the bridge, veths, addresses
+# and routes; nftables messages are encoded by hand over netlink-sys.
+netlink-packet-core = "0.9.0"
+netlink-packet-route = "0.34.0"
+netlink-sys = { version = "0.9.0", default-features = false }
 
 
 [workspace.lints.rust]
