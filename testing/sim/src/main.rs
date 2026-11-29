@@ -39,7 +39,16 @@ fn main() -> ExitCode {
 
     let mut failed = 0u64;
     for seed in start..start + count {
-        let o = kubemu_sim::run(seed, &cfg);
+        // A panicking seed is a failing seed: report it and keep sweeping, so
+        // long (nightly) sweeps name it.
+        let Ok(o) = std::panic::catch_unwind(|| kubemu_sim::run(seed, &cfg)) else {
+            failed += 1;
+            eprintln!(
+                "FAIL seed={seed}: panicked (message above)\n  replay: kubemu-sim --seed {seed} --steps {}",
+                cfg.steps
+            );
+            continue;
+        };
         if !o.ok() {
             failed += 1;
             eprintln!(

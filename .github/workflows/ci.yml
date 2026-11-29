@@ -87,6 +87,16 @@ jobs:
       - name: informer harness
         run: mise run informer
 
+  privileged:
+    # Checks that need root (ADR 0004): hosted runners have passwordless sudo
+    # and a fresh VM per job. M2 steps 5-6 add the real executor and pod
+    # networking tests here, run with `sudo -E`.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: netns and veth pair
+        run: sudo -E scripts/privileged-check.sh
+
   bench:
     # Resource and latency budgets (README §4.4, testing/bench).
     runs-on: ubuntu-latest
