@@ -380,7 +380,7 @@ Open action items from a project review. Tick them off here as they land.
 - [ ] **Trace differential against kind** (§10). Every compatibility check so far compares against Go libraries; nothing compares whole responses or watch streams with a real kube-apiserver. Start with the smoke-test request sequences.
 - [ ] **Reference chart in `testing/corpus/`** (app + Postgres + ingress) now, so each M2 step can be measured against the exit criteria.
 - [x] **Property tests** exist only in `kubemu-store`. Add one for `kubemu_net::allocate` (never hands out an IP twice, never leaves the range) and use them for the step 2 controllers. *(Done: `kubemu-net` allocation; `testing/sim/tests/workloads.rs` for Deployment, ReplicaSet and StatefulSet through a `Manager` on `SimEnv`. It found a Deployment rollback that skipped scaling its ReplicaSet for a round, now fixed with a regression test.)*
-- [ ] **`testing/README.md` is stale**: it calls the sim "store-only" and lists only merge, JSON patch and SMP for the oracle.
+- [x] **`testing/README.md` is stale**: it calls the sim "store-only" and lists only merge, JSON patch and SMP for the oracle. *(Done.)*
 
 **Networking, before step 6**
 - [ ] **Default CIDRs collide across processes.** `ClusterNetwork::default_for(n)` counts clusters per process, so every `kubemu up` on a host gives its first cluster `10.64.0.0/16` and `10.128.0.0/16`, and ADR 0003's bridges `kmu<N>` get the same names. Startup removal of leftover `kmu*` links could delete another running kubemu's bridges, for example in parallel CI jobs. Make bridge names and default CIDRs unique per host, and clean up only links this process owns. Done when a test runs two `kubemu up` at once.
