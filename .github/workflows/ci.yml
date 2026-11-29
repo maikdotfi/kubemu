@@ -96,6 +96,16 @@ jobs:
       - uses: actions/checkout@v5
       - name: netns and veth pair
         run: sudo -E scripts/privileged-check.sh
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      # Image store (README §12.3 step 4, ADR 0005): rootful layer extraction
+      # (ownership, device nodes, trusted.overlay.opaque) and real pulls from
+      # registry.k8s.io and ghcr.io. Builds as the runner user, runs as root.
+      - name: kubemu-image tests, including root and network ones
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
+        run: cargo test -p kubemu-image -- --include-ignored
 
   bench:
     # Resource and latency budgets (README §4.4, testing/bench).

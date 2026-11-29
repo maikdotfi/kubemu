@@ -1,0 +1,854 @@
+//! The store end to end on OCI-layout fixtures built here: tars written with
+//! the `tar` crate, compressed three ways, in a multi-arch index.
+//!
+//! Tests marked `needs root` and `network` are run by CI's `privileged` job
+//! (`sudo -E`, ADR 0004): `cargo test -p kubemu-image -- --include-ignored`.
+
+use std::io::{Read, Write};
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use kubemu_env_real::fs;
+use kubemu_image::{
+    Credentials, Digest, Error, ImageStore, Mode, OciLayout, OverlayStore, Platform, PullPolicy,
+    Reference, Registry, Source, layer,
+};
+use serde_json::json;
+
+/// A fresh directory under the system temp dir, not `target/`: layers need a
+/// filesystem that allows whiteouts (0:0 character devices), which rules out
+/// overlayfs, and a workspace is often on overlayfs (containers, orbs).
+fn scratch(name: &str) -> PathBuf {
+    let who = if kubemu_env_real::process::is_root() {
+        "root"
+    } else {
+        "user"
+    };
+    let dir = fs::temp_dir().join(format!("kubemu-image-test-{name}-{who}"));
+    make_writable(&dir);
+    match fs::remove_dir_all(&dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => panic!("{}: {e}", dir.display()),
+        _ => {}
+    }
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// Layers hold read-only directories, which a non-root user cannot empty.
+fn make_writable(p: &Path) {
+    let Ok(m) = fs::symlink_metadata(p) else {
+        return;
+    };
+    if m.is_dir() {
+        fs::chmod(p, 0o755).unwrap();
+        for name in fs::read_dir_names(p).unwrap() {
+            make_writable(&p.join(name));
+        }
+    }
+}
+
+fn exists(p: &Path) -> bool {
+    fs::symlink_metadata(p).is_ok()
+}
+
+fn is_dir(p: &Path) -> bool {
+    fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())
+}
+
+fn env() -> kubemu_env::Env {
+    kubemu_env_real::real_env(None).0
+}
+
+// ---------------------------------------------------------------- fixtures
+
+struct Tar(tar::Builder<Vec<u8>>);
+
+impl Tar {
+    fn new() -> Self {
+        Self(tar::Builder::new(Vec::new()))
+    }
+
+    fn header(path: &str, kind: tar::EntryType, mode: u32) -> tar::Header {
+        let mut h = tar::Header::new_gnu();
+        // Raw bytes: the builder refuses the `..` paths hostile layers carry.
+        h.as_old_mut().name[..path.len()].copy_from_slice(path.as_bytes());
+        h.set_entry_type(kind);
+        h.set_mode(mode);
+        h.set_uid(1000);
+        h.set_gid(1001);
+        h.set_mtime(1_600_000_000);
+        h.set_size(0);
+        h
+    }
+
+    fn append(&mut self, mut h: tar::Header, data: &[u8]) -> &mut Self {
+        h.set_size(data.len() as u64);
+        h.set_cksum();
+        self.0.append(&h, data).unwrap();
+        self
+    }
+
+    fn dir(&mut self, path: &str, mode: u32) -> &mut Self {
+        self.append(Self::header(path, tar::EntryType::Directory, mode), b"")
+    }
+
+    fn file(&mut self, path: &str, data: &[u8], mode: u32) -> &mut Self {
+        self.append(Self::header(path, tar::EntryType::Regular, mode), data)
+    }
+
+    fn link(&mut self, kind: tar::EntryType, path: &str, target: &str) -> &mut Self {
+        let mut h = Self::header(path, kind, 0o777);
+        h.set_link_name_literal(target).unwrap();
+        self.append(h, b"")
+    }
+
+    fn device(&mut self, kind: tar::EntryType, path: &str, major: u32, minor: u32) -> &mut Self {
+        let mut h = Self::header(path, kind, 0o666);
+        h.set_device_major(major).unwrap();
+        h.set_device_minor(minor).unwrap();
+        self.append(h, b"")
+    }
+
+    /// A pax extended header applying to the next entry.
+    fn pax(&mut self, records: &[(&str, &[u8])]) -> &mut Self {
+        let mut data = Vec::new();
+        for (k, v) in records {
+            let body_len = k.len() + v.len() + 3; // ' ', '=', '\n'
+            let mut len = body_len + 1;
+            while len != body_len + len.to_string().len() {
+                len = body_len + len.to_string().len();
+            }
+            data.extend(format!("{len} {k}=").as_bytes());
+            data.extend(*v);
+            data.push(b'\n');
+        }
+        self.append(
+            Self::header("PaxHeaders/x", tar::EntryType::XHeader, 0o644),
+            &data,
+        )
+    }
+
+    fn finish(&mut self) -> Vec<u8> {
+        std::mem::replace(&mut self.0, tar::Builder::new(Vec::new()))
+            .into_inner()
+            .unwrap()
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Compression {
+    None,
+    Gzip,
+    Zstd,
+}
+
+fn compress(tar: &[u8], c: Compression) -> (Vec<u8>, &'static str) {
+    match c {
+        Compression::None => (tar.to_vec(), "application/vnd.oci.image.layer.v1.tar"),
+        Compression::Gzip => {
+            let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+            e.write_all(tar).unwrap();
+            (
+                e.finish().unwrap(),
+                "application/vnd.oci.image.layer.v1.tar+gzip",
+            )
+        }
+        Compression::Zstd => (
+            ruzstd::encoding::compress_to_vec(tar, ruzstd::encoding::CompressionLevel::Fastest),
+            "application/vnd.oci.image.layer.v1.tar+zstd",
+        ),
+    }
+}
+
+struct Layout {
+    root: PathBuf,
+    /// (platform, manifest descriptor) entries of the image index.
+    entries: Vec<serde_json::Value>,
+}
+
+impl Layout {
+    fn new(root: PathBuf) -> Self {
+        fs::write(
+            &root.join("oci-layout"),
+            br#"{"imageLayoutVersion":"1.0.0"}"#,
+        )
+        .unwrap();
+        fs::create_dir_all(&root.join("blobs/sha256")).unwrap();
+        Self {
+            root,
+            entries: Vec::new(),
+        }
+    }
+
+    fn blob(&self, bytes: &[u8]) -> Digest {
+        let d = Digest::of(bytes);
+        fs::write(&self.root.join("blobs/sha256").join(d.hex()), bytes).unwrap();
+        d
+    }
+
+    /// Adds an image for `platform` (`os/arch`); `config_diff_ids` overrides
+    /// the config's diff_ids. Returns the manifest digest.
+    fn image(
+        &mut self,
+        platform: &str,
+        layers: &[(Vec<u8>, Compression)],
+        config_diff_ids: Option<Vec<String>>,
+    ) -> Digest {
+        let mut descs = Vec::new();
+        let mut diff_ids = Vec::new();
+        for (tar, c) in layers {
+            let (blob, media_type) = compress(tar, *c);
+            let d = self.blob(&blob);
+            descs.push(
+                json!({"mediaType": media_type, "digest": d.to_string(), "size": blob.len()}),
+            );
+            diff_ids.push(Digest::of(tar).to_string());
+        }
+        let (os, arch) = platform.split_once('/').unwrap();
+        let config = json!({
+            "os": os, "architecture": arch,
+            "config": {"Entrypoint": ["/bin/sh"], "Env": ["PATH=/bin"], "User": "1000"},
+            "rootfs": {"type": "layers", "diff_ids": config_diff_ids.unwrap_or(diff_ids)},
+        })
+        .to_string();
+        let cd = self.blob(config.as_bytes());
+        let manifest = json!({
+            "schemaVersion": 2,
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "config": {"mediaType": "application/vnd.oci.image.config.v1+json", "digest": cd.to_string(), "size": config.len()},
+            "layers": descs,
+        })
+        .to_string();
+        let md = self.blob(manifest.as_bytes());
+        self.entries.push(json!({
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "digest": md.to_string(), "size": manifest.len(),
+            "platform": {"os": os, "architecture": arch},
+        }));
+        md
+    }
+
+    /// Writes the multi-arch index under `tag`. Returns the index digest.
+    fn tag(&self, tag: &str) -> Digest {
+        let index = json!({
+            "schemaVersion": 2,
+            "mediaType": "application/vnd.oci.image.index.v1+json",
+            "manifests": self.entries,
+        })
+        .to_string();
+        let d = self.blob(index.as_bytes());
+        let top = json!({
+            "schemaVersion": 2,
+            "manifests": [{
+                "mediaType": "application/vnd.oci.image.index.v1+json",
+                "digest": d.to_string(), "size": index.len(),
+                "annotations": {"org.opencontainers.image.ref.name": tag},
+            }],
+        });
+        fs::write(&self.root.join("index.json"), top.to_string().as_bytes()).unwrap();
+        d
+    }
+}
+
+/// Counts what the store asks its source for.
+#[derive(Clone, Default)]
+struct Counts {
+    manifests: Arc<AtomicUsize>,
+    blobs: Arc<AtomicUsize>,
+}
+
+struct Counting(OciLayout, Counts);
+
+impl Source for Counting {
+    fn manifest(
+        &self,
+        i: &Reference,
+        r: &str,
+        c: Option<&Credentials>,
+    ) -> Result<kubemu_image::source::Fetched, String> {
+        self.1.manifests.fetch_add(1, Ordering::SeqCst);
+        self.0.manifest(i, r, c)
+    }
+    fn blob(
+        &self,
+        i: &Reference,
+        d: &Digest,
+        c: Option<&Credentials>,
+    ) -> Result<Box<dyn Read + Send>, String> {
+        self.1.blobs.fetch_add(1, Ordering::SeqCst);
+        self.0.blob(i, d, c)
+    }
+}
+
+fn open_store(
+    root: &Path,
+    layout: &Path,
+    mode: Mode,
+    platform: Platform,
+) -> (OverlayStore, Counts) {
+    let counts = Counts::default();
+    let source = Counting(OciLayout::open(layout).unwrap(), counts.clone());
+    let store = OverlayStore::open(root, mode, platform, env(), Box::new(source)).unwrap();
+    (store, counts)
+}
+
+fn amd64() -> Platform {
+    Platform::new("linux", "amd64", None)
+}
+
+/// Base layer: a small filesystem.
+fn base_layer() -> Vec<u8> {
+    Tar::new()
+        .dir("./", 0o755)
+        .dir("bin/", 0o755)
+        .file("bin/sh", b"#!shell", 0o755)
+        .link(tar::EntryType::Symlink, "bin/ash", "sh")
+        .link(tar::EntryType::Link, "bin/sh2", "bin/sh")
+        .dir("etc/", 0o755)
+        .file("etc/passwd", b"root:x:0:0", 0o644)
+        .file("etc/gone", b"deleted above", 0o644)
+        .dir("opq/", 0o755)
+        .file("opq/old", b"hidden by the opaque dir above", 0o644)
+        .finish()
+}
+
+/// Upper layer: whiteouts, an opaque dir, metadata.
+fn upper_layer() -> Vec<u8> {
+    Tar::new()
+        .file("etc/.wh.gone", b"", 0o644)
+        .file("opq/.wh..wh..opq", b"", 0o644)
+        .file("opq/new", b"fresh", 0o644)
+        // Parent directory comes after its child, as some tools write them.
+        .file("ro/inside", b"x", 0o644)
+        .dir("ro/", 0o555)
+        .file("bin/su", b"setuid", 0o4755)
+        .pax(&[
+            ("SCHILY.xattr.user.kubemu", b"hello"),
+            ("mtime", b"1700000000.5"),
+        ])
+        .file("etc/passwd", b"root:x:0:0\nuser:x:1000:1000", 0o600)
+        .device(tar::EntryType::Fifo, "run/fifo", 0, 0)
+        .device(tar::EntryType::Char, "dev/null", 1, 3)
+        .file(".wh..wh.plnk", b"", 0o644)
+        .finish()
+}
+
+fn other_arch_layer() -> Vec<u8> {
+    Tar::new().file("arch", b"arm64", 0o644).finish()
+}
+
+/// A layout tagged `v1` with a linux/arm64 and a linux/amd64 image.
+fn fixture(dir: &Path) -> (Layout, Digest, Digest) {
+    let mut l = Layout::new(dir.join("layout"));
+    l.image(
+        "linux/arm64",
+        &[(other_arch_layer(), Compression::Gzip)],
+        None,
+    );
+    let manifest = l.image(
+        "linux/amd64",
+        &[
+            (base_layer(), Compression::Gzip),
+            (upper_layer(), Compression::Zstd),
+        ],
+        None,
+    );
+    let index = l.tag("v1");
+    (l, index, manifest)
+}
+
+fn layer_dir(store: &Path, tar: &[u8]) -> PathBuf {
+    store.join("layers/sha256").join(Digest::of(tar).hex())
+}
+
+fn xattr(p: &Path, name: &str) -> Option<Vec<u8>> {
+    fs::lgetxattr(p, name).unwrap()
+}
+
+// ------------------------------------------------------------------- tests
+
+#[test]
+fn pulls_the_host_image_from_a_multi_arch_index() {
+    let dir = scratch("pull");
+    let (l, index, manifest) = fixture(&dir);
+    let root = dir.join("store");
+    let (store, _) = open_store(&root, &l.root, Mode::Unprivileged, amd64());
+    let image = store
+        .ensure("example.com/app:v1", PullPolicy::IfNotPresent, None)
+        .unwrap();
+
+    assert_eq!(image.repo_digest, index);
+    assert_eq!(image.manifest_digest, manifest);
+    assert_eq!(image.config.entrypoint, ["/bin/sh"]);
+    assert_eq!(image.config.user.as_deref(), Some("1000"));
+    let (base, upper) = (
+        layer_dir(&root, &base_layer()),
+        layer_dir(&root, &upper_layer()),
+    );
+    // The arm64 layer was never fetched.
+    assert!(!exists(&layer_dir(&root, &other_arch_layer())));
+
+    // Base layer: links, contents, modes, mtimes.
+    let sh = fs::symlink_metadata(&base.join("bin/sh")).unwrap();
+    assert_eq!(sh.mode() & 0o7777, 0o755);
+    assert_eq!(sh.mtime(), 1_600_000_000);
+    assert_eq!(
+        sh.ino(),
+        fs::symlink_metadata(&base.join("bin/sh2")).unwrap().ino(),
+        "hard link"
+    );
+    assert_eq!(sh.nlink(), 2);
+    assert_eq!(
+        fs::read_link(&base.join("bin/ash")).unwrap(),
+        Path::new("sh")
+    );
+    assert_eq!(fs::read(&base.join("etc/gone")).unwrap(), b"deleted above");
+    assert_eq!(fs::symlink_metadata(&base).unwrap().mode() & 0o7777, 0o755);
+
+    // Upper layer: overlayfs form.
+    assert!(
+        layer::is_whiteout(&upper.join("etc/gone")).unwrap(),
+        "whiteout is a 0:0 char device"
+    );
+    assert!(!exists(&upper.join(".wh..wh.plnk")) && !exists(&upper.join("etc/.wh.gone")));
+    assert_eq!(
+        xattr(&upper.join("opq"), "user.overlay.opaque").as_deref(),
+        Some(&b"y"[..])
+    );
+    assert!(!exists(&upper.join("opq/.wh..wh..opq")));
+    assert_eq!(xattr(&base.join("opq"), "user.overlay.opaque"), None);
+    let passwd = fs::symlink_metadata(&upper.join("etc/passwd")).unwrap();
+    assert_eq!(
+        (passwd.mode() & 0o7777, passwd.mtime(), passwd.mtime_nsec()),
+        (0o600, 1_700_000_000, 500_000_000)
+    );
+    assert_eq!(
+        xattr(&upper.join("etc/passwd"), "user.kubemu").as_deref(),
+        Some(&b"hello"[..])
+    );
+    assert_eq!(
+        fs::symlink_metadata(&upper.join("bin/su")).unwrap().mode() & 0o7777,
+        0o4755
+    );
+    assert_eq!(
+        fs::symlink_metadata(&upper.join("ro")).unwrap().mode() & 0o7777,
+        0o555
+    );
+    assert_eq!(fs::read(&upper.join("ro/inside")).unwrap(), b"x");
+    assert!(
+        fs::symlink_metadata(&upper.join("run/fifo"))
+            .unwrap()
+            .file_type()
+            .is_fifo()
+    );
+    assert!(
+        !exists(&upper.join("dev/null")),
+        "no device nodes without root"
+    );
+
+    // The rootfs: topmost layer first, directories made, nothing mounted.
+    let rootfs = store.rootfs(&image, &dir.join("pod/c1")).unwrap();
+    assert_eq!(rootfs.lower, [upper.clone(), base.clone()]);
+    assert!(is_dir(&rootfs.upper) && is_dir(&rootfs.work) && is_dir(&rootfs.target));
+    assert_eq!(
+        rootfs.overlay_options(),
+        format!(
+            "lowerdir={}:{},upperdir={},workdir={},userxattr",
+            upper.display(),
+            base.display(),
+            rootfs.upper.display(),
+            rootfs.work.display()
+        )
+    );
+    store.remove_rootfs(&dir.join("pod/c1")).unwrap();
+    assert!(!exists(&dir.join("pod/c1")));
+
+    // Nothing left in progress.
+    assert!(fs::read_dir_names(&root.join("tmp")).unwrap().is_empty());
+    let version = String::from_utf8(fs::read(&root.join("version")).unwrap()).unwrap();
+    assert_eq!(version, r#"{"layerMode":"unprivileged","version":1}"#);
+}
+
+#[test]
+fn pull_policies() {
+    let dir = scratch("policy");
+    let (l, _, _) = fixture(&dir);
+    let root = dir.join("store");
+    let (store, counts) = open_store(&root, &l.root, Mode::Unprivileged, amd64());
+
+    let never = store.ensure("example.com/app:v1", PullPolicy::Never, None);
+    assert!(matches!(never, Err(Error::NotPresent(_))), "{never:?}");
+    let first = store
+        .ensure("example.com/app:v1", PullPolicy::IfNotPresent, None)
+        .unwrap();
+    // Index, manifest; config and two layers.
+    assert_eq!(
+        (
+            counts.manifests.load(Ordering::SeqCst),
+            counts.blobs.load(Ordering::SeqCst)
+        ),
+        (2, 3)
+    );
+
+    // Present: no fetches, from this store or a second process's.
+    let (again, counts2) = open_store(&root, &l.root, Mode::Unprivileged, amd64());
+    assert_eq!(
+        again
+            .ensure("example.com/app:v1", PullPolicy::IfNotPresent, None)
+            .unwrap(),
+        first
+    );
+    assert_eq!(
+        again
+            .ensure("example.com/app:v1", PullPolicy::Never, None)
+            .unwrap(),
+        first
+    );
+    assert_eq!(counts2.manifests.load(Ordering::SeqCst), 0);
+    // Always re-resolves the manifests but reuses stored blobs and layers.
+    assert_eq!(
+        again
+            .ensure("example.com/app:v1", PullPolicy::Always, None)
+            .unwrap(),
+        first
+    );
+    assert_eq!(
+        (
+            counts2.manifests.load(Ordering::SeqCst),
+            counts2.blobs.load(Ordering::SeqCst)
+        ),
+        (2, 0)
+    );
+
+    // A digest reference resolves without the tag.
+    let by_digest = format!("example.com/app@{}", first.repo_digest);
+    assert_eq!(
+        store
+            .ensure(&by_digest, PullPolicy::IfNotPresent, None)
+            .unwrap()
+            .manifest_digest,
+        first.manifest_digest
+    );
+
+    // Other references are independent.
+    assert!(matches!(
+        store.ensure("example.com/app:v2", PullPolicy::Never, None),
+        Err(Error::NotPresent(_))
+    ));
+    assert!(matches!(
+        store.ensure("Bad Ref", PullPolicy::Always, None),
+        Err(Error::InvalidReference(_))
+    ));
+}
+
+#[test]
+fn selects_another_platform() {
+    let dir = scratch("platform");
+    let (l, _, _) = fixture(&dir);
+    let root = dir.join("store");
+    let (store, _) = open_store(
+        &root,
+        &l.root,
+        Mode::Unprivileged,
+        Platform::new("linux", "aarch64", None),
+    );
+    let image = store
+        .ensure("example.com/app:v1", PullPolicy::Always, None)
+        .unwrap();
+    assert_eq!(
+        fs::read(&layer_dir(&root, &other_arch_layer()).join("arch")).unwrap(),
+        b"arm64"
+    );
+    assert_eq!(image.config.architecture, "arm64");
+    let (store, _) = open_store(
+        &dir.join("s390x"),
+        &l.root,
+        Mode::Unprivileged,
+        Platform::new("linux", "s390x", None),
+    );
+    let err = store
+        .ensure("example.com/app:v1", PullPolicy::Always, None)
+        .unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("no manifest for platform linux/s390x"),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_layer_used_twice_is_mounted_once_at_its_topmost_place() {
+    let dir = scratch("dup");
+    let mut l = Layout::new(dir.join("layout"));
+    let a = Tar::new().file("a", b"1", 0o644).finish();
+    let b = Tar::new().file("b", b"2", 0o644).finish();
+    l.image(
+        "linux/amd64",
+        &[
+            (a.clone(), Compression::None),
+            (b.clone(), Compression::Gzip),
+            (a.clone(), Compression::Zstd),
+        ],
+        None,
+    );
+    l.tag("v1");
+    let root = dir.join("store");
+    let (store, _) = open_store(&root, &l.root, Mode::Unprivileged, amd64());
+    let image = store
+        .ensure("x.io/dup:v1", PullPolicy::Always, None)
+        .unwrap();
+    let rootfs = store.rootfs(&image, &dir.join("c")).unwrap();
+    assert_eq!(rootfs.lower, [layer_dir(&root, &a), layer_dir(&root, &b)]);
+}
+
+#[test]
+fn rejects_corrupt_blobs_and_wrong_diff_ids_without_leaving_files() {
+    let dir = scratch("corrupt");
+    let mut l = Layout::new(dir.join("layout"));
+    let good = Tar::new().file("f", b"data", 0o644).finish();
+    l.image(
+        "linux/amd64",
+        &[(good.clone(), Compression::Gzip)],
+        Some(vec![Digest::of(b"other").to_string()]),
+    );
+    l.tag("bad-diffid");
+    let root = dir.join("store");
+    let (store, _) = open_store(&root, &l.root, Mode::Unprivileged, amd64());
+    let err = store
+        .ensure("x.io/a:bad-diffid", PullPolicy::Always, None)
+        .unwrap_err();
+    assert!(err.to_string().contains("but the config says"), "{err}");
+
+    // A blob whose bytes do not match its digest.
+    let mut l = Layout::new(dir.join("layout2"));
+    l.image("linux/amd64", &[(good.clone(), Compression::None)], None);
+    l.tag("v1");
+    let path = l.root.join("blobs/sha256").join(Digest::of(&good).hex());
+    fs::write(&path, b"tampered").unwrap();
+    let (store, _) = open_store(&root, &l.root, Mode::Unprivileged, amd64());
+    let err = store
+        .ensure("x.io/a:v1", PullPolicy::Always, None)
+        .unwrap_err();
+    assert!(
+        matches!(err, Error::Pull(_)) && err.to_string().contains("arrived as"),
+        "{err}"
+    );
+
+    assert!(fs::read_dir_names(&root.join("tmp")).unwrap().is_empty());
+    assert!(
+        fs::read_dir_names(&root.join("layers/sha256"))
+            .unwrap()
+            .is_empty()
+    );
+    assert!(!exists(
+        &root.join("blobs/sha256").join(Digest::of(&good).hex())
+    ));
+}
+
+#[test]
+fn layers_cannot_write_outside_their_directory() {
+    let dir = scratch("escape");
+    let outside = dir.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    let cases = [
+        Tar::new().file("../escaped", b"x", 0o644).finish(),
+        Tar::new()
+            .link(tar::EntryType::Symlink, "evil", outside.to_str().unwrap())
+            .file("evil/escaped", b"x", 0o644)
+            .finish(),
+        Tar::new()
+            .link(tar::EntryType::Symlink, "evil", "..")
+            .file("evil/escaped", b"x", 0o644)
+            .finish(),
+        Tar::new()
+            .link(tar::EntryType::Link, "hl", "../outside/x")
+            .finish(),
+    ];
+    for (i, tar) in cases.iter().enumerate() {
+        let dest = dir.join(format!("dest{i}"));
+        fs::create_dir_all(&dest).unwrap();
+        let err = layer::extract(&tar[..], &dest, Mode::Unprivileged).unwrap_err();
+        assert!(
+            err.to_string().contains("leaves the layer")
+                || err.to_string().contains("not a directory"),
+            "case {i}: {err}"
+        );
+    }
+    assert!(fs::read_dir_names(&outside).unwrap().is_empty());
+    assert!(!exists(&dir.join("escaped")));
+}
+
+#[test]
+fn a_later_entry_replaces_an_earlier_one() {
+    let dir = scratch("replace");
+    let tar = Tar::new()
+        .dir("x/", 0o755)
+        .file("x/child", b"1", 0o644)
+        .file("x", b"now a file", 0o644)
+        .file("y", b"file", 0o644)
+        .dir("y/", 0o700)
+        .finish();
+    let x = layer::extract(&tar[..], &dir, Mode::Unprivileged).unwrap();
+    assert_eq!(x.diff_id, Digest::of(&tar));
+    assert_eq!(fs::read(&dir.join("x")).unwrap(), b"now a file");
+    assert!(fs::symlink_metadata(&dir.join("y")).unwrap().is_dir());
+}
+
+#[test]
+fn the_store_keeps_its_layer_mode() {
+    let dir = scratch("mode");
+    let (l, _, _) = fixture(&dir);
+    let root = dir.join("store");
+    open_store(&root, &l.root, Mode::Unprivileged, amd64());
+    let err = OverlayStore::open(
+        &root,
+        Mode::Rootful,
+        amd64(),
+        env(),
+        Box::new(OciLayout::open(&l.root).unwrap()),
+    )
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("holds \"unprivileged\" layers"),
+        "{err}"
+    );
+    fs::write(
+        &root.join("version"),
+        br#"{"version":2,"layerMode":"unprivileged"}"#,
+    )
+    .unwrap();
+    let err = OverlayStore::open(
+        &root,
+        Mode::Unprivileged,
+        amd64(),
+        env(),
+        Box::new(OciLayout::open(&l.root).unwrap()),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("not supported"), "{err}");
+}
+
+#[test]
+#[ignore = "needs root (ADR 0004); CI's privileged job runs it with sudo"]
+fn rootful_extraction_keeps_ownership_devices_and_trusted_xattrs() {
+    assert!(kubemu_env_real::process::is_root(), "run as root: sudo -E");
+    let dir = scratch("rootful");
+    let (l, _, _) = fixture(&dir);
+    let root = dir.join("store");
+    let (store, _) = open_store(&root, &l.root, Mode::Rootful, amd64());
+    let image = store
+        .ensure("example.com/app:v1", PullPolicy::Always, None)
+        .unwrap();
+    let (base, upper) = (
+        layer_dir(&root, &base_layer()),
+        layer_dir(&root, &upper_layer()),
+    );
+
+    let sh = fs::symlink_metadata(&base.join("bin/sh")).unwrap();
+    assert_eq!((sh.uid(), sh.gid()), (1000, 1001));
+    let ash = fs::symlink_metadata(&base.join("bin/ash")).unwrap();
+    assert_eq!((ash.uid(), ash.gid()), (1000, 1001), "lchown, not chown");
+    let root_dir = fs::symlink_metadata(&base).unwrap();
+    assert_eq!(
+        (root_dir.uid(), root_dir.gid()),
+        (1000, 1001),
+        "the ./ entry"
+    );
+    // setuid survives the chown that would clear it.
+    let su = fs::symlink_metadata(&upper.join("bin/su")).unwrap();
+    assert_eq!((su.mode() & 0o7777, su.uid()), (0o4755, 1000));
+    let null = fs::symlink_metadata(&upper.join("dev/null")).unwrap();
+    assert!(null.file_type().is_char_device());
+    assert_eq!(null.rdev(), (1 << 8) | 3);
+    assert!(layer::is_whiteout(&upper.join("etc/gone")).unwrap());
+    let gone = fs::symlink_metadata(&upper.join("etc/gone")).unwrap();
+    assert_eq!(
+        (gone.uid(), gone.mode() & 0o7777),
+        (0, 0),
+        "whiteouts are root's, mode 0"
+    );
+    assert_eq!(
+        xattr(&upper.join("opq"), "trusted.overlay.opaque").as_deref(),
+        Some(&b"y"[..])
+    );
+    assert_eq!(xattr(&upper.join("opq"), "user.overlay.opaque"), None);
+    assert_eq!(
+        xattr(&upper.join("etc/passwd"), "user.kubemu").as_deref(),
+        Some(&b"hello"[..])
+    );
+    assert!(!store.rootfs(&image, &dir.join("c")).unwrap().userxattr);
+
+    // trusted.* xattrs from the tar, which only root may set.
+    let tar = Tar::new()
+        .pax(&[("SCHILY.xattr.trusted.kubemu", b"t")])
+        .file("f", b"", 0o644)
+        .device(tar::EntryType::Block, "blk", 7, 0)
+        .finish();
+    let dest = dir.join("x");
+    fs::create_dir_all(&dest).unwrap();
+    layer::extract(&tar[..], &dest, Mode::Rootful).unwrap();
+    assert_eq!(
+        xattr(&dest.join("f"), "trusted.kubemu").as_deref(),
+        Some(&b"t"[..])
+    );
+    assert!(
+        fs::symlink_metadata(&dest.join("blk"))
+            .unwrap()
+            .file_type()
+            .is_block_device()
+    );
+}
+
+#[test]
+#[ignore = "network: pulls from registry.k8s.io and ghcr.io; CI's privileged job runs it"]
+fn pulls_from_real_registries() {
+    let dir = scratch("registry");
+    let mode = if kubemu_env_real::process::is_root() {
+        Mode::Rootful
+    } else {
+        Mode::Unprivileged
+    };
+    let store = OverlayStore::open(
+        dir.join("store"),
+        mode,
+        Platform::host(),
+        env(),
+        Box::new(Registry::new()),
+    )
+    .unwrap();
+
+    // Anonymous, redirected to Artifact Registry, a Docker manifest list.
+    let pause = store
+        .ensure("registry.k8s.io/pause:3.10", PullPolicy::Always, None)
+        .unwrap();
+    assert_eq!(pause.config.entrypoint, ["/pause"]);
+    let rootfs = store.rootfs(&pause, &dir.join("pause")).unwrap();
+    assert!(
+        rootfs.lower.iter().any(|l| exists(&l.join("pause"))),
+        "{rootfs:?}"
+    );
+
+    // Anonymous bearer token (ghcr.io), pinned by digest.
+    let busybox = "ghcr.io/containerd/busybox:1.36";
+    let image = store
+        .ensure(busybox, PullPolicy::IfNotPresent, None)
+        .unwrap();
+    let pinned = format!("ghcr.io/containerd/busybox@{}", image.repo_digest);
+    let again = store.ensure(&pinned, PullPolicy::Always, None).unwrap();
+    assert_eq!(again.manifest_digest, image.manifest_digest);
+    let rootfs = store.rootfs(&image, &dir.join("busybox")).unwrap();
+    let has_busybox = rootfs.lower.iter().any(|l| exists(&l.join("bin/busybox")));
+    assert!(has_busybox, "{rootfs:?}");
+
+    // Unknown tags and repositories fail as pull errors.
+    let err = store
+        .ensure(
+            "ghcr.io/containerd/busybox:no-such-tag",
+            PullPolicy::Always,
+            None,
+        )
+        .unwrap_err();
+    assert!(matches!(err, Error::Pull(_)), "{err}");
+}

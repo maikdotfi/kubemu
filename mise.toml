@@ -88,11 +88,16 @@ run = [
   "mv target/baseline.json testing/bench/baseline.json",
 ]
 
+[tasks.image]
+description = "kubemu-image tests including real pulls and rootful extraction (needs network and sudo; CI's privileged job)"
+env = { CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER = "sudo -E" }
+run = "cargo test -p kubemu-image -- --include-ignored"
+
 [tasks.pins]
 description = "Check that all Kubernetes pins target one minor (ADR 0007)"
 run = "scripts/check-k8s-pins.sh"
 
 [tasks.ci]
 description = "Everything the PR pipeline runs locally"
-depends = ["lint", "test", "oracle", "pins", "core-deps", "fuzz", "openapi-v2-pb-check", "smoke", "informer", "bench"]
+depends = ["lint", "test", "oracle", "pins", "core-deps", "fuzz", "openapi-v2-pb-check", "smoke", "informer", "bench", "image"]
 run = "cargo run -q -p kubemu-sim -- --seeds 1000 --check-determinism"

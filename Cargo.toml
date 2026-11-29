@@ -40,6 +40,14 @@ proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 futures-util = { version = "0.3.34", default-features = false }
+# Image store (kubemu-image, ADR 0005): digests, layer tarballs and their compression, all pure Rust.
+sha2 = "0.11.2"
+tar = { version = "0.4.46", default-features = false }
+flate2 = "1.1.11"
+ruzstd = "0.9.1"
+# kubemu-env-real only: syscalls std lacks (mknod, xattrs, utimensat, geteuid) and the registry HTTP client.
+rustix = { version = "1.1.6", features = ["fs", "process"] }
+ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
 
 
 [workspace.lints.rust]

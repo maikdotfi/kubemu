@@ -125,6 +125,12 @@ pub mod process {
     pub fn sleep(d: std::time::Duration) {
         std::thread::sleep(d);
     }
+
+    /// Whether this process runs as root (effective UID 0), which privileged
+    /// paths such as rootful layer extraction need (ADR 0004).
+    pub fn is_root() -> bool {
+        rustix::process::geteuid().is_root()
+    }
 }
 
 /// File access for build scripts (`build.rs`), which run at compile time
@@ -205,12 +211,231 @@ pub mod net {
     }
 }
 
-/// Files the CLI writes for the user (kubeconfigs).
+/// Files: what the CLI writes for the user (kubeconfigs), and the primitives
+/// the image store (`kubemu-image`, ADR 0005) builds its layer store and layer
+/// extraction from. Callers use the returned `File` handles only as
+/// `Read`/`Write`.
 pub mod fs {
-    pub fn write(path: &std::path::Path, contents: &[u8]) -> std::io::Result<()> {
+    use std::ffi::OsString;
+    use std::fs::File;
+    use std::io;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+    use std::path::Path;
+
+    /// Writes `contents`, creating parent directories.
+    pub fn write(path: &Path, contents: &[u8]) -> io::Result<()> {
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir)?;
         }
         std::fs::write(path, contents)
+    }
+
+    /// The system temporary directory (`$TMPDIR`, else `/tmp`).
+    pub fn temp_dir() -> std::path::PathBuf {
+        std::env::temp_dir()
+    }
+
+    pub fn read(path: &Path) -> io::Result<Vec<u8>> {
+        std::fs::read(path)
+    }
+
+    /// Opens a file for reading.
+    pub fn open(path: &Path) -> io::Result<File> {
+        File::open(path)
+    }
+
+    /// Creates a file for writing; fails if anything exists at `path`.
+    pub fn create_new(path: &Path, mode: u32) -> io::Result<File> {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(mode)
+            .open(path)
+    }
+
+    /// Creates one directory (the parent must exist).
+    pub fn create_dir(path: &Path, mode: u32) -> io::Result<()> {
+        std::fs::DirBuilder::new().mode(mode).create(path)
+    }
+
+    pub fn create_dir_all(path: &Path) -> io::Result<()> {
+        std::fs::create_dir_all(path)
+    }
+
+    pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
+        std::fs::rename(from, to)
+    }
+
+    pub fn remove_file(path: &Path) -> io::Result<()> {
+        std::fs::remove_file(path)
+    }
+
+    pub fn remove_dir_all(path: &Path) -> io::Result<()> {
+        std::fs::remove_dir_all(path)
+    }
+
+    /// `lstat`: does not follow a final symlink.
+    pub fn symlink_metadata(path: &Path) -> io::Result<std::fs::Metadata> {
+        std::fs::symlink_metadata(path)
+    }
+
+    /// Entry names of a directory, sorted.
+    pub fn read_dir_names(path: &Path) -> io::Result<Vec<OsString>> {
+        let mut names = std::fs::read_dir(path)?
+            .map(|e| e.map(|e| e.file_name()))
+            .collect::<io::Result<Vec<_>>>()?;
+        names.sort();
+        Ok(names)
+    }
+
+    pub fn read_link(path: &Path) -> io::Result<std::path::PathBuf> {
+        std::fs::read_link(path)
+    }
+
+    pub fn symlink(target: &Path, link: &Path) -> io::Result<()> {
+        std::os::unix::fs::symlink(target, link)
+    }
+
+    pub fn hard_link(original: &Path, link: &Path) -> io::Result<()> {
+        std::fs::hard_link(original, link)
+    }
+
+    /// Kinds of special file [`mknod`] creates.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum NodeKind {
+        Char,
+        Block,
+        Fifo,
+    }
+
+    /// Creates a device node or FIFO. Device nodes need `CAP_MKNOD`, except
+    /// a character device 0:0 (an overlayfs whiteout) on Linux 5.8+.
+    pub fn mknod(path: &Path, kind: NodeKind, mode: u32, major: u32, minor: u32) -> io::Result<()> {
+        use rustix::fs::{CWD, FileType, Mode, makedev, mknodat};
+        let ft = match kind {
+            NodeKind::Char => FileType::CharacterDevice,
+            NodeKind::Block => FileType::BlockDevice,
+            NodeKind::Fifo => FileType::Fifo,
+        };
+        mknodat(
+            CWD,
+            path,
+            ft,
+            Mode::from_raw_mode(mode & 0o7777),
+            makedev(major, minor),
+        )
+        .map_err(io::Error::from)
+    }
+
+    /// `lchown`: changes the owner of a symlink itself, not its target.
+    pub fn lchown(path: &Path, uid: u32, gid: u32) -> io::Result<()> {
+        std::os::unix::fs::lchown(path, Some(uid), Some(gid))
+    }
+
+    /// `chmod`, including setuid, setgid and sticky bits. Follows symlinks,
+    /// so callers skip it for them.
+    pub fn chmod(path: &Path, mode: u32) -> io::Result<()> {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode & 0o7777))
+    }
+
+    /// Sets access and modification time without following a final symlink.
+    pub fn set_mtime_nofollow(path: &Path, secs: i64, nanos: u32) -> io::Result<()> {
+        use rustix::fs::{AtFlags, CWD, Timespec, Timestamps, utimensat};
+        let t = Timespec {
+            tv_sec: secs,
+            tv_nsec: nanos.into(),
+        };
+        let times = Timestamps {
+            last_access: t,
+            last_modification: t,
+        };
+        utimensat(CWD, path, &times, AtFlags::SYMLINK_NOFOLLOW).map_err(io::Error::from)
+    }
+
+    /// `lsetxattr`. `trusted.*` names need `CAP_SYS_ADMIN`.
+    pub fn lsetxattr(path: &Path, name: &str, value: &[u8]) -> io::Result<()> {
+        rustix::fs::lsetxattr(path, name, value, rustix::fs::XattrFlags::empty())
+            .map_err(io::Error::from)
+    }
+
+    /// `lgetxattr`; `None` when the attribute is not set.
+    pub fn lgetxattr(path: &Path, name: &str) -> io::Result<Option<Vec<u8>>> {
+        let mut buf = vec![0u8; 64 * 1024];
+        match rustix::fs::lgetxattr(path, name, &mut buf[..]) {
+            Ok(n) => {
+                buf.truncate(n);
+                Ok(Some(buf))
+            }
+            Err(rustix::io::Errno::NODATA) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+}
+
+/// A blocking HTTPS client for registry pulls (`kubemu-image`, ADR 0005).
+/// Callers run it off the async runtime (`spawn_blocking`).
+#[cfg(feature = "http")]
+pub mod http {
+    use std::io::{self, Read};
+    use std::time::Duration;
+
+    /// A response with its status, headers (names lowercased, in order) and
+    /// a streaming body.
+    pub struct Response {
+        pub status: u16,
+        pub headers: Vec<(String, String)>,
+        pub body: Box<dyn Read + Send>,
+    }
+
+    impl std::fmt::Debug for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_struct("Response")
+                .field("status", &self.status)
+                .field("headers", &self.headers)
+                .finish_non_exhaustive()
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct Client(ureq::Agent);
+
+    impl Client {
+        /// Follows up to 10 redirects, forwarding `Authorization` only to the
+        /// same host (registries redirect blobs to object storage); honours
+        /// the `*_PROXY` environment variables. Non-2xx statuses are returned
+        /// as responses, not errors.
+        pub fn new(user_agent: &str) -> Self {
+            let config = ureq::Agent::config_builder()
+                .http_status_as_error(false)
+                .max_redirects(10)
+                .redirect_auth_headers(ureq::config::RedirectAuthHeaders::SameHost)
+                .user_agent(user_agent)
+                .timeout_connect(Some(Duration::from_secs(30)))
+                .timeout_recv_response(Some(Duration::from_secs(60)))
+                .build();
+            Self(config.into())
+        }
+
+        pub fn get(&self, url: &str, headers: &[(&str, &str)]) -> io::Result<Response> {
+            let mut req = self.0.get(url);
+            for (k, v) in headers {
+                req = req.header(*k, *v);
+            }
+            let res = req.call().map_err(|e| match e {
+                ureq::Error::Io(e) => e,
+                e => io::Error::other(e),
+            })?;
+            let status = res.status().as_u16();
+            let headers = res
+                .headers()
+                .iter()
+                .filter_map(|(k, v)| Some((k.as_str().to_owned(), v.to_str().ok()?.to_owned())))
+                .collect();
+            Ok(Response {
+                status,
+                headers,
+                body: Box::new(res.into_body().into_reader()),
+            })
+        }
     }
 }

@@ -12,3 +12,10 @@ workspace = true
 
 [dependencies]
 kubemu-env.workspace = true
+rustix.workspace = true
+ureq = { workspace = true, optional = true }
+
+[features]
+# Blocking HTTPS client for registry pulls (kubemu-image). Off by default so
+# crates that don't pull images don't build a TLS stack.
+http = ["dep:ureq"]

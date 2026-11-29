@@ -1,6 +1,6 @@
 [package]
 name = "kubemu-image"
-description = "Registry client, content-addressed layer store, EROFS/overlay assembly"
+description = "Registry client, content-addressed layer store, overlay rootfs assembly (ADR 0005)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,3 +9,12 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+kubemu-env.workspace = true
+kubemu-env-real = { workspace = true, features = ["http"] }
+serde_json.workspace = true
+sha2.workspace = true
+tar.workspace = true
+flate2.workspace = true
+ruzstd.workspace = true
