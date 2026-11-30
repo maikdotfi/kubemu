@@ -21,7 +21,9 @@
 //! Lookups differ from Go's struct-tag lookups in one unreachable case:
 //! Go treats any pointer field (`*metav1.Time`, `*int32`) as a list when
 //! both sides hold one there. The apiserver's original is a typed object,
-//! so it never holds a list at a non-list field.
+//! so it never holds a list at a non-list field. The exception is a struct
+//! OpenAPI gives no properties (an empty struct, `RawExtension`), which
+//! holds anything; there an optional field is taken to be a pointer.
 //!
 //! One deliberate difference: Go walks patch maps in random order. Results
 //! depend on the order only when a patch has both `$deleteFromPrimitiveList/k`
@@ -193,6 +195,12 @@ fn lookup_slice(meta: Meta, key: &str) -> R<(Meta, PatchMeta)> {
         Ty::Array(_) => Ok((field.items(), pm)),
         // `[]byte`: a slice of scalars.
         Ty::String if field.format() == Some("byte") => Ok((None, pm)),
+        // A struct with no OpenAPI properties (`*SingleDisruptionMode`,
+        // `*runtime.RawExtension`) behind a pointer: Go looks through the
+        // pointer and takes the struct as the element type. Optional fields
+        // are the pointers; required ones (`runtime.RawExtension` values)
+        // are not.
+        Ty::Any if !meta.is_some_and(|s| s.required().contains(&key)) => Ok((Some(field), pm)),
         _ => err("expected slice or array type"),
     }
 }
@@ -1093,6 +1101,26 @@ mod tests {
 
     fn smp(original: Value, patch: Value) -> R<Value> {
         strategic_merge_patch(&original, &patch, pod())
+    }
+
+    /// Lists at fields OpenAPI types as property-less objects: Go replaces
+    /// them behind a pointer (`*SingleDisruptionMode`, #17) and refuses
+    /// them in a value (`runtime.RawExtension`).
+    #[test]
+    fn lists_at_empty_struct_fields() {
+        let job = resource("batch", "v1", "jobs").unwrap().schema();
+        let at = |v| json!({"spec": {"scheduling": {"disruptionMode": {"single": v}}}});
+        assert_eq!(
+            strategic_merge_patch(&at(json!([null, 96])), &at(json!(["x"])), job),
+            Ok(at(json!(["x"])))
+        );
+        let rev = resource("apps", "v1", "controllerrevisions")
+            .unwrap()
+            .schema();
+        assert_eq!(
+            strategic_merge_patch(&json!({"data": [1]}), &json!({"data": [2]}), rev),
+            err("expected slice or array type")
+        );
     }
 
     #[test]

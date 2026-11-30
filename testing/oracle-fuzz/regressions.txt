@@ -18,3 +18,7 @@ service 20787192331  # the same, refused with an unavailable health check node p
 networking 20787127804  # a stored wildcard rule with a non-DNS-1035 service name did not lift the new wildcard rules' checks (#12)
 networking 20787668206  # the same (#13)
 networking 20787938684  # the same, hiding a '%' in a resource backend name (#14)
+smp 20787065098  # a list at Job spec.scheduling.disruptionMode.single, a pointer to an empty struct, failed with "expected slice or array type" (#17)
+smp 20787419062  # the same (#17)
+smp 20787546374  # the same (#17)
+smp 20787998582  # the same (#17)
