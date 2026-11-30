@@ -36,7 +36,10 @@ pub const UNPORTED: &[(&str, &str)] = &[
         "Pod",
         "updates: node affinity changes of gated pods; upstream's go-cmp diff in the message",
     ),
-    ("Pod", "AppArmor and seccomp annotations; mirror pods need spec.nodeName"),
+    (
+        "Pod",
+        "AppArmor and seccomp annotations; mirror pods need spec.nodeName",
+    ),
     ("Pod", "init and ephemeral containers"),
     ("Pod", "probes, lifecycle hooks, security contexts"),
     ("Pod", "volume sources' own fields; volume devices; subPath"),
