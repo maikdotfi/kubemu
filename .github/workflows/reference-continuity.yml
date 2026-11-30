@@ -33,10 +33,12 @@ jobs:
       - name: kubemu
         run: |
           cargo build -q --release -p kubemu-cli
-          sudo -E KUBEMU=target/release/kubemu KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" \
+          sudo KUBEMU=target/release/kubemu KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" \
             scripts/reference-continuity.sh kubemu ${{ inputs.runs }}
       - name: kind
-        run: scripts/reference-continuity.sh kind ${{ inputs.runs }}
+        run: |
+          sudo KIND="$(mise which kind)" KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" \
+            scripts/reference-continuity.sh kind ${{ inputs.runs }}
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@v4

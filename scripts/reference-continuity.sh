@@ -8,22 +8,26 @@
 #   by /info); after the rollout, /info serves the new setting, the row reads
 #   back and the Service's UID and IP are unchanged.
 #
+# Both as root (kubemu's real executor needs it; the memory sampler reads
+# every process's smaps_rollup), with the tools pinned in mise.toml:
 #   cargo build -q --release -p kubemu-cli
-#   sudo -E KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" scripts/reference-continuity.sh kubemu [RUNS]
-#   scripts/reference-continuity.sh kind [RUNS]          # Docker; uses kind from mise
+#   sudo KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" scripts/reference-continuity.sh kubemu [RUNS]
+#   sudo KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" KIND="$(mise which kind)" scripts/reference-continuity.sh kind [RUNS]
 #
 # Each run gets a fresh cluster (kubemu: a new `kubemu up --executor real`
 # on a shared --state-dir, so pulled images stay cached; kind: a new
 # cluster with the images loaded from the host's Docker and ingress-nginx
 # installed). One untimed priming run first fills the image caches, then
-# RUNS (default 3) warm runs. Per run, in ms unless noted:
+# RUNS (default 3) warm runs. Per run, in ms (monotonic clock) unless noted:
 #   cluster_ready  start of the cluster until it can take the app: API up
 #                  and the ingress controller serving (kind: plus image load)
 #   app_ready      `helm install` until /info answers through the ingress
 #   upgrade        `helm upgrade` until every assertion after it passed
 #   total          start of the cluster until the last assertion
-#   peak_mem_mib   peak host memory in use (MemTotal - MemAvailable, 0.2 s
-#                  samples) above what the host used before the run
+#   peak_mem_mib   peak of the summed PSS of every process on the host
+#                  (0.5 s samples) above the sum before the first run: kubemu,
+#                  its pods, or kind's node with dockerd and containerd;
+#                  kernel memory and page cache are not counted
 #   reset          tearing the cluster down (the isolation cost per run)
 # Results go to stdout and to target/reference-continuity/TARGET.txt.
 set -euo pipefail
@@ -32,13 +36,11 @@ cd "$(dirname "$0")/.."
 target=${1:-}
 runs=${2:-3}
 case $target in
-  kubemu)
-    [[ $(id -u) == 0 ]] || { echo "kubemu needs root: sudo -E $0 kubemu" >&2; exit 1; }
-    KUBEMU=${KUBEMU:-target/release/kubemu}
-    ;;
+  kubemu) KUBEMU=${KUBEMU:-target/release/kubemu} ;;
   kind) KIND=${KIND:-$(mise which kind)} ;;
   *) echo "usage: $0 kubemu|kind [RUNS]" >&2; exit 2 ;;
 esac
+[[ $(id -u) == 0 ]] || { echo "needs root: sudo $0 $target" >&2; exit 1; }
 KUBECTL=${KUBECTL:-$(mise which kubectl)}
 HELM=${HELM:-$(mise which helm)}
 CHART=testing/corpus/reference-app
@@ -72,8 +74,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-now() { date +%s%3N; }
-mem_used_kib() { awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END {print t - a}' /proc/meminfo; }
+# ms since boot: monotonic, unlike date (CI runners' clocks get stepped).
+now() { awk '{ printf "%d", $1 * 1000 }' /proc/uptime; }
+mem_used_kib() { cat /proc/[0-9]*/smaps_rollup 2>/dev/null | awk '/^Pss:/ { s += $2 } END { print s }'; }
 k() { "$KUBECTL" "$@"; }
 fail() {
   echo "CONTINUITY FAIL ($target): $*"
@@ -137,14 +140,17 @@ start_cluster() {
 
 run_once() {
   local run=$1 cache=$2
-  local mem0 t0 t1 t2 t3 t4 t5
-  mem0=$(mem_used_kib)
+  local t0 t1 t2 t3 t4 t5
   echo "$mem0" >"$work/peak"
-  (while :; do
-    m=$(mem_used_kib)
-    ((m > $(cat "$work/peak"))) && echo "$m" >"$work/peak"
-    sleep 0.2
-  done) &
+  (
+    set +e
+    peak=$mem0
+    while :; do
+      m=$(mem_used_kib)
+      [[ $m =~ ^[0-9]+$ ]] && ((m > peak)) && peak=$m && echo "$peak" >"$work/peak"
+      sleep 0.5
+    done
+  ) &
   sampler=$!
   t0=$(now)
   start_cluster "$run"
@@ -188,6 +194,9 @@ run_once() {
   echo "$line" | tee -a "$out"
 }
 
+# Measured once: right after a teardown the last run's processes may still
+# be exiting.
+mem0=$(mem_used_kib)
 # Priming run: pulls (kubemu) into the shared state dir; not reported as warm.
 cache=warm
 [[ $target == kubemu && ! -d $state/images ]] && cache=cold
