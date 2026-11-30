@@ -29,6 +29,9 @@ const INVALID_PATH_SEQUENCES: [&str; 5] = ["//", "/./", "/../", "%2f", "%2F"];
 const INVALID_PATH_SUFFIXES: [&str; 2] = ["/..", "/."];
 const SCOPES: [&str; 2] = ["Cluster", "Namespace"];
 const WILDCARD_MSG: &str = "a wildcard DNS-1123 subdomain must start with '*.', followed by a valid DNS subdomain, which must consist of lower case alphanumeric characters, '-' or '.' and end with an alphanumeric character (e.g. '*.example.com', regex used for validation is '\\*\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*')";
+/// Backend service names on create and update: DNS-1123 labels
+/// (`RelaxedServiceNameValidation`, GA in 1.37).
+const RELAXED_SERVICE_NAME: NameRule = NameRule::Dns1123Label;
 const HTTP_PATH_FMT: &str = r"[A-Za-z0-9/\-._~%!$&'()*+,;=:]+";
 
 /// Upstream's options, from the stored object on update.
@@ -158,7 +161,7 @@ fn ingress_spec(spec: &Obj, opts: Options, c: &mut Vec<Cause>) {
         ));
     }
     if let Some(b) = default_backend {
-        backend(b, "spec.defaultBackend", c);
+        backend(b, "spec.defaultBackend", RELAXED_SERVICE_NAME, c);
     }
     for (i, rule) in rules.iter().enumerate() {
         let p = format!("spec.rules[{i}]");
@@ -177,7 +180,7 @@ fn ingress_spec(spec: &Obj, opts: Options, c: &mut Vec<Cause>) {
             }
         }
         if !wildcard_host || !opts.allow_invalid_wildcard_host_rule {
-            rule_value(rule, &p, c);
+            rule_value(rule, &p, RELAXED_SERVICE_NAME, c);
         }
     }
     for (t, tls) in spec
@@ -216,8 +219,9 @@ fn ingress_spec(spec: &Obj, opts: Options, c: &mut Vec<Cause>) {
     }
 }
 
-/// `validateIngressRuleValue`.
-fn rule_value(rule: &Obj, path: &str, c: &mut Vec<Cause>) {
+/// `validateIngressRuleValue`, with backend service names checked by
+/// `service_name`.
+fn rule_value(rule: &Obj, path: &str, service_name: NameRule, c: &mut Vec<Cause>) {
     let Some(http) = present(rule, "http") else {
         return;
     };
@@ -227,12 +231,12 @@ fn rule_value(rule: &Obj, path: &str, c: &mut Vec<Cause>) {
         c.push(required(&p, ""));
     }
     for (i, hp) in paths.into_iter().enumerate() {
-        http_path(hp, &format!("{p}[{i}]"), c);
+        http_path(hp, &format!("{p}[{i}]"), service_name, c);
     }
 }
 
 /// `validateHTTPIngressPath`.
-fn http_path(hp: &Obj, path: &str, c: &mut Vec<Cause>) {
+fn http_path(hp: &Obj, path: &str, service_name: NameRule, c: &mut Vec<Cause>) {
     let Some(ty) = present(hp, "pathType") else {
         c.push(required(
             &format!("{path}.pathType"),
@@ -276,13 +280,13 @@ fn http_path(hp: &Obj, path: &str, c: &mut Vec<Cause>) {
     backend(
         hp.get("backend").unwrap_or(&empty),
         &format!("{path}.backend"),
+        service_name,
         c,
     );
 }
 
-/// `validateIngressBackend`. Service names follow DNS-1123 labels
-/// (`RelaxedServiceNameValidation`, GA in 1.37).
-fn backend(b: &Value, path: &str, c: &mut Vec<Cause>) {
+/// `validateIngressBackend`, with service names checked by `service_name`.
+fn backend(b: &Value, path: &str, service_name: NameRule, c: &mut Vec<Cause>) {
     let empty = Map::new();
     let b = b.as_object().unwrap_or(&empty);
     let resource = present(b, "resource");
@@ -305,7 +309,7 @@ fn backend(b: &Value, path: &str, c: &mut Vec<Cause>) {
             if name.is_empty() {
                 c.push(required(&np, ""));
             } else {
-                for e in name_errors(name, NameRule::Dns1123Label) {
+                for e in name_errors(name, service_name) {
                     c.push(invalid(&np, name, &e));
                 }
             }
@@ -402,10 +406,13 @@ fn allow_invalid_secret_name(old: &Value) -> bool {
     objects(&old["spec"], "tls").any(|t| !secret_name_errors(str_of(t, "secretName")).is_empty())
 }
 
+/// Upstream checks the stored rules with zero options, so with strict
+/// (DNS-1035) service names: a stored wildcard rule whose backend is
+/// `1web` lifts validation of the new wildcard rules.
 fn allow_invalid_wildcard_host_rule(old: &Value) -> bool {
     objects(&old["spec"], "rules").any(|r| {
         let mut errs = Vec::new();
-        rule_value(r, "", &mut errs);
+        rule_value(r, "", NameRule::Dns1035Label, &mut errs);
         str_of(r, "host").contains('*') && !errs.is_empty()
     })
 }
@@ -484,5 +491,42 @@ fn parameters(params: &Obj, c: &mut Vec<Cause>) {
             }
         }
         other => c.push(not_supported(&format!("{path}.scope"), other, &SCOPES)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// A stored wildcard rule whose service name is a DNS-1123 label but
+    /// not a DNS-1035 one (`1web`) counts as invalid for the allowance, so
+    /// the new wildcard rule's paths are not checked (nightly fuzz #12).
+    #[test]
+    fn stored_wildcard_rule_with_strictly_invalid_service_lifts_rule_checks() {
+        let ing = |host: &str, path: Value| json!({"spec": {"rules": [{"host": host, "http": {"paths": [path]}}]}});
+        let old = |svc: &str| {
+            let backend = json!({"service": {"name": svc, "port": {"number": 80}}});
+            ing(
+                "*.example.com",
+                json!({"path": "/", "pathType": "Prefix", "backend": backend}),
+            )
+        };
+        let new = ing("*.example.com", json!({"path": "/", "backend": {}}));
+        let causes = |old: &Value| {
+            let mut c = Vec::new();
+            validate("Ingress", &new, Some(old), &mut c);
+            c.into_iter().map(|c| c.field).collect::<Vec<_>>()
+        };
+        assert_eq!(causes(&old("1web")), Vec::<String>::new());
+        assert_eq!(
+            causes(&old("web")),
+            ["spec.rules[0].http.paths[0].pathType",]
+        );
+        // Creates still take `1web`.
+        let mut c = Vec::new();
+        validate("Ingress", &old("1web"), None, &mut c);
+        assert!(c.is_empty());
     }
 }
