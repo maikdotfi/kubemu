@@ -22,7 +22,9 @@ data:
       select current_setting('server_version') as server_version,
              current_database() as database,
              (select text from greetings order by id limit 1) as greeting,
-             pg_postmaster_start_time() as started;
+             pg_postmaster_start_time() as started,
+             -- The app's setting (app.motd), set by PostgREST per request.
+             current_setting('app.settings.motd', true) as motd;
 ---
 apiVersion: v1
 kind: Service

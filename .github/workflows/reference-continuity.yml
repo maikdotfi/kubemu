@@ -1,0 +1,45 @@
+name: Reference continuity
+
+# App continuity across a Helm configuration change, timed on kubemu and on
+# kind on the same runner (issue #6, scripts/reference-continuity.sh). On
+# demand: the numbers go into testing/bench/README.md.
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Warm runs per target
+        default: "3"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  continuity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: jdx/mise-action@v4
+        with:
+          install_args: kubectl helm kind
+      - name: machine
+        run: nproc; free -m; docker version --format '{{.Server.Version}}'
+      - name: kubemu
+        run: |
+          cargo build -q --release -p kubemu-cli
+          sudo -E KUBEMU=target/release/kubemu KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" \
+            scripts/reference-continuity.sh kubemu ${{ inputs.runs }}
+      - name: kind
+        run: scripts/reference-continuity.sh kind ${{ inputs.runs }}
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reference-continuity
+          path: target/reference-continuity/

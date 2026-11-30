@@ -1,6 +1,9 @@
 app:
   image: docker.io/postgrest/postgrest:v12.2.12
   replicas: 1
+  # A setting the app reads through its configuration: PostgREST's
+  # app.settings.motd, which GET /info serves (current_setting).
+  motd: hello
 postgres:
   image: docker.io/library/postgres:17.6-alpine
   storage: 256Mi
