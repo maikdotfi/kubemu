@@ -32,6 +32,7 @@ mod services;
 mod status;
 pub mod storage;
 pub mod strategy;
+mod stream;
 mod watch;
 mod write;
 
@@ -48,6 +49,9 @@ pub use decode::FieldValidation;
 pub use http::{Body, HttpRequest, HttpResponse, Query, Reply};
 pub use object::Obj;
 pub use status::{ApiError, ApiResult, Cause};
+pub use stream::{
+    LogOptions, LogRequest, LogWriter, PodRef, StdStreams, StreamOp, StreamRequest, tail_start,
+};
 pub use watch::{WatchBatch, WatchCursor};
 
 use http::{
@@ -272,6 +276,7 @@ impl Api {
         let what = match &reply {
             Reply::Response(r) => r.status.to_string(),
             Reply::Watch(c) => format!("watch from {}", c.rv),
+            Reply::Stream(_) => "stream".to_owned(),
         };
         self.trace(format!(
             "{cluster} {} {}{q} -> {what} rv={rv}",
@@ -361,6 +366,12 @@ impl Api {
         }
         if ctx.subresource.as_deref() == Some("scale") {
             return self.scale(&ctx, verb, req).map(Reply::Response);
+        }
+        if ctx.subresource.as_deref().is_some_and(stream::is_stream) {
+            return Ok(match self.stream(&ctx, req)? {
+                stream::Resolved::Stream(s) => Reply::Stream(s),
+                stream::Resolved::Empty(r) => Reply::Response(r),
+            });
         }
         let ok = |status, v| Ok(Reply::Response(HttpResponse::json(status, v)));
         match verb {

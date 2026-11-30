@@ -43,6 +43,8 @@ fn dispatch(r: &Value) -> Reply {
         Some("sandbox") => sandbox(r),
         Some("start") => start(r),
         Some("exec") => exec(r),
+        Some("exec_stream") => exec_stream(r),
+        Some("dial") => dial(r),
         Some("probe") => probe(r),
         Some("remove") => {
             remove(
@@ -188,7 +190,8 @@ fn resolve_user(rootfs: &Path, w: &Value) -> Result<spec::User, String> {
 }
 
 /// Mounts the rootfs and runs a container with libcontainer. Replies with
-/// the init's pid and fds `[pidfd, stdout, stderr]`.
+/// the init's pid and fds `[pidfd, stdout, stderr]`, plus the write end of
+/// its stdin with `"stdin": true`.
 fn start(r: &Value) -> Reply {
     let rootfs = path(&r["rootfs"]["target"]);
     let lower: Vec<PathBuf> = r["rootfs"]["lower"]
@@ -220,12 +223,20 @@ fn start(r: &Value) -> Reply {
         .map_err(|e| err("config.json", e))?;
     let (out_r, out_w) = linux::pipe().map_err(|e| err("pipe", e))?;
     let (err_r, err_w) = linux::pipe().map_err(|e| err("pipe", e))?;
-    let null = fs::open(Path::new("/dev/null")).map_err(|e| err("/dev/null", e))?;
+    // `stdin: true` containers read a pipe whose write end goes back to
+    // the main process, for `kubectl attach` (ADR 0021).
+    let (stdin, stdin_w) = if r["stdin"] == true {
+        let (r, w) = linux::pipe().map_err(|e| err("pipe", e))?;
+        (r, Some(w))
+    } else {
+        let null = fs::open(Path::new("/dev/null")).map_err(|e| err("/dev/null", e))?;
+        (OwnedFd::from(null), None)
+    };
     let id = r["id"].as_str().unwrap_or("").to_owned();
     let (mut container, _) = ContainerBuilder::new(id, SyscallType::Linux)
         .with_root_path(path(&r["root"]))
         .map_err(|e| err("container root", e))?
-        .with_stdin(OwnedFd::from(null))
+        .with_stdin(stdin)
         .with_stdout(out_w)
         .with_stderr(err_w)
         .as_init(&bundle)
@@ -242,7 +253,9 @@ fn start(r: &Value) -> Reply {
     container
         .start()
         .map_err(|e| err("starting the container", e))?;
-    Ok((json!({"pid": pid}), vec![pidfd, out_r, err_r]))
+    let mut fds = vec![pidfd, out_r, err_r];
+    fds.extend(stdin_w);
+    Ok((json!({"pid": pid}), fds))
 }
 
 /// Creates the container's cgroup path. Under a threaded parent (some
@@ -306,6 +319,48 @@ fn exec(r: &Value) -> Reply {
         json!(kubemu_env_real::zygote::exit_code(status)),
         Vec::new(),
     ))
+}
+
+/// Starts a command in a running container with piped stdio, for `kubectl
+/// exec` (ADR 0021). Replies with its pid and fds `[stdin, stdout,
+/// stderr]` at once; the zygote reports its exit, as for containers.
+fn exec_stream(r: &Value) -> Reply {
+    let args: Vec<String> = r["args"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| a.as_str().map(str::to_owned))
+        .collect();
+    let (in_r, in_w) = linux::pipe().map_err(|e| err("pipe", e))?;
+    let (out_r, out_w) = linux::pipe().map_err(|e| err("pipe", e))?;
+    let (err_r, err_w) = linux::pipe().map_err(|e| err("pipe", e))?;
+    let id = r["id"].as_str().unwrap_or("").to_owned();
+    let (pid, _) = ContainerBuilder::new(id, SyscallType::Linux)
+        .with_root_path(path(&r["root"]))
+        .map_err(|e| err("container root", e))?
+        .with_stdin(in_r)
+        .with_stdout(out_w)
+        .with_stderr(err_w)
+        .as_tenant()
+        .with_container_args(args)
+        .with_detach(true)
+        .build()
+        .map_err(|e| err("exec", e))?;
+    Ok((json!({"pid": pid.as_raw()}), vec![in_w, out_r, err_r]))
+}
+
+/// Connects to `localhost:<port>` inside the pod's netns, as the
+/// kubelet's port-forward does, and replies with the socket.
+fn dial(r: &Value) -> Reply {
+    linux::enter_netns(&path(&r["netns"])).map_err(|e| err("netns", e))?;
+    let port = r["port"].as_u64().unwrap_or(0) as u16;
+    let timeout = Duration::from_secs(10);
+    let v4 = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let v6 = std::net::SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, port));
+    let s = kubemu_env_real::net::connect_tcp_timeout(v4, timeout)
+        .or_else(|_| kubemu_env_real::net::connect_tcp_timeout(v6, timeout))
+        .map_err(|e| err(&format!("dial localhost:{port}"), e))?;
+    Ok((Value::Null, vec![OwnedFd::from(s)]))
 }
 
 /// A `tcpSocket` or `httpGet` handler from inside the pod's netns.

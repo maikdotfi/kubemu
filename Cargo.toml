@@ -43,6 +43,10 @@ proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 futures-util = { version = "0.3.34", default-features = false }
+# Pod streams in kubemu-apiserver (ADR 0021): HTTP upgrades through hyper (declared with the ingress
+# proxy below), WebSocket, and SPDY/3.1 header blocks (zlib with SPDY's dictionary, which needs a
+# zlib backend, not miniz_oxide).
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
 # Image store (kubemu-image, ADR 0005): digests, layer tarballs and their compression, all pure Rust.
 sha2 = "0.11.2"
 tar = { version = "0.4.46", default-features = false }

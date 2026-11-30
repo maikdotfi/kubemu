@@ -8,7 +8,8 @@
 # code; a server pod gets Ready through httpGet and tcpSocket probes and
 # shares an emptyDir; deleting a pod whose container ignores SIGTERM kills
 # it after the grace period; unsupported fields fail with
-# CreateContainerConfigError; pod networking (README §12.3 step 6, ADR
+# CreateContainerConfigError; kubectl logs (-f, --previous, --tail), exec,
+# attach and port-forward over WebSocket and SPDY (ADR 0021); pod networking (README §12.3 step 6, ADR
 # 0003): two pods reach each other by IP, a pod reaches a Service by DNS
 # name and by cluster IP, a NodePort works from the host, startup removes a
 # dead kubemu's links but not a running one's; and nothing (mounts, pod
@@ -127,6 +128,74 @@ expect "$(jp fail '{.status.containerStatuses[0].state.terminated.exitCode}')" 3
 wait_for 30 "web Ready" is web '{.status.conditions[?(@.type=="Ready")].status}' True
 wait_for 10 "the emptyDir shared" grep -q shared "$state"/clusters/real/logs/default_web_*/stubborn/0.log
 expect "$(jp unsupported '{.status.containerStatuses[0].state.waiting.reason}')" CreateContainerConfigError "unsupported reason"
+
+# Pod streams (README §12.3 step 7, ADR 0021) with kubectl's own clients,
+# WebSocket by default and SPDY with the fallback forced.
+k apply -f - <<YAML
+apiVersion: v1
+kind: Pod
+metadata: {name: crash}
+spec:
+  containers: [{name: main, image: $IMAGE, command: ["sh", "-c", "echo run \$(cat /proc/sys/kernel/random/uuid); sleep 4; exit 1"]}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: chat}
+spec:
+  restartPolicy: Never
+  containers:
+  - name: main
+    image: $IMAGE
+    stdin: true
+    stdinOnce: true
+    command: ["sh", "-c", "while read l; do echo got \$l; done; echo stdin closed"]
+YAML
+expect "$(k logs web -c stubborn)" "shared" "kubectl logs -c"
+expect "$(k exec web -c http -- cat /www/index.html 2>&1)" "ok" "kubectl exec (WebSocket)"
+expect "$(KUBECTL_REMOTE_COMMAND_WEBSOCKETS=false k exec web -c http -- cat /www/index.html 2>&1)" "ok" "kubectl exec (SPDY)"
+expect "$(echo piped | k exec -i web -c http -- cat 2>&1)" "piped" "kubectl exec -i (WebSocket)"
+expect "$(echo spdy-in | KUBECTL_REMOTE_COMMAND_WEBSOCKETS=false k exec -i web -c http -- cat 2>&1)" "spdy-in" "kubectl exec -i (SPDY)"
+expect "$(k exec web -c http -- hostname 2>&1)" "web" "kubectl exec runs in the pod's UTS namespace"
+set +e
+k exec web -c http -- sh -c 'exit 4' 2>/dev/null; rc=$?
+set -e
+expect "$rc" "4" "kubectl exec exit code"
+for mode in true false; do
+  KUBECTL_PORT_FORWARD_WEBSOCKETS=$mode k port-forward pod/web :8080 >"$work/pf" 2>&1 &
+  pfpid=$!
+  for _ in $(seq 50); do grep -q 'Forwarding from 127' "$work/pf" && break; sleep 0.1; done
+  port=$(sed -n 's/^Forwarding from 127.0.0.1:\([0-9]*\) .*/\1/p' "$work/pf")
+  [ -n "$port" ] || fail "port-forward did not start: $(cat "$work/pf")"
+  expect "$(curl -fsS --max-time 5 "http://127.0.0.1:$port/")" "ok" "kubectl port-forward (websockets=$mode)"
+  expect "$(curl -fsS --max-time 5 "http://127.0.0.1:$port/")" "ok" "second port-forward connection (websockets=$mode)"
+  kill $pfpid 2>/dev/null || true
+  wait $pfpid 2>/dev/null || true
+done
+# Created here, so it still runs when -f starts following it.
+k apply -f - >/dev/null <<YAML
+apiVersion: v1
+kind: Pod
+metadata: {name: ticker}
+spec:
+  restartPolicy: Never
+  containers: [{name: main, image: $IMAGE, command: ["sh", "-c", "sleep 2; for i in 1 2 3; do echo tick \$i; sleep 1; done"]}]
+YAML
+wait_for 60 "ticker running" is ticker '{.status.phase}' Running
+timeout 30 "$KUBECTL" logs -f ticker >"$work/follow" || fail "kubectl logs -f did not end with its container"
+expect "$(tr '\n' ' ' <"$work/follow")" "tick 1 tick 2 tick 3 " "kubectl logs -f"
+expect "$(k logs ticker --tail=1)" "tick 3" "kubectl logs --tail=1"
+k logs ticker --timestamps --tail=1 | grep -Eq '^[0-9-]{10}T[0-9:]{8}\.[0-9]{9}Z tick 3$' || fail "kubectl logs --timestamps"
+# Compared while the second instance runs: while it waits in back-off,
+# plain logs also show the last terminated instance, as upstream's kubelet.
+crash_rerun() { [ "$(jp crash '{.status.containerStatuses[0].restartCount}')" -ge 1 ] && [ -n "$(jp crash '{.status.containerStatuses[0].state.running.startedAt}')" ]; }
+wait_for 90 "crash running again after a restart" crash_rerun
+prev=$(k logs crash --previous)
+grep -Eq '^run [0-9a-f-]{36}$' <<<"$prev" || fail "kubectl logs --previous: $prev"
+[ "$prev" != "$(k logs crash)" ] || fail "--previous shows the current instance"
+wait_for 60 "chat running" is chat '{.status.phase}' Running
+out=$(printf 'hello\nthere\n' | timeout 30 "$KUBECTL" attach -i chat 2>/dev/null) || fail "kubectl attach -i: $out"
+grep -q 'got hello' <<<"$out" && grep -q 'got there' <<<"$out" || fail "kubectl attach -i output: $out"
+wait_for 30 "chat ends once attach closes its stdin (stdinOnce)" is chat '{.status.phase}' Succeeded
 
 # Pod networking.
 bridge=kmu$pid
@@ -280,4 +349,4 @@ no_links() { ! ip -o link show | grep -q "kmu${pid}[: v@]"; }
 wait_for 10 "links kmu$pid* removed after shutdown" no_links
 zygote_gone() { ! pgrep -x kubemu-zygote; }
 wait_for 10 "the zygote to exit after shutdown" zygote_gone
-echo "real pod check passed: run to completion, exit codes, logs, probes, emptyDir, SIGKILL after grace, pod IPs, Service by DNS and cluster IP, NodePort, ingress by host, path and TLS, concurrent kubemus, cleanup"
+echo "real pod check passed: run to completion, exit codes, logs, kubectl logs/exec/attach/port-forward, probes, emptyDir, SIGKILL after grace, pod IPs, Service by DNS and cluster IP, NodePort, ingress by host, path and TLS, concurrent kubemus, cleanup"

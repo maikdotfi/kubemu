@@ -20,6 +20,8 @@ pub struct HttpRequest {
     pub query: String,
     pub content_type: Option<String>,
     pub accept: Option<String>,
+    /// The `Upgrade` header (`websocket`, `SPDY/3.1`), for streams.
+    pub upgrade: Option<String>,
     pub body: Vec<u8>,
 }
 
@@ -44,6 +46,11 @@ impl HttpRequest {
 
     pub fn with_content_type(mut self, ct: &str) -> Self {
         self.content_type = Some(ct.to_owned());
+        self
+    }
+
+    pub fn with_upgrade(mut self, upgrade: &str) -> Self {
+        self.upgrade = Some(upgrade.to_owned());
         self
     }
 
@@ -114,13 +121,15 @@ impl HttpResponse {
 pub enum Reply {
     Response(HttpResponse),
     Watch(WatchCursor),
+    /// A pod stream the shell carries out (ADR 0021).
+    Stream(crate::stream::StreamRequest),
 }
 
 impl Reply {
     pub fn status(&self) -> u16 {
         match self {
             Self::Response(r) => r.status,
-            Self::Watch(_) => 200,
+            Self::Watch(_) | Self::Stream(_) => 200,
         }
     }
 
@@ -129,6 +138,7 @@ impl Reply {
         match self {
             Self::Response(r) => r,
             Self::Watch(_) => panic!("expected a response, got a watch"),
+            Self::Stream(_) => panic!("expected a response, got a stream"),
         }
     }
 }

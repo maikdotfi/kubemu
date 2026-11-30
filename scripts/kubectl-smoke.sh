@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # M1 exit criterion (README §12.1): kubectl get/apply/delete/watch against
-# `kubemu up`, plus the typed clients that send protobuf bodies (kubectl's
+# `kubemu up`, kubectl logs/exec/attach/port-forward (README §12.3 step 7), plus the typed clients that send protobuf bodies (kubectl's
 # typed commands, a Helm install; ADR 0014). Uses the kubectl and helm
 # pinned in mise.toml.
 set -euo pipefail
@@ -80,6 +80,55 @@ ip=$(k -n smoke get pod web -o jsonpath='{.status.podIP}')
 [[ $ip == 10.201.0.* ]] || fail "pod IP $ip outside --pod-cidr"
 expect "$(k -n smoke get endpoints web -o jsonpath='{.subsets[0].addresses[0].ip}:{.subsets[0].ports[0].port}')" "$ip:80" "endpoints"
 expect "$(k -n smoke get endpointslices -l kubernetes.io/service-name=web -o jsonpath='{.items[0].endpoints[0].addresses[0]}')" "$ip" "endpointslice"
+
+# Pod streams (README §12.3 step 7, ADR 0021) with kubectl's own clients:
+# WebSocket by default, SPDY with the fallback forced. Under the sim they
+# are synthetic: lifecycle log lines, exec builtins, echoing attach and
+# port-forward.
+expect "$(k -n smoke logs web)" "kubemu sim: container web started; the sim executor runs no processes (use --executor real)" "kubectl logs"
+k -n smoke logs web --timestamps --tail=1 | grep -Eq '^[0-9-]{10}T[0-9:]{8}\.[0-9]{9}Z kubemu sim: ' || fail "kubectl logs --timestamps --tail=1"
+expect "$(k -n smoke logs web --tail=0)" "" "kubectl logs --tail=0"
+expect "$(k -n smoke exec web -- echo hello world 2>&1)" "hello world" "kubectl exec (WebSocket)"
+expect "$(echo piped | k -n smoke exec -i web -- cat 2>&1)" "piped" "kubectl exec -i (WebSocket)"
+expect "$(echo spdy-in | KUBECTL_REMOTE_COMMAND_WEBSOCKETS=false k -n smoke exec -i web -- cat 2>&1)" "spdy-in" "kubectl exec -i (SPDY)"
+set +e
+k -n smoke exec web -- sh -c 'exit 3' 2>/dev/null; rc=$?
+out=$(KUBECTL_REMOTE_COMMAND_WEBSOCKETS=false k -n smoke exec web -- ls / 2>&1); rc2=$?
+set -e
+expect "$rc" "3" "kubectl exec exit code"
+expect "$rc2" "127" "kubectl exec of a command the sim lacks (SPDY)"
+grep -q 'kubemu sim: ls /: the sim executor runs no processes' <<<"$out" || fail "sim exec message: $out"
+expect "$(echo attached-in | k -n smoke attach -i web 2>/dev/null | tail -1)" "attached-in" "kubectl attach -i"
+# port-forward: an echo server under the sim, over the WebSocket tunnel and plain SPDY.
+pf_echo() {
+  python3 -c '
+import socket, sys
+s = socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=5)
+s.sendall(sys.argv[2].encode()); s.shutdown(socket.SHUT_WR)
+d = b""
+while (b := s.recv(4096)): d += b
+print(d.decode())' "$@"
+}
+for mode in true false; do
+  KUBECTL_PORT_FORWARD_WEBSOCKETS=$mode k -n smoke port-forward pod/web :80 >"$work/pf" 2>&1 &
+  pfpid=$!
+  for _ in $(seq 50); do grep -q 'Forwarding from 127' "$work/pf" && break; sleep 0.1; done
+  port=$(sed -n 's/^Forwarding from 127.0.0.1:\([0-9]*\) .*/\1/p' "$work/pf")
+  [ -n "$port" ] || fail "port-forward did not start: $(cat "$work/pf")"
+  expect "$(pf_echo "$port" "ping-$mode")" "ping-$mode" "kubectl port-forward (websockets=$mode)"
+  expect "$(pf_echo "$port" "again-$mode")" "again-$mode" "second port-forward connection (websockets=$mode)"
+  kill $pfpid 2>/dev/null || true
+  wait $pfpid 2>/dev/null || true
+done
+# --previous after a crash, and -f ending when the container does.
+printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: crash, annotations: {kubemu.dev/sim-exit.main: "3"}}\nspec: {containers: [{name: main, image: busybox}]}\n' | k -n smoke apply -f - >/dev/null
+k -n smoke wait --for=jsonpath='{.status.containerStatuses[0].restartCount}'=1 pod/crash --timeout=30s >/dev/null || fail "crash pod restarts"
+expect "$(k -n smoke logs crash --previous | tail -1)" "kubemu sim: container main exited with code 3 (Error)" "kubectl logs --previous"
+k -n smoke run once --image=busybox --restart=Never >/dev/null
+k -n smoke wait --for=condition=Ready pod/once --timeout=10s >/dev/null
+timeout 20 "$KUBECTL" -n smoke logs -f once >"$work/follow" || fail "kubectl logs -f did not end with its container"
+expect "$(tail -1 "$work/follow")" "kubemu sim: container once exited with code 0 (Completed)" "kubectl logs -f"
+k -n smoke delete pod crash once --wait=false >/dev/null
 
 k -n smoke label pod web tier=fe >/dev/null
 expect "$(k -n smoke get pods -l tier=fe -o name)" "pod/web" "label selector"

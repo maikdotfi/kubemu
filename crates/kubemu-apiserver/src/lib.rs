@@ -17,8 +17,8 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, Bytes};
-use axum::extract::{DefaultBodyLimit, State};
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
+use axum::extract::{DefaultBodyLimit, Request, State};
+use axum::http::{HeaderValue, Method, StatusCode, header};
 use axum::response::Response;
 use kubemu_api::{Api, HttpRequest, HttpResponse, Reply, WatchCursor};
 use tokio::sync::Notify;
@@ -35,14 +35,26 @@ pub struct Shared {
     api: Mutex<Api>,
     changed: Notify,
     cluster: String,
+    /// Pod logs, exec, attach and port-forward (ADR 0021).
+    streams: Arc<dyn PodStreams>,
 }
 
 impl Shared {
+    /// A listener whose pod streams are the sim executor's.
     pub fn new(api: Api, cluster: impl Into<String>) -> Arc<Self> {
+        Self::with_streams(api, cluster, Arc::new(SimStreams))
+    }
+
+    pub fn with_streams(
+        api: Api,
+        cluster: impl Into<String>,
+        streams: Arc<dyn PodStreams>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             api: Mutex::new(api),
             changed: Notify::new(),
             cluster: cluster.into(),
+            streams,
         })
     }
 
@@ -154,13 +166,17 @@ pub fn server_url(addr: SocketAddr) -> String {
     format!("http://{addr}")
 }
 
-async fn handle(
-    State(s): State<Arc<Shared>>,
-    method: Method,
-    uri: Uri,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
+async fn handle(State(s): State<Arc<Shared>>, mut req: Request) -> Response {
+    let upgrade = req.extensions_mut().remove::<hyper::upgrade::OnUpgrade>();
+    let (parts, body) = req.into_parts();
+    let (method, uri, headers) = (parts.method, parts.uri, parts.headers);
+    let Ok(body) = axum::body::to_bytes(body, MAX_BODY).await else {
+        return response(HttpResponse::error(&kubemu_api::ApiError::new(
+            413,
+            "RequestEntityTooLarge",
+            "the request body is too large or could not be read",
+        )));
+    };
     let header = |h: header::HeaderName| {
         headers
             .get(h)
@@ -173,6 +189,7 @@ async fn handle(
         query: uri.query().unwrap_or("").to_owned(),
         content_type: header(header::CONTENT_TYPE),
         accept: header(header::ACCEPT),
+        upgrade: header(header::UPGRADE),
         body: body.to_vec(),
     };
     let reply = s.call(&req);
@@ -182,6 +199,7 @@ async fn handle(
     match reply {
         Reply::Response(r) => response(r),
         Reply::Watch(c) => watch(s, c),
+        Reply::Stream(r) => remote::serve(s, r, &headers, upgrade).await,
     }
 }
 
@@ -237,6 +255,12 @@ fn watch(s: Arc<Shared>, cursor: WatchCursor) -> Response {
     );
     resp
 }
+
+mod remote;
+mod spdy;
+pub mod streams;
+
+pub use streams::{PodStreams, SimStreams};
 
 #[cfg(test)]
 mod tests;

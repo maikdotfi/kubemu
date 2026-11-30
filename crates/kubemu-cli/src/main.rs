@@ -215,6 +215,8 @@ fn up(o: Opts) -> ExitCode {
         None => None,
     };
     let executor_changed = Arc::new(tokio::sync::Notify::new());
+    // Pod streams follow the executor (ADR 0021): the sim's are synthetic.
+    let mut streams: Arc<dyn kubemu_apiserver::PodStreams> = Arc::new(kubemu_apiserver::SimStreams);
     let executor: Box<dyn kubemu_controllers::kubelet::executor::WorkloadExecutor> = match zygote {
         Some(z) => match kubemu_runtime::RealExecutor::new(
             z,
@@ -224,7 +226,10 @@ fn up(o: Opts) -> ExitCode {
             rt.handle().clone(),
             executor_changed.clone(),
         ) {
-            Ok(x) => Box::new(x),
+            Ok(x) => {
+                streams = x.streams();
+                Box::new(x)
+            }
             Err(e) => {
                 eprintln!("kubemu up: cannot start the real executor: {e}");
                 return ExitCode::FAILURE;
@@ -338,7 +343,15 @@ fn up(o: Opts) -> ExitCode {
             o.cluster
         );
     }
-    let shared = kubemu_apiserver::Shared::new(api, o.cluster);
+    eprintln!(
+        "kubemu: pod streams: kubectl logs, exec, attach and port-forward over WebSocket and SPDY; no TTYs (exec -t, attach -t) yet (ADR 0021){}",
+        if o.real {
+            ""
+        } else {
+            "; under the sim executor they are synthetic: logs are lifecycle lines, exec runs a few builtins (echo, cat, true, false, hostname, sh -c 'exit N'), attach and port-forward echo"
+        }
+    );
+    let shared = kubemu_apiserver::Shared::with_streams(api, o.cluster, streams);
     rt.spawn(kubemu_apiserver::run_controllers(
         shared.clone(),
         manager,

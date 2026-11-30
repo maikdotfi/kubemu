@@ -280,6 +280,11 @@ impl Informer {
                         .push(format!("{cluster}: watch refused: {}", r.status));
                     return;
                 }
+                Reply::Stream(_) => {
+                    sim.violations
+                        .push(format!("{cluster}: a watch answered as a stream"));
+                    return;
+                }
             }
         }
         let mut cursor = self.cursor.take().expect("set above");

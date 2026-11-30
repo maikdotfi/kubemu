@@ -229,8 +229,13 @@ fn collect_refs(v: &Value, into: &mut Vec<String>) {
     }
 }
 
-fn verb_of(action: &str) -> Option<&'static str> {
+/// The discovery verb of an operation. Connect operations (`exec`,
+/// `attach`, `portforward`) are named by their method, as upstream's
+/// discovery lists them.
+fn verb_of(action: &str, method: &str) -> Option<&'static str> {
     Some(match action {
+        "connect" if method == "get" => "get",
+        "connect" if method == "post" => "create",
         "get" => "get",
         "list" => "list",
         "watch" | "watchlist" => "watch",
@@ -259,11 +264,11 @@ fn resources(swagger: &Value, schemas: &SchemaGen) -> String {
         let set = verbs
             .entry((served.plural, served.group, served.version, subresource))
             .or_default();
-        for op in item.as_object().unwrap().values() {
+        for (method, op) in item.as_object().unwrap() {
             if let Some(v) = op
                 .get("x-kubernetes-action")
                 .and_then(Value::as_str)
-                .and_then(verb_of)
+                .and_then(|a| verb_of(a, method))
             {
                 set.insert(v);
             }

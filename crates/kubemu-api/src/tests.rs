@@ -57,6 +57,7 @@ impl T {
         match self.api.handle("c", &HttpRequest::new("GET", path)) {
             Reply::Watch(c) => c,
             Reply::Response(r) => panic!("expected a watch, got {} {:?}", r.status, r.value()),
+            Reply::Stream(s) => panic!("expected a watch, got {s:?}"),
         }
     }
 
@@ -1363,4 +1364,151 @@ fn ingress_classes() {
         e["details"]["causes"][0]["message"],
         "Invalid value: \"example.com/other\": field is immutable"
     );
+}
+
+#[test]
+fn pod_streams() {
+    use crate::{StreamOp, StreamRequest};
+    let mut t = T::new();
+    let pods = "/api/v1/namespaces/default/pods";
+    let pod = |name: &str, containers: &[&str]| {
+        let cs: Vec<Value> = containers
+            .iter()
+            .map(|c| json!({"name": c, "image": "busybox"}))
+            .collect();
+        json!({"apiVersion": "v1", "kind": "Pod", "metadata": {"name": name}, "spec": {"containers": cs}})
+    };
+    assert_eq!(t.post(pods, pod("one", &["main"])).0, 201);
+    assert_eq!(t.post(pods, pod("two", &["a", "b"])).0, 201);
+    let stream = |t: &mut T, r: HttpRequest| match t.api.handle("c", &r) {
+        Reply::Stream(s) => Ok(s),
+        Reply::Response(r) => Err((
+            r.status,
+            r.value().unwrap_or(Value::Null)["message"].clone(),
+        )),
+        Reply::Watch(_) => panic!("watch"),
+    };
+    let get = |path: &str| HttpRequest::new("GET", path);
+    let ws = |path: &str| HttpRequest::new("GET", path).with_upgrade("websocket");
+
+    // Not scheduled: logs are empty, streams refused.
+    let r = t.raw(get(&format!("{pods}/one/log")));
+    assert_eq!((r.status, r.body.to_bytes().len()), (200, 0));
+    assert_eq!(
+        stream(&mut t, ws(&format!("{pods}/one/exec?command=ls&stdout=1"))).unwrap_err(),
+        (400, json!("pod one does not have a host assigned"))
+    );
+    // Container choice, as upstream's validateContainer.
+    assert_eq!(
+        stream(&mut t, get(&format!("{pods}/two/log"))).unwrap_err(),
+        (
+            400,
+            json!("a container name must be specified for pod two, choose one of: [a b]")
+        )
+    );
+    assert_eq!(
+        stream(&mut t, get(&format!("{pods}/two/log?container=c"))).unwrap_err(),
+        (400, json!("container c is not valid for pod two"))
+    );
+
+    // Scheduled, `main` crashed once and runs again.
+    let mut p = t.get(&format!("{pods}/one")).1;
+    p["spec"]["nodeName"] = json!("node");
+    assert_eq!(t.put(&format!("{pods}/one"), p.clone()).0, 200);
+    let mut p = t.get(&format!("{pods}/one")).1;
+    p["status"] = json!({
+        "podIP": "10.244.0.5",
+        "containerStatuses": [{
+            "name": "main", "restartCount": 1, "containerID": "kubemu://id-2",
+            "state": {"running": {"startedAt": "2026-11-29T10:00:00Z"}},
+            "lastState": {"terminated": {"exitCode": 1, "containerID": "kubemu://id-1"}},
+        }],
+    });
+    assert_eq!(t.put(&format!("{pods}/one/status"), p).0, 200);
+    let log = |s: StreamRequest| match s.op {
+        StreamOp::Log(l) => l,
+        other => panic!("not a log: {other:?}"),
+    };
+    let cur = log(stream(
+        &mut t,
+        get(&format!("{pods}/one/log?follow=true&tailLines=3")),
+    )
+    .unwrap());
+    assert_eq!(cur.container_id, "id-2");
+    assert!(cur.options.follow);
+    assert_eq!(cur.options.tail_lines, Some(3));
+    let prev = log(stream(&mut t, get(&format!("{pods}/one/log?previous=true"))).unwrap());
+    assert_eq!(prev.container_id, "id-1");
+    assert_eq!(prev.state["terminated"]["exitCode"], 1);
+    // sinceSeconds becomes an absolute time on the Env's wall clock.
+    let wall = t.sim.env.clock.wall().0;
+    let since = log(stream(&mut t, get(&format!("{pods}/one/log?sinceSeconds=2"))).unwrap());
+    assert_eq!(since.options.since_ns, wall - 2_000_000_000);
+    let (code, msg) = stream(
+        &mut t,
+        get(&format!(
+            "{pods}/one/log?sinceSeconds=1&sinceTime=2026-11-29T10:00:00Z"
+        )),
+    )
+    .unwrap_err();
+    assert_eq!(code, 422, "{msg}");
+    assert_eq!(
+        stream(&mut t, get(&format!("{pods}/one/log?tailLines=-1")))
+            .unwrap_err()
+            .0,
+        422
+    );
+
+    // Exec needs an upgrade, a stream and no TTY; it names the running instance.
+    assert_eq!(
+        stream(&mut t, get(&format!("{pods}/one/exec?command=ls&stdout=1"))).unwrap_err(),
+        (400, json!("Upgrade request required"))
+    );
+    assert_eq!(
+        stream(&mut t, ws(&format!("{pods}/one/exec?command=ls")))
+            .unwrap_err()
+            .0,
+        400
+    );
+    assert_eq!(
+        stream(
+            &mut t,
+            ws(&format!("{pods}/one/exec?command=sh&stdin=1&tty=1"))
+        )
+        .unwrap_err()
+        .0,
+        400
+    );
+    let exec = stream(
+        &mut t,
+        ws(&format!(
+            "{pods}/one/exec?command=echo&command=a%20b&stdout=true"
+        )),
+    )
+    .unwrap();
+    assert_eq!(exec.pod.ip.as_deref(), Some("10.244.0.5"));
+    match exec.op {
+        StreamOp::Exec {
+            container_id,
+            command,
+            streams,
+            ..
+        } => {
+            assert_eq!(container_id, "id-2");
+            assert_eq!(command, ["echo", "a b"]);
+            assert!(streams.stdout && !streams.stdin && !streams.stderr);
+        }
+        other => panic!("not an exec: {other:?}"),
+    }
+    let pf = stream(
+        &mut t,
+        HttpRequest::new("POST", &format!("{pods}/one/portforward")).with_upgrade("SPDY/3.1"),
+    )
+    .unwrap();
+    assert_eq!(pf.op, StreamOp::PortForward { ports: vec![] });
+    assert!(t.api.container_running("c", &pf.pod, "id-2"));
+    assert!(!t.api.container_running("c", &pf.pod, "id-1"));
+    // Logs of a pod that is gone (or replaced) stop following.
+    assert_eq!(t.delete(&format!("{pods}/one?gracePeriodSeconds=0")).0, 200);
+    assert!(!t.api.container_running("c", &pf.pod, "id-2"));
 }

@@ -211,6 +211,14 @@ pub mod net {
         Ok(s)
     }
 
+    /// A non-blocking TCP stream from a connected socket's fd (one the
+    /// zygote dialled inside a pod's netns, ADR 0021).
+    pub fn tcp_from_fd(fd: std::os::fd::OwnedFd) -> std::io::Result<std::net::TcpStream> {
+        let s = std::net::TcpStream::from(fd);
+        s.set_nonblocking(true)?;
+        Ok(s)
+    }
+
     /// A bound, non-blocking UDP socket (cluster DNS), for
     /// `tokio::net::UdpSocket::from_std`.
     pub fn bind_udp(addr: std::net::SocketAddr) -> std::io::Result<std::net::UdpSocket> {

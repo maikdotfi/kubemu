@@ -308,7 +308,9 @@ mod tests {
             ["get", "patch", "update"]
         );
         assert_eq!(pods.subresource("binding").unwrap().verbs, ["create"]);
-        assert!(pods.subresource("exec").is_none());
+        assert_eq!(pods.subresource("exec").unwrap().verbs, ["create", "get"]);
+        assert_eq!(pods.subresource("log").unwrap().verbs, ["get"]);
+        assert!(pods.subresource("proxy").is_none());
 
         let ns = resource("", "v1", "namespaces").unwrap();
         assert!(!ns.namespaced);
@@ -380,7 +382,8 @@ mod tests {
         assert!(KUBERNETES_VERSION.starts_with("v1."));
         let v2 = |s: &str| OPENAPI_V2.contains(s);
         assert!(v2("\"/api/v1/namespaces/{namespace}/pods/{name}/status\""));
-        assert!(!v2("\"/api/v1/namespaces/{namespace}/pods/{name}/exec\""));
+        assert!(v2("\"/api/v1/namespaces/{namespace}/pods/{name}/exec\""));
+        assert!(!v2("\"/api/v1/namespaces/{namespace}/pods/{name}/proxy\""));
         assert!(v2(
             "\"/apis/apps/v1/namespaces/{namespace}/deployments/{name}/scale\""
         ));

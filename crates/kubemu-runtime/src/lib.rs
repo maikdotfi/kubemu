@@ -27,6 +27,7 @@
 pub mod ingress;
 pub mod network;
 pub mod spec;
+pub mod streams;
 pub mod worker;
 
 use std::collections::BTreeMap;
@@ -134,6 +135,8 @@ struct Ctr {
     /// A stop that arrived while creating.
     stop: Option<Duration>,
     stopping: bool,
+    /// Output and stdin for `kubectl attach`, while it runs (ADR 0021).
+    attach: Option<streams::Attach>,
 }
 
 #[derive(Debug)]
@@ -158,6 +161,8 @@ struct State {
     owners: BTreeMap<i32, (String, String, u32)>,
     /// Exits of pids not (yet) known as containers, in reap order.
     early: BTreeMap<i32, i32>,
+    /// `kubectl exec` processes waiting for their exit status.
+    execs: BTreeMap<i32, oneshot::Sender<i32>>,
     zygote_gone: bool,
 }
 
@@ -255,6 +260,8 @@ impl Inner {
             reason: if code == 0 { "Completed" } else { "Error" }.into(),
         };
         c.pidfd = None;
+        // Attached clients see the output end once the log copiers finish.
+        c.attach = None;
     }
 
     async fn read_loop(self: Arc<Self>) {
@@ -288,6 +295,11 @@ impl Inner {
                         drop(s);
                         self.changed.notify_one();
                     }
+                    None if s.execs.contains_key(&pid) => {
+                        if let Some(tx) = s.execs.remove(&pid) {
+                            let _ = tx.send(status);
+                        }
+                    }
                     None => {
                         s.early.insert(pid, status);
                         while s.early.len() > 4096 {
@@ -302,6 +314,7 @@ impl Inner {
         let mut s = self.lock();
         s.zygote_gone = true;
         s.pending.clear();
+        s.execs.clear();
         let owners = std::mem::take(&mut s.owners);
         for owner in owners.into_values() {
             self.exited(&mut s, owner, 255 << 8);
@@ -405,6 +418,7 @@ impl Inner {
                 "userxattr": rootfs.userxattr,
             },
             "config": config,
+            "stdin": c["stdin"] == true,
             "user": {
                 "uid": uid_n, "gid": gid_n, "user": user, "group": group,
                 "supplemental": pod["spec"]["securityContext"]["supplementalGroups"],
@@ -414,7 +428,7 @@ impl Inner {
         let now = self.now();
         let mut s = self.lock();
         let (pid, fds) = match reply {
-            Ok((v, fds)) if fds.len() == 3 => (v["pid"].as_i64().unwrap_or(0) as i32, fds),
+            Ok((v, fds)) if fds.len() >= 3 => (v["pid"].as_i64().unwrap_or(0) as i32, fds),
             Ok(_) | Err(_) => {
                 let msg = reply.err().unwrap_or_else(|| "bad start reply".into());
                 if let Some(c) = ctr(&mut s, &uid, &name, attempt) {
@@ -438,9 +452,11 @@ impl Inner {
             fds.next().expect("three fds"),
             fds.next().expect("three fds"),
         );
+        let stdin = fds.next();
         let log = self.log_path(&pod, &name, attempt);
-        spawn_log(&self.env, out, "stdout", log.clone());
-        spawn_log(&self.env, err, "stderr", log);
+        let attach = streams::Attach::new(stdin, c["stdinOnce"] == true);
+        spawn_log(&self.env, out, "stdout", log.clone(), attach.out.clone());
+        spawn_log(&self.env, err, "stderr", log, attach.out.clone());
         let early = s.early.remove(&pid);
         let Some(c) = ctr(&mut s, &uid, &name, attempt) else {
             // The sandbox went away while this started.
@@ -450,6 +466,7 @@ impl Inner {
         c.creating = false;
         c.state = ContainerState::Running { started_at: now };
         c.pidfd = Some(Arc::clone(&pidfd));
+        c.attach = Some(attach);
         let stop = c.stop;
         match early {
             Some(status) => self.exited(&mut s, (uid.clone(), name.clone(), attempt), status),
@@ -673,20 +690,29 @@ fn cri_lines(wall_ns: u64, stream: &str, line: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Copies one stream of a container into its log file.
-fn spawn_log(env: &Env, pipe: OwnedFd, stream: &'static str, path: PathBuf) {
+/// Copies one stream of a container into its log file, and to attached
+/// clients. The file exists once this returns, so logs can be read at once.
+fn spawn_log(
+    env: &Env,
+    pipe: OwnedFd,
+    stream: &'static str,
+    path: PathBuf,
+    attached: tokio::sync::broadcast::Sender<(u8, Arc<[u8]>)>,
+) {
     let clock = Arc::clone(&env.clock);
+    let channel = if stream == "stdout" { 1 } else { 2 };
+    let Some(dir) = path.parent() else { return };
+    if fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    let Ok(mut out) = fs::open_append(&path) else {
+        return;
+    };
     tokio::task::spawn_blocking(move || {
-        let Some(dir) = path.parent() else { return };
-        if fs::create_dir_all(dir).is_err() {
-            return;
-        }
-        let Ok(mut out) = fs::open_append(&path) else {
-            return;
-        };
         let mut r = io::BufReader::new(fs::from_fd(pipe));
         let mut line = Vec::new();
         while r.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) {
+            let _ = attached.send((channel, Arc::from(line.as_slice())));
             if out
                 .write_all(&cri_lines(clock.wall().0, stream, &line))
                 .is_err()
@@ -735,6 +761,14 @@ impl RealExecutor {
         });
         rt.spawn(Arc::clone(&inner).read_loop());
         Ok(Self { inner, rt })
+    }
+
+    /// `kubectl logs|exec|attach|port-forward` for this executor's pods
+    /// (ADR 0021).
+    pub fn streams(&self) -> Arc<dyn kubemu_apiserver::PodStreams> {
+        Arc::new(streams::RealStreams {
+            inner: Arc::clone(&self.inner),
+        })
     }
 }
 
@@ -832,6 +866,7 @@ impl WorkloadExecutor for RealExecutor {
                 creating: true,
                 stop: None,
                 stopping: false,
+                attach: None,
             };
             p.containers.insert(name, c).map(|old| old.id)
         };

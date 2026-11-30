@@ -1,7 +1,7 @@
 
 2.0
 
-KubernetesunversionedBœ×î
+KubernetesunversionedB£òî
 /api/äá
 coreget available API versions*getCoreAPIVersions2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJl
 Q
@@ -1288,7 +1288,51 @@ version: v1
 J0
 .,"*pathname of the Pod"name*string˜J#!
 #/parameters/namespace-vgWSWtn3J 
-#/parameters/pretty-tJGM1-ng“
+#/parameters/pretty-tJGM1-ng÷
+1/api/v1/namespaces/{namespace}/pods/{name}/attachÁ–
+core_v1%connect GET requests to attach of Pod*#connectCoreV1GetNamespacedPodAttach2*/*:*/*J7
+
+200
+
+OK
+²
+string
+
+401
+
+UnauthorizedRhttpsj!
+x-kubernetes-action
+connect
+jR
+x-kubernetes-group-version-kind/-group: ""
+kind: PodAttachOptions
+version: v1
+"˜
+core_v1&connect POST requests to attach of Pod*$connectCoreV1PostNamespacedPodAttach2*/*:*/*J7
+
+200
+
+OK
+²
+string
+
+401
+
+UnauthorizedRhttpsj!
+x-kubernetes-action
+connect
+jR
+x-kubernetes-group-version-kind/-group: ""
+kind: PodAttachOptions
+version: v1
+J#!
+#/parameters/container-_Q-EJ3nRJ=
+;9"7pathname of the PodAttachOptions"name*string˜J#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/stderr-26jJhFURJ
+#/parameters/stdin-sEFnN3ISJ 
+#/parameters/stdout-005YMKE6J
+#/parameters/tty-g7MlET_l“
 2/api/v1/namespaces/{namespace}/pods/{name}/bindingÜ"´
 core_v1create binding of a Pod* createCoreV1NamespacedPodBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B>
 <
@@ -1327,7 +1371,123 @@ Jž
 ÙÖÓquery­fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string J4
 20".pathname of the Binding"name*string˜J#!
 #/parameters/namespace-vgWSWtn3J 
-#/parameters/pretty-tJGM1-ngó!
+#/parameters/pretty-tJGM1-ngŠ
+//api/v1/namespaces/{namespace}/pods/{name}/execÖ
+core_v1#connect GET requests to exec of Pod*!connectCoreV1GetNamespacedPodExec2*/*:*/*J7
+
+200
+
+OK
+²
+string
+
+401
+
+UnauthorizedRhttpsj!
+x-kubernetes-action
+connect
+jP
+x-kubernetes-group-version-kind-+group: ""
+kind: PodExecOptions
+version: v1
+"’
+core_v1$connect POST requests to exec of Pod*"connectCoreV1PostNamespacedPodExec2*/*:*/*J7
+
+200
+
+OK
+²
+string
+
+401
+
+UnauthorizedRhttpsj!
+x-kubernetes-action
+connect
+jP
+x-kubernetes-group-version-kind-+group: ""
+kind: PodExecOptions
+version: v1
+J!
+#/parameters/command-Py3eQybpJ#!
+#/parameters/container-i5dOmRiMJ;
+97"5pathname of the PodExecOptions"name*string˜J#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/stderr-W_1TNlWcJ
+#/parameters/stdin-PSzNhyUCJ 
+#/parameters/stdout--EZLRwV1J
+#/parameters/tty-s0flW37Oã
+./api/v1/namespaces/{namespace}/pods/{name}/log°Ö
+core_v1read log of the specified Pod*readCoreV1NamespacedPodLog2
+text/plain2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*J7
+
+200
+
+OK
+²
+string
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jE
+x-kubernetes-group-version-kind" group: ""
+kind: Pod
+version: v1
+J#!
+#/parameters/container-1GeXxFDCJ 
+#/parameters/follow-9OIXh_2RJ64
+2#/parameters/insecureSkipTLSVerifyBackend-gM00jVbeJ$"
+ #/parameters/limitBytes-zwd1RXucJ0
+.,"*pathname of the Pod"name*string˜J#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ" 
+#/parameters/previous-1jxDPu3yJ&$
+"#/parameters/sinceSeconds-vE2NLdnPJ 
+#/parameters/stream-l-48cgXvJ#!
+#/parameters/tailLines-9xQLWHMVJ$"
+ #/parameters/timestamps-c17fW1w_—
+6/api/v1/namespaces/{namespace}/pods/{name}/portforwardÜ¥
+core_v1*connect GET requests to portforward of Pod*(connectCoreV1GetNamespacedPodPortforward2*/*:*/*J7
+
+200
+
+OK
+²
+string
+
+401
+
+UnauthorizedRhttpsj!
+x-kubernetes-action
+connect
+jW
+x-kubernetes-group-version-kind42group: ""
+kind: PodPortForwardOptions
+version: v1
+"§
+core_v1+connect POST requests to portforward of Pod*)connectCoreV1PostNamespacedPodPortforward2*/*:*/*J7
+
+200
+
+OK
+²
+string
+
+401
+
+UnauthorizedRhttpsj!
+x-kubernetes-action
+connect
+jW
+x-kubernetes-group-version-kind42group: ""
+kind: PodPortForwardOptions
+version: v1
+JB
+@>"<path!name of the PodPortForwardOptions"name*string˜J#!
+#/parameters/namespace-vgWSWtn3J
+#/parameters/ports-91KROJmmó!
 1/api/v1/namespaces/{namespace}/pods/{name}/status½!ë
 core_v1 read status of the specified Pod*readCoreV1NamespacedPodStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*JR
 7
@@ -16382,7 +16542,7 @@ So what happens? Decode first uses json or yaml to unmarshal the serialized data
 object
 Â
 /io.k8s.apimachinery.pkg.util.intstr.IntOrStringŽint-or-string"ñIntOrString is a type that can hold an int32 or a string.  When used in JSON or YAML marshalling and unmarshalling, it produces or consumes the inner type.  This allows you to have, for example, a JSON field that can accept a name or number.²
-stringRžX
+stringRŸz
 É
 allowWatchBookmarks-HC2hJt-J¨¥¢query÷allowWatchBookmarks requests watch events with type "BOOKMARK". Servers that do not implement bookmarks may ignore this flag and bookmarks are sent at the server's discretion. Clients should not assume bookmarks are returned at any specific interval, nor may they assume the server will send any BOOKMARK event during a session. If this is not a watch, this field is ignored."allowWatchBookmarks2boolean 
 c
@@ -16393,6 +16553,14 @@ Pbodybody*B
 body-78PwaGsrL
 Jbodybody *:
 8#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Patch
+‡
+command-Py3eQybpsqoqueryRCommand is the remote command to execute. argv array. Not executed within a shell."command2string 
+¤
+container-1GeXxFDCŠ‡queryhThe container for which to stream logs. Defaults to only container if there is one container in the pod."	container2string 
+°
+container-_Q-EJ3nR™–“querytThe container in which to execute the command. Defaults to only container if there is only one container in the pod."	container2string 
+¬
+container-i5dOmRiM•’querypContainer in which to execute the command. Defaults to only container if there is only one container in the pod."	container2string 
 ‚
 
 continue-QfD61s0iì	é	æ	queryÇ	The continue option should be set when retrieving more results from the server. Since this value is server defined, clients may only use the continue value from a previous query result with identical query parameters (except for the value of continue) and the server may reject a continue value it does not recognize. If the specified continue value is no longer valid whether due to expiration (generally five to fifteen minutes) or a configuration change on the server, the server will respond with a 410 ResourceExpired error together with a continue token. If the client needs a consistent list, it must restart their list without the continue field. Otherwise, the client may send another list request with the token received with the 410 error, the server will respond with a list starting from the next key, but from the latest snapshot, which is inconsistent from the previous list results - objects that are created, modified, or deleted after the first list request will be included in the response, as long as their keys are after the "next key".
@@ -16404,12 +16572,16 @@ This field is not supported when watch is true. Clients may start a watch from t
 fieldManager-Qy4HdaTW“queryêfieldManager is a name associated with the actor or entity that is making these changes. The value must be less than or 128 characters long, and only contain printable characters, as defined by https://golang.org/pkg/unicode/#IsPrint."fieldManager2string 
 Ÿ
 fieldSelector-xIcQKXFG„query\A selector to restrict the list of returned objects by their fields. Defaults to everything."fieldSelector2string 
+h
+follow-9OIXh_2RUSQquery4Follow the log stream of the pod. Defaults to false."follow2boolean 
 Þ
 force-tOGGb0YiËÈÅquery¨Force is going to "force" Apply requests. It means user will re-acquire conflicting fields owned by other people. Force flag must be unset for non-apply patch requests."force2boolean 
 
 gracePeriodSeconds--K5HaBOSáÞÛquery±The duration in seconds before the object should be deleted. Value must be non-negative integer. The value zero indicates delete immediately. If this value is nil, the default grace period for the specified type will be used. Defaults to a per object value if not specified. zero means delete immediately."gracePeriodSeconds2integer 
 ä
 9ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqj¦£ queryØif set to true, it will trigger an unsafe deletion of the resource in case the normal deletion flow fails with a corrupt object error. A resource is considered corrupt if it can not be retrieved from the underlying storage successfully because of a) its data can not be transformed e.g. decryption failure, or b) it fails to decode into an object. NOTE: unsafe deletion ignores finalizer constraints, skips precondition checks, and removes the object from the storage. WARNING: This may potentially break the cluster if the workload associated with the resource being unsafe-deleted relies on normal deletion flow. Use only if you REALLY know what you are doing. The default value is false, and the user must opt in to enable it"0ignoreStoreReadErrorWithClusterBreakingPotential2boolean 
+³
+%insecureSkipTLSVerifyBackend-gM00jVbe‰†ƒqueryÏinsecureSkipTLSVerifyBackend indicates that the apiserver should not confirm the validity of the serving certificate of the backend it is connecting to.  This will make the HTTPS connection between the apiserver and the backend insecure. This means the apiserver cannot verify the log data it is receiving came from the real kubelet.  If the kubelet is configured to verify the apiserver's TLS credentials, it does not mean the connection to the real kubelet is vulnerable to a man in the middle attack (e.g. an attacker could not intercept the actual log data coming from the real kubelet)."insecureSkipTLSVerifyBackend2boolean 
 Ÿ
 labelSelector-5Zw57w4C„query\A selector to restrict the list of returned objects by their labels. Defaults to everything."labelSelector2string 
 Š
@@ -16420,12 +16592,19 @@ This field is not supported when watch is true. Clients may start a watch from t
 limit is a maximum number of responses to return for a list call. If more items exist, the server will set the `continue` field on the list metadata to a value that can be used with the same initial query to retrieve the next set of results. Setting a limit may return fewer than the requested amount of items (up to zero items) in the event all requested objects are filtered out and clients should only use the presence of the continue field to determine whether more results are available. Servers may choose not to support the limit argument and will return all of the available results. If limit is specified and the continue field is empty, clients may assume that no more results are available. This field is not supported if watch is true.
 
 The server guarantees that the objects returned when using continue will be identical to issuing a single list call without a limit - that is, no objects created, modified, or deleted after the first request is issued will be included in any subsequent continued requests. This is sometimes referred to as a consistent snapshot, and ensures that a client that is using limit to receive smaller chunks of a very large result can ensure they see all possible objects. If objects are updated during a chunked list the version of the object that was present at the time the first list result was calculated is returned."limit2integer 
+•
+limitBytes-zwd1RXucýú÷queryÕIf set, the number of bytes to read from the server before terminating the log output. This may not display a complete final line of logging, and may return slightly more or slightly less than the specified limit."
+limitBytes2integer 
 t
 namespace-vgWSWtn3^\"Zpath:object name and auth scope, such as for teams and projects"	namespace*string˜
 ì
 orphanDependents-uRB25kX5ÎËÈquery Deprecated: please use the PropagationPolicy, this field will be deprecated in 1.7. Should the dependent objects be orphaned. If true/false, the "orphan" finalizer will be added to/removed from the object's finalizers list. Either this field or PropagationPolicy may be set, but not both."orphanDependents2boolean 
+i
+ports-91KROJmmWUSquery7List of ports to forward Required when using WebSockets"ports2integer 
 Í
 pretty-tJGM1-ng¹¶³query–If 'true', then the output is pretty printed. Defaults to 'false' unless the user-agent indicates a browser or command-line HTTP tool (curl and wget)."pretty2string 
+u
+previous-1jxDPu3y`^\query=Return previous terminated container logs. Defaults to false."previous2boolean 
 ¤
 propagationPolicy-6jk3prlO…‚ÿquery×Whether and how garbage collection will be performed. Either this field or OrphanDependents may be set, but not both. The default policy is decided by the existing finalizer set in the metadata.finalizers and the resource-specific default policy. Acceptable values are: 'Orphan' - orphan the dependents; 'Background' - allow the garbage collector to delete the dependents in the background; 'Foreground' - a cascading policy that deletes all dependents in the foreground."propagationPolicy2string 
 •
@@ -16474,8 +16653,33 @@ Examples:
     shard 3: shardRange(object.metadata.uid, '0xc000000000000000', '0x10000000000000000')
 
 This is an alpha field and requires enabling the ShardedListAndWatch feature gate."shardSelector2string 
+ä
+sinceSeconds-vE2NLdnPÊÇÄquery A relative time in seconds before the current time from which to show logs. If this value precedes the time a pod was started, only logs since the pod start will be returned. If this value is in the future, no logs will be returned. Only one of sinceSeconds or sinceTime may be specified."sinceSeconds2integer 
+”
+stderr-26jJhFUR€~|query_Stderr if true indicates that stderr is to be redirected for the attach call. Defaults to true."stderr2boolean 
+p
+stderr-W_1TNlWc][Yquery<Redirect the standard error stream of the pod for this call."stderr2boolean 
+
+stdin-PSzNhyUComkqueryORedirect the standard input stream of the pod for this call. Defaults to false."stdin2boolean 
+‘
+stdin-sEFnN3IS}{query_Stdin if true, redirects the standard input stream of the pod for this call. Defaults to false."stdin2boolean 
+q
+stdout--EZLRwV1^\Zquery=Redirect the standard output stream of the pod for this call."stdout2boolean 
+”
+stdout-005YMKE6€~|query_Stdout if true indicates that stdout is to be redirected for the attach call. Defaults to true."stdout2boolean 
+Ï
+stream-l-48cgXv»¸µquery˜Specify which container log stream to return to the client. Acceptable values are "All", "Stdout" and "Stderr". If not specified, "All" is used, and both stdout and stderr are returned interleaved. Note that when "TailLines" is specified, "Stream" can only be set to nil or "All"."stream2string 
+°
+tailLines-9xQLWHMV™–“queryòIf set, the number of lines from the end of the logs to show. If not specified, logs are shown from the creation of the container or sinceSeconds or sinceTime. Note that when "TailLines" is specified, "Stream" can only be set to nil or "All"."	tailLines2integer 
 ·
 timeoutSeconds-yvYezaOC›˜•querypTimeout for the list/watch call. This limits the duration of the call, regardless of any activity or inactivity."timeoutSeconds2integer 
+°
+timestamps-c17fW1w_˜•’queryqIf true, add an RFC3339 or RFC3339Nano timestamp at the beginning of every line of log output. Defaults to false."
+timestamps2boolean 
+þ
+tty-g7MlET_líêçqueryÌTTY if true indicates that a tty will be allocated for the attach call. This is passed through the container runtime so the tty is allocated on the worker node by the container runtime. Defaults to false."tty2boolean 
+†
+tty-s0flW37OvtrqueryXTTY if true indicates that a tty will be allocated for the exec call. Defaults to false."tty2boolean 
 Á
 watch-XNNPZGbK®«¨query‹Watch for changes to the described resources and return them as a stream of add, update, and remove notifications. Specify resourceVersion."watch2boolean b
 

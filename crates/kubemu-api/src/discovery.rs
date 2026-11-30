@@ -94,6 +94,9 @@ pub fn api_resource_list(group: &str, version: &str) -> ApiResult<Value> {
                 e["version"] = json!("v1");
                 e["kind"] = json!("Scale");
             }
+            if let Some(k) = connect_kind(s.name) {
+                e["kind"] = json!(k);
+            }
             out.push(e);
         }
     }
@@ -103,6 +106,16 @@ pub fn api_resource_list(group: &str, version: &str) -> ApiResult<Value> {
         format!("{group}/{version}")
     };
     Ok(json!({"kind": "APIResourceList", "apiVersion": "v1", "groupVersion": gv, "resources": out}))
+}
+
+/// The options kind upstream's discovery names for a connect subresource.
+fn connect_kind(sub: &str) -> Option<&'static str> {
+    Some(match sub {
+        "attach" => "PodAttachOptions",
+        "exec" => "PodExecOptions",
+        "portforward" => "PodPortForwardOptions",
+        _ => return None,
+    })
 }
 
 fn aggregated_resource(r: &ResourceInfo) -> Value {
@@ -127,6 +140,8 @@ fn aggregated_resource(r: &ResourceInfo) -> Value {
             .map(|s| {
                 let kind = if s.name == "scale" {
                     json!({"group": "autoscaling", "version": "v1", "kind": "Scale"})
+                } else if let Some(k) = connect_kind(s.name) {
+                    json!({"group": "", "version": "v1", "kind": k})
                 } else {
                     kind.clone()
                 };
@@ -305,7 +320,19 @@ mod tests {
             .clone();
         assert_eq!(pods["scope"], "Namespaced");
         assert_eq!(pods["shortNames"], json!(["po"]));
-        assert_eq!(pods["subresources"][1]["subresource"], "status");
+        let sub = |name: &str| {
+            pods["subresources"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s["subresource"] == name)
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(sub("status")["verbs"], json!(["get", "patch", "update"]));
+        assert_eq!(sub("exec")["responseKind"]["kind"], "PodExecOptions");
+        assert_eq!(sub("exec")["verbs"], json!(["create", "get"]));
+        assert_eq!(sub("log")["responseKind"]["kind"], "Pod");
         let apis = aggregated(false).value().unwrap();
         assert!(
             apis["items"]

@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 kubemu-api.workspace = true
+kubemu-apiserver.workspace = true
 kubemu-controllers.workspace = true
 kubemu-env.workspace = true
 kubemu-env-real = { workspace = true, features = ["zygote"] }
