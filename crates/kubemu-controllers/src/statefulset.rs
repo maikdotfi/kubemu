@@ -941,11 +941,10 @@ mod tests {
                 Box::new(StatefulSetController::new(sim.env.clone())),
                 Box::new(crate::volume::VolumeController::new("/vols")),
                 Box::new(Binder),
-                Box::new(Kubelet::sim(
-                    sim.env.clone(),
-                    NODE,
+                Box::new(crate::nodeipam::NodeIpamController::new(
                     "10.244.0.0/24".parse().unwrap(),
                 )),
+                Box::new(Kubelet::sim(sim.env.clone(), NODE)),
             ]);
             Self { sim, api, m }
         }
@@ -1037,11 +1036,10 @@ mod tests {
             Box::new(StatefulSetController::new(t.sim.env.clone())),
             Box::new(crate::volume::VolumeController::new("/vols")),
             Box::new(Binder),
-            Box::new(Kubelet::sim(
-                t.sim.env.clone(),
-                NODE,
+            Box::new(crate::nodeipam::NodeIpamController::new(
                 "10.244.0.0/24".parse().unwrap(),
             )),
+            Box::new(Kubelet::sim(t.sim.env.clone(), NODE)),
         ]);
         t.create(sts(2, "Parallel"));
         t.run(|_| {}, all_ready(2));
@@ -1073,11 +1071,10 @@ mod tests {
             Box::new(StatefulSetController::new(t.sim.env.clone())),
             Box::new(crate::volume::VolumeController::new("/vols")),
             Box::new(Binder),
-            Box::new(Kubelet::sim(
-                t.sim.env.clone(),
-                NODE,
+            Box::new(crate::nodeipam::NodeIpamController::new(
                 "10.244.0.0/24".parse().unwrap(),
             )),
+            Box::new(Kubelet::sim(t.sim.env.clone(), NODE)),
         ]);
         let mut s = sts(2, "Parallel");
         s["spec"]["persistentVolumeClaimRetentionPolicy"] =

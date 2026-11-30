@@ -1074,7 +1074,8 @@ mod tests {
                 Box::new(crate::serviceaccount::ServiceAccountController),
                 Box::new(crate::rootca::RootCaPublisher),
                 Box::new(gc::GarbageCollector),
-                Box::new(Kubelet::sim(sim.env.clone(), "n1", cidr)),
+                Box::new(crate::nodeipam::NodeIpamController::new(cidr)),
+                Box::new(Kubelet::sim(sim.env.clone(), "n1")),
                 Box::new(Binder),
                 Box::new(JobController::new(sim.env.clone())),
             ]);

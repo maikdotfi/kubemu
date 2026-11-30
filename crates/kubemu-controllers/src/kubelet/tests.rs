@@ -16,10 +16,13 @@ impl Node {
         let sim = SimEnv::new(seed);
         let mut api = Api::new(sim.env.clone());
         api.add_cluster("c");
-        let k = Kubelet::sim(sim.env.clone(), "n1", cidr.parse().unwrap());
+        let k = Kubelet::sim(sim.env.clone(), "n1");
         let m = Manager::new(vec![
             Box::new(crate::serviceaccount::ServiceAccountController),
             Box::new(crate::rootca::RootCaPublisher),
+            Box::new(crate::nodeipam::NodeIpamController::new(
+                cidr.parse().unwrap(),
+            )),
             Box::new(k),
         ]);
         Self { sim, api, m }
@@ -443,11 +446,10 @@ fn a_new_kubelet_restarts_running_pods() {
     n.m = Manager::new(vec![
         Box::new(crate::serviceaccount::ServiceAccountController),
         Box::new(crate::rootca::RootCaPublisher),
-        Box::new(Kubelet::sim(
-            n.sim.env.clone(),
-            "n1",
+        Box::new(crate::nodeipam::NodeIpamController::new(
             "10.244.0.0/24".parse().unwrap(),
         )),
+        Box::new(Kubelet::sim(n.sim.env.clone(), "n1")),
     ]);
     n.run_with(3 * S, |n| {
         assert_eq!(n.pod("p")["status"]["phase"], "Running");
@@ -490,12 +492,10 @@ fn config_refs_gate_containers_and_updates_reach_files() {
     n.m = Manager::new(vec![
         Box::new(crate::serviceaccount::ServiceAccountController),
         Box::new(crate::rootca::RootCaPublisher),
-        Box::new(Kubelet::new(
-            n.sim.env.clone(),
-            "n1",
+        Box::new(crate::nodeipam::NodeIpamController::new(
             "10.244.0.0/24".parse().unwrap(),
-            Box::new(exec),
         )),
+        Box::new(Kubelet::new(n.sim.env.clone(), "n1", Box::new(exec))),
     ]);
     n.run(S);
     let cms = "/api/v1/namespaces/default/configmaps";

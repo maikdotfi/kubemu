@@ -5,10 +5,12 @@
 //! reports what its containers are doing.
 //!
 //! Per pod, each round:
-//! - **Sandbox.** A pod IP from the cluster's pod CIDR (ADR 0003; the
-//!   first host is the bridge gateway, `hostNetwork` pods get
-//!   [`NODE_IP`]), then the executor's sandbox. A full CIDR leaves the pod
-//!   Pending and retries every second.
+//! - **Sandbox.** A pod IP from the node's `spec.podCIDR`, the slice of
+//!   the cluster's pod CIDR [`crate::nodeipam`] gave it (ADR 0003; its
+//!   first host is the node's IP, [`node_ip`], and the bridge gateway;
+//!   `hostNetwork` pods get it), then the executor's sandbox. A node
+//!   without a podCIDR yet, or a full one, leaves the pod Pending and
+//!   retries every second.
 //! - **Init containers** one at a time; a sidecar (an init container with
 //!   `restartPolicy: Always`) only has to be started (startup probe and
 //!   `postStart` done) before the next one runs, and keeps running. A
@@ -72,7 +74,12 @@ pub use sim::{
     SIM_EXIT_CODE, SIM_EXIT_PREFIX, SIM_FAIL_HANDLERS, SIM_IGNORE_SIGTERM, SimExecutor, SimRecord,
 };
 
-pub const NODE_IP: &str = "172.18.0.2";
+/// A node's IP (its `InternalIP`, pods' `hostIP`): the first host of its
+/// `spec.podCIDR`, so every node, in every cluster, has its own. Under
+/// the real executor it is the bridge's address on the host.
+pub fn node_ip(node: &Value) -> Option<Ipv4Addr> {
+    Some(crate::nodeipam::node_pod_cidr(node)?.first_host())
+}
 
 const BACKOFF_INITIAL: Duration = Duration::from_secs(10);
 const BACKOFF_MAX: Duration = Duration::from_secs(300);
@@ -260,7 +267,6 @@ struct HandlerRef {
 pub struct Kubelet {
     env: Env,
     node: String,
-    pod_cidr: Cidr,
     executor: Box<dyn WorkloadExecutor>,
     pods: BTreeMap<String, PodState>,
     handlers: BTreeMap<HandlerId, HandlerRef>,
@@ -273,6 +279,8 @@ struct Round<'a> {
     handlers: &'a mut BTreeMap<HandlerId, HandlerRef>,
     now: MonoTime,
     wake: Option<MonoTime>,
+    /// The node's `spec.podCIDR`, once node IPAM set it.
+    pod_cidr: Option<Cidr>,
     /// The current pod's containers with env and arguments resolved, or
     /// why not (ADR 0020).
     resolved: BTreeMap<String, Result<Value, String>>,
@@ -413,11 +421,10 @@ fn waiting(reason: &str, message: &str) -> Value {
 }
 
 impl Kubelet {
-    pub fn new(env: Env, node: &str, pod_cidr: Cidr, executor: Box<dyn WorkloadExecutor>) -> Self {
+    pub fn new(env: Env, node: &str, executor: Box<dyn WorkloadExecutor>) -> Self {
         Self {
             env,
             node: node.to_owned(),
-            pod_cidr,
             executor,
             pods: BTreeMap::new(),
             handlers: BTreeMap::new(),
@@ -425,9 +432,9 @@ impl Kubelet {
     }
 
     /// A kubelet on a [`SimExecutor`].
-    pub fn sim(env: Env, node: &str, pod_cidr: Cidr) -> Self {
+    pub fn sim(env: Env, node: &str) -> Self {
         let exec = Box::new(SimExecutor::new(env.clone()));
-        Self::new(env, node, pod_cidr, exec)
+        Self::new(env, node, exec)
     }
 
     pub fn node_name(&self) -> &str {
@@ -455,7 +462,7 @@ impl Kubelet {
                     "beta.kubernetes.io/arch": "amd64",
                 },
             },
-            "spec": {"podCIDR": self.pod_cidr.to_string(), "podCIDRs": [self.pod_cidr.to_string()]},
+            "spec": {},
             "status": {
                 "capacity": resources,
                 "allocatable": resources,
@@ -465,10 +472,7 @@ impl Kubelet {
                     cond("PIDPressure", "False", "KubeletHasSufficientPID", "kubelet has sufficient PID available"),
                     cond("Ready", "True", "KubeletReady", "kubelet is posting ready status (kubemu)"),
                 ],
-                "addresses": [
-                    {"type": "InternalIP", "address": NODE_IP},
-                    {"type": "Hostname", "address": self.node},
-                ],
+                "addresses": addresses(None, &self.node),
                 "daemonEndpoints": {"kubeletEndpoint": {"Port": 10250}},
                 "nodeInfo": {
                     "machineID": "kubemu",
@@ -485,6 +489,16 @@ impl Kubelet {
             },
         })
     }
+}
+
+/// A node's `status.addresses`: its IP once it has a podCIDR.
+fn addresses(ip: Option<Ipv4Addr>, node: &str) -> Value {
+    let mut a: Vec<Value> = ip
+        .map(|ip| json!({"type": "InternalIP", "address": ip.to_string()}))
+        .into_iter()
+        .collect();
+    a.push(json!({"type": "Hostname", "address": node}));
+    json!(a)
 }
 
 /// The node's capacity and allocatable resources.
@@ -1094,8 +1108,10 @@ impl Kubelet {
                 .cloned(),
         );
         st["conditions"] = json!(conds);
-        st["hostIP"] = json!(NODE_IP);
-        st["hostIPs"] = json!([{"ip": NODE_IP}]);
+        if let Some(ip) = r.pod_cidr.map(|c| c.first_host().to_string()) {
+            st["hostIP"] = json!(ip);
+            st["hostIPs"] = json!([{"ip": ip}]);
+        }
         if let Some(ip) = &state.ip {
             st["podIP"] = json!(ip);
             st["podIPs"] = json!([{"ip": ip}]);
@@ -1114,7 +1130,6 @@ impl Kubelet {
     /// One pod's round. Returns the API request it needs, if any.
     fn sync_pod(
         r: &mut Round<'_>,
-        pod_cidr: Cidr,
         state: &mut PodState,
         mut cx: PodContext<'_>,
         prt: Option<&PodRuntime>,
@@ -1160,9 +1175,9 @@ impl Kubelet {
                         return None;
                     }
                 };
-                if state.ip.is_none() {
+                if let (None, Some(pod_cidr)) = (&state.ip, r.pod_cidr) {
                     state.ip = if spec["hostNetwork"] == true {
-                        Some(NODE_IP.to_owned())
+                        Some(pod_cidr.first_host().to_string())
                     } else {
                         let first = Ipv4Addr::from(u32::from(pod_cidr.first_host()) + 1);
                         kubemu_net::allocate(first, pod_cidr.last_host(), used, r.env.rng.as_ref())
@@ -1173,8 +1188,8 @@ impl Kubelet {
                     };
                 }
                 let Some(ip) = &state.ip else {
-                    // The pod CIDR is full: the pod waits, as a real
-                    // kubelet's sandbox would.
+                    // No podCIDR yet, or it is full: the pod waits, as a
+                    // real kubelet's sandbox would.
                     r.wake_at(after(r.now, Duration::from_secs(1)));
                     return None;
                 };
@@ -1280,9 +1295,19 @@ impl Controller for Kubelet {
         let nodes = res("", "nodes");
         let pods = res("", "pods");
         let mut actions = Vec::new();
-        if view.get(nodes, "", &self.node).is_none() {
-            actions.push(Action::create(nodes, "", &self.node_object()));
+        let node = view.get(nodes, "", &self.node);
+        match node {
+            None => actions.push(Action::create(nodes, "", &self.node_object())),
+            Some(n) => {
+                let want = addresses(node_ip(n), &self.node);
+                if n["status"]["addresses"] != want {
+                    let mut n = n.clone();
+                    n["status"]["addresses"] = want;
+                    actions.push(Action::update(nodes, &n, Some("status")));
+                }
+            }
         }
+        let node_cidr = node.and_then(crate::nodeipam::node_pod_cidr);
         let all = view.list(pods, None);
         let mine: Vec<&Value> = all
             .iter()
@@ -1292,7 +1317,6 @@ impl Controller for Kubelet {
         let live: BTreeSet<&str> = mine.iter().filter_map(|p| object::uid(p)).collect();
         let Self {
             env,
-            pod_cidr,
             executor,
             pods: states,
             handlers,
@@ -1358,6 +1382,7 @@ impl Controller for Kubelet {
             handlers,
             now,
             wake: None,
+            pod_cidr: node_cidr,
             resolved: BTreeMap::new(),
         };
         let alloc = allocatable();
@@ -1376,11 +1401,11 @@ impl Controller for Kubelet {
                 view,
                 pod: p,
                 pod_ip: None,
+                host_ip: node_cidr.map(|c| c.first_host().to_string()),
                 allocatable: &alloc,
             };
             actions.extend(Self::sync_pod(
                 &mut r,
-                *pod_cidr,
                 state,
                 cx,
                 prt,

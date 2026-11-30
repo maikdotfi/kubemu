@@ -67,6 +67,29 @@ impl Cidr {
     pub fn overlaps(&self, other: &Cidr) -> bool {
         self.contains(other.network()) || other.contains(self.network())
     }
+
+    /// The prefix length of the slices a node gets of this pod CIDR, as
+    /// upstream's node IPAM (`--node-cidr-mask-size`): `/24`, as upstream's
+    /// default, or two bits longer than a small CIDR, so it still splits
+    /// into four; never longer than `/30` nor shorter than the CIDR.
+    pub fn node_prefix(&self) -> u8 {
+        24.max(self.prefix + 2).min(30).max(self.prefix)
+    }
+
+    /// The first slice of `prefix` bits in this CIDR that overlaps none of
+    /// `used`: what upstream's range allocator hands a new node. `None`
+    /// when every slice is taken.
+    pub fn free_subnet(&self, prefix: u8, used: &[Cidr]) -> Option<Cidr> {
+        let prefix = prefix.max(self.prefix);
+        let count = 1u64 << (prefix - self.prefix);
+        let step = 1u64 << (32 - prefix);
+        (0..count)
+            .map(|i| Cidr {
+                net: (u64::from(self.net) + i * step) as u32,
+                prefix,
+            })
+            .find(|c| !used.iter().any(|u| u.overlaps(c)))
+    }
 }
 
 impl fmt::Display for Cidr {
@@ -236,6 +259,33 @@ mod tests {
         // Addresses outside the range do not count as taken.
         let outside = BTreeSet::from([Ipv4Addr::new(192, 168, 0, 1)]);
         assert!(allocate(c.first_host(), c.first_host(), &outside, &rng).is_some());
+    }
+
+    #[test]
+    fn node_slices() {
+        let c = |s: &str| s.parse::<Cidr>().unwrap();
+        assert_eq!(c("10.64.0.0/16").node_prefix(), 24);
+        assert_eq!(c("10.64.0.0/24").node_prefix(), 26);
+        assert_eq!(c("10.64.0.0/29").node_prefix(), 30);
+        assert_eq!(c("10.64.0.0/30").node_prefix(), 30);
+        let pods = c("10.64.0.0/24");
+        let mut used = vec![];
+        for want in ["10.64.0.0/26", "10.64.0.64/26", "10.64.0.128/26"] {
+            let got = pods.free_subnet(26, &used).unwrap();
+            assert_eq!(got, c(want));
+            used.push(got);
+        }
+        // A freed slice in the middle is reused before the last one.
+        used.remove(1);
+        assert_eq!(pods.free_subnet(26, &used), Some(c("10.64.0.64/26")));
+        used.push(c("10.64.0.64/26"));
+        used.push(c("10.64.0.192/26"));
+        assert_eq!(pods.free_subnet(26, &used), None);
+        // A foreign podCIDR overlapping part of a slice blocks it.
+        assert_eq!(
+            pods.free_subnet(26, &[c("10.64.0.8/29")]),
+            Some(c("10.64.0.64/26"))
+        );
     }
 
     mod prop {

@@ -38,7 +38,8 @@ impl Cluster {
             Box::new(crate::serviceaccount::ServiceAccountController),
             Box::new(crate::rootca::RootCaPublisher),
             Box::new(VolumeController::new(ROOT)),
-            Box::new(Kubelet::sim(sim.env.clone(), "n1", pod_cidr)),
+            Box::new(crate::nodeipam::NodeIpamController::new(pod_cidr)),
+            Box::new(Kubelet::sim(sim.env.clone(), "n1")),
             Box::new(VolumeSweepController::new(Box::new(Kept(kept.clone())))),
         ]);
         Self { sim, api, m, kept }

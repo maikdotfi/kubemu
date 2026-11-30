@@ -35,7 +35,7 @@ fn routes_owned_ingresses_and_stands_aside_for_others() {
     api.add_cluster("c");
     let net = kubemu_net::ClusterNetwork::default_for(0).unwrap();
     let tables = Arc::new(Mutex::new(Vec::new()));
-    let mut ctrls = standard(&env, "c", net.pod_cidr, "/kubemu-test/volumes/c");
+    let mut ctrls = standard(&env, "c", net, "/kubemu-test/volumes/c");
     ctrls.push(Box::new(IngressController::new(
         Box::new(Recorder(tables.clone())),
         "127.0.0.1",

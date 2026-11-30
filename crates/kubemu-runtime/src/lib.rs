@@ -824,10 +824,11 @@ impl WorkloadExecutor for RealExecutor {
         let inner = &self.inner;
         let dir = inner.cfg.pods_dir().join(&uid);
         let net = &inner.net;
+        // A `hostNetwork` pod's IP is the node's, the bridge's own address.
         let veth = ip
             .parse()
             .ok()
-            .filter(|ip| net.cluster.pod_cidr.contains(*ip))
+            .filter(|ip| net.cluster.pod_cidr.contains(*ip) && pod["spec"]["hostNetwork"] != true)
             .map(|_| {
                 let n = inner.next_veth.fetch_add(1, Ordering::Relaxed);
                 kubemu_net::links::veth(std::process::id(), n)

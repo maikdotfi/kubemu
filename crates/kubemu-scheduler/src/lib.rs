@@ -2,15 +2,16 @@
 //! accounting (README §0: requests and limits are not enforced).
 //!
 //! A pod for `default-scheduler` without a node goes to a node that is
-//! Ready, schedulable, matches its `nodeSelector` and whose `NoSchedule`
-//! taints it tolerates; the least loaded wins, ties broken by the Env's
+//! Ready, schedulable, matches its `nodeSelector` and required node
+//! affinity (as the DaemonSet controller matches them) and whose
+//! `NoSchedule` taints it tolerates; the least loaded wins, ties broken by the Env's
 //! RNG. It is bound through `pods/binding`, as upstream does. A pod no
 //! node fits gets `PodScheduled=False` with reason `Unschedulable`.
 //!
 //! A pod whose PersistentVolumeClaims are missing, deleting or unbound
 //! waits, as upstream's VolumeBinding plugin makes it.
 //!
-//! Not yet: node affinity, pod (anti-)affinity, topology spread,
+//! Not yet: preferred node affinity, pod (anti-)affinity, topology spread,
 //! preemption.
 
 use std::collections::BTreeMap;
@@ -68,12 +69,7 @@ fn misfit(pod: &Value, node: &Value) -> Option<&'static str> {
     if node["spec"]["unschedulable"] == true {
         return Some("node(s) were unschedulable");
     }
-    let labels = object::labels(node);
-    if let Some(sel) = pod["spec"]["nodeSelector"].as_object()
-        && !sel
-            .iter()
-            .all(|(k, v)| labels.and_then(|l| l.get(k)) == Some(v))
-    {
+    if !kubemu_controllers::daemonset::node_matches(&pod["spec"], node) {
         return Some("node(s) didn't match Pod's node affinity/selector");
     }
     let untolerated = node["spec"]["taints"]
@@ -196,11 +192,11 @@ mod tests {
         let mut api = Api::new(sim.env.clone());
         api.add_cluster("c");
         let mut m = Manager::new(vec![
-            Box::new(Kubelet::sim(
-                sim.env.clone(),
-                "n1",
+            Box::new(kubemu_controllers::nodeipam::NodeIpamController::new(
                 api.network("c").unwrap().pod_cidr,
             )),
+            Box::new(Kubelet::sim(sim.env.clone(), "n1")),
+            Box::new(Kubelet::sim(sim.env.clone(), "n2")),
             Box::new(Scheduler::new(sim.env.clone())),
         ]);
         m.settle(&mut api, "c", 3);
@@ -221,6 +217,24 @@ mod tests {
             &mut api,
             json!({"metadata": {"name": "other"}, "spec": {"schedulerName": "custom", "containers": [{"name": "c", "image": "i"}]}}),
         );
+        // Required node affinity: by field (as DaemonSet pods are pinned)
+        // and by label; the least loaded node would take some otherwise.
+        let affinity = |term: Value| json!({"nodeAffinity": {"requiredDuringSchedulingIgnoredDuringExecution": {"nodeSelectorTerms": [term]}}});
+        for i in 0..4 {
+            let term = if i % 2 == 0 {
+                json!({"matchFields": [{"key": "metadata.name", "operator": "In", "values": ["n2"]}]})
+            } else {
+                json!({"matchExpressions": [{"key": "kubernetes.io/hostname", "operator": "In", "values": ["n2"]}]})
+            };
+            post(
+                &mut api,
+                json!({"metadata": {"name": format!("pinned-{i}")}, "spec": {"affinity": affinity(term), "containers": [{"name": "c", "image": "i"}]}}),
+            );
+        }
+        post(
+            &mut api,
+            json!({"metadata": {"name": "nowhere"}, "spec": {"affinity": affinity(json!({"matchFields": [{"key": "metadata.name", "operator": "In", "values": ["n3"]}]})), "containers": [{"name": "c", "image": "i"}]}}),
+        );
         m.settle(&mut api, "c", 3);
         let get = |api: &mut Api, n: &str| {
             api.handle("c", &HttpRequest::new("GET", &format!("{pods}/{n}")))
@@ -228,13 +242,18 @@ mod tests {
                 .value()
                 .unwrap()
         };
-        assert_eq!(get(&mut api, "ok")["spec"]["nodeName"], "n1");
+        assert!(get(&mut api, "ok")["spec"]["nodeName"].is_string());
+        for i in 0..4 {
+            let p = get(&mut api, &format!("pinned-{i}"));
+            assert_eq!(p["spec"]["nodeName"], "n2", "pinned-{i}");
+        }
+        assert!(get(&mut api, "nowhere")["spec"]["nodeName"].is_null());
         let picky = get(&mut api, "picky");
         assert!(picky["spec"]["nodeName"].is_null());
         assert_eq!(picky["status"]["conditions"][0]["reason"], "Unschedulable");
         assert_eq!(
             picky["status"]["conditions"][0]["message"],
-            "0/1 nodes are available: 1 node(s) didn't match Pod's node affinity/selector."
+            "0/2 nodes are available: 2 node(s) didn't match Pod's node affinity/selector."
         );
         assert!(get(&mut api, "other")["spec"]["nodeName"].is_null());
         assert_eq!(m.step(&mut api, "c").requests, 0, "quiet once settled");

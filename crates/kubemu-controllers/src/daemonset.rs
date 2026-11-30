@@ -283,7 +283,8 @@ fn requirement_matches(req: &Value, value: Option<&str>) -> bool {
 
 /// `nodeaffinity.RequiredNodeAffinity.Match`: the `nodeSelector` and the
 /// required node affinity terms (ORed; an empty term matches nothing).
-fn node_matches(spec: &Value, node: &Value) -> bool {
+/// The scheduler's NodeAffinity filter uses it too.
+pub fn node_matches(spec: &Value, node: &Value) -> bool {
     let labels = labels_of(node);
     let label = |k: &str| labels.and_then(|l| l.get(k)).and_then(Value::as_str);
     let by_selector = spec["nodeSelector"]
@@ -938,8 +939,9 @@ mod tests {
             let m = Manager::new(vec![
                 Box::new(crate::serviceaccount::ServiceAccountController),
                 Box::new(crate::rootca::RootCaPublisher),
-                Box::new(Kubelet::sim(sim.env.clone(), "n1", cidr)),
-                Box::new(Kubelet::sim(sim.env.clone(), "n2", cidr)),
+                Box::new(crate::nodeipam::NodeIpamController::new(cidr)),
+                Box::new(Kubelet::sim(sim.env.clone(), "n1")),
+                Box::new(Kubelet::sim(sim.env.clone(), "n2")),
                 Box::new(Binder),
                 Box::new(DaemonSetController::new(sim.env.clone())),
             ]);

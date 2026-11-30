@@ -240,7 +240,7 @@ fn up(o: Opts) -> ExitCode {
     let mut controllers = kubemu_controllers::standard_with(
         &env,
         &o.cluster,
-        net.pod_cidr,
+        net,
         &volume_root.to_string_lossy(),
         executor,
     );

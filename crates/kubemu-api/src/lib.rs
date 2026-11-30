@@ -174,18 +174,8 @@ impl Api {
             let body = json!({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": n}});
             self.create_system(name, ns, None, &body);
         }
-        // Its endpoints (the API server, for pods) wait for pod
-        // networking (README §12.3 step 6).
         let svc = resource("", "v1", "services").expect("services are served");
-        let body = json!({
-            "apiVersion": "v1", "kind": "Service",
-            "metadata": {"name": "kubernetes", "labels": {"component": "apiserver", "provider": "kubernetes"}},
-            "spec": {
-                "clusterIP": net.service_cidr.first_host().to_string(),
-                "ports": [{"name": "https", "port": 443, "protocol": "TCP", "targetPort": 6443}],
-            },
-        });
-        self.create_system(name, svc, Some("default"), &body);
+        self.create_system(name, svc, Some("default"), &kubernetes_service(&net));
         let sc = resource("storage.k8s.io", "v1", "storageclasses").expect("served");
         self.create_system(name, sc, None, &storage::default_class());
         let ic = resource("networking.k8s.io", "v1", "ingressclasses").expect("served");
@@ -621,6 +611,22 @@ impl Api {
 }
 
 /// All served resources, for callers enumerating them (controllers, GC).
+/// The `kubernetes` Service in `default`, with the Service CIDR's first
+/// IP, as the API server creates it at startup and its bootstrap
+/// controller recreates it (`kubemu_controllers::bootstrap`). Its
+/// endpoints (the API server, for pods) wait for TLS (README §12.4).
+pub fn kubernetes_service(net: &ClusterNetwork) -> Value {
+    json!({
+        "apiVersion": "v1", "kind": "Service",
+        "metadata": {"name": "kubernetes", "namespace": "default",
+            "labels": {"component": "apiserver", "provider": "kubernetes"}},
+        "spec": {
+            "clusterIP": net.service_cidr.first_host().to_string(),
+            "ports": [{"name": "https", "port": 443, "protocol": "TCP", "targetPort": 6443}],
+        },
+    })
+}
+
 pub fn served() -> &'static [ResourceInfo] {
     RESOURCES
 }

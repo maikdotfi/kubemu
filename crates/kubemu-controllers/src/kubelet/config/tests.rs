@@ -40,6 +40,7 @@ fn with_cx<R>(api: &Api, pod: &Value, f: impl FnOnce(&PodContext<'_>) -> R) -> R
         view: View::new(cs),
         pod,
         pod_ip: Some("10.64.0.5".into()),
+        host_ip: Some("10.64.0.1".into()),
         allocatable: &alloc,
     };
     f(&cx)

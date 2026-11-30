@@ -26,6 +26,10 @@
 //!   containers, restarts and back-off, probes, hooks, graceful
 //!   termination, status) over a `WorkloadExecutor` (ADR 0015);
 //!   `standard()` gives it the simulated executor, `standard_with()` any.
+//! - [`nodeipam::NodeIpamController`]: a `spec.podCIDR` slice of the
+//!   cluster's pod CIDR for every Node.
+//! - [`bootstrap::KubernetesServiceController`]: recreates the
+//!   `kubernetes` Service.
 //! - [`volume::VolumeController`]: binds PersistentVolumeClaims, and
 //!   provisions dir-backed `hostPath` volumes under the cluster's volume
 //!   root (ADR 0018).
@@ -35,6 +39,7 @@
 //!
 //! The scheduler lives in `kubemu-scheduler`.
 
+pub mod bootstrap;
 pub mod cronjob;
 pub mod daemonset;
 pub mod deployment;
@@ -45,6 +50,7 @@ pub mod job;
 pub mod kubelet;
 pub mod namespace;
 pub mod network;
+pub mod nodeipam;
 pub mod replicaset;
 pub mod rootca;
 pub mod serviceaccount;
@@ -161,24 +167,24 @@ pub trait Controller: Send + fmt::Debug {
 }
 
 /// The controllers of `kubemu up` minus the scheduler, which lives in
-/// `kubemu-scheduler`, for a cluster with pod CIDR `pod_cidr` whose
-/// volumes live under the absolute path `volume_root` (ADR 0018), with
-/// pods on a [`kubelet::SimExecutor`].
+/// `kubemu-scheduler`, for a cluster with network `net` whose volumes
+/// live under the absolute path `volume_root` (ADR 0018), with one node,
+/// `<cluster>-node`, running pods on a [`kubelet::SimExecutor`].
 pub fn standard(
     env: &kubemu_env::Env,
     cluster: &str,
-    pod_cidr: kubemu_api::Cidr,
+    net: kubemu_api::ClusterNetwork,
     volume_root: &str,
 ) -> Vec<Box<dyn Controller>> {
     let exec = Box::new(kubelet::SimExecutor::new(env.clone()));
-    standard_with(env, cluster, pod_cidr, volume_root, exec)
+    standard_with(env, cluster, net, volume_root, exec)
 }
 
 /// [`standard`] with the kubelet running pods on `executor`.
 pub fn standard_with(
     env: &kubemu_env::Env,
     cluster: &str,
-    pod_cidr: kubemu_api::Cidr,
+    net: kubemu_api::ClusterNetwork,
     volume_root: &str,
     executor: Box<dyn kubelet::executor::WorkloadExecutor>,
 ) -> Vec<Box<dyn Controller>> {
@@ -187,10 +193,11 @@ pub fn standard_with(
         Box::new(serviceaccount::ServiceAccountController),
         Box::new(rootca::RootCaPublisher),
         Box::new(gc::GarbageCollector),
+        Box::new(bootstrap::KubernetesServiceController::new(net)),
+        Box::new(nodeipam::NodeIpamController::new(net.pod_cidr)),
         Box::new(kubelet::Kubelet::new(
             env.clone(),
             &format!("{cluster}-node"),
-            pod_cidr,
             executor,
         )),
         Box::new(endpoints::EndpointsController),

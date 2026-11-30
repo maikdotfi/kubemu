@@ -224,9 +224,8 @@ fn fork_times(objects: usize) -> Vec<Duration> {
     let (env, _) = kubemu_env_real::real_env(Some(1));
     let mut api = Api::new(env.clone());
     api.add_cluster("bench");
-    let pod_cidr = api.network("bench").expect("added").pod_cidr;
-    let mut controllers =
-        kubemu_controllers::standard(&env, "bench", pod_cidr, "/kubemu-bench/volumes");
+    let net = *api.network("bench").expect("added");
+    let mut controllers = kubemu_controllers::standard(&env, "bench", net, "/kubemu-bench/volumes");
     controllers.push(Box::new(kubemu_scheduler::Scheduler::new(env.clone())));
     let mut manager = kubemu_controllers::Manager::new(controllers);
     manager.settle(&mut api, "bench", 100);

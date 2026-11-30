@@ -76,12 +76,13 @@ const WORKLOADS: [(&str, &str, [&str; 2]); 4] = [
 ];
 
 /// Cluster `i`'s CIDRs: room for every pod the sim makes (bare pods and
-/// every workload mid-rollout in 2 namespaces), and for fewer Services
+/// every workload mid-rollout in 2 namespaces) in each node's `/26`
+/// slice of the pod CIDR, and for fewer Services
 /// than it makes, so allocation runs out and freed IPs are reused.
 fn network(i: u8) -> ClusterNetwork {
     let c = |s: String| s.parse::<Cidr>().expect("valid CIDR");
     ClusterNetwork::new(
-        c(format!("10.{}.0.0/25", 64 + i)),
+        c(format!("10.{}.0.0/24", 64 + i)),
         c(format!("10.{}.0.0/29", 128 + i)),
     )
     .expect("disjoint")
@@ -107,22 +108,24 @@ impl kubemu_controllers::ingress::IngressDataplane for Recorder {
 /// What the ingress controller writes into owned Ingresses' status.
 const INGRESS_IP: &str = "127.0.0.1";
 
-/// The controllers of `kubemu up --ingress-port`, for one cluster. A fork
-/// is a copy of its root cluster, nodes included, so its kubelet is the
-/// root's node.
-/// Also returns what its kubelet's executor was handed (ADR 0020).
-fn controllers(sim: &SimEnv, api: &Api, cluster: &str) -> (Manager, Applied, SimRecord) {
+/// The controllers of `kubemu up --ingress-port`, for one cluster, plus
+/// a second node's kubelet (`<root>-node-2`), so pods spread over two
+/// nodes. A fork is a copy of its root cluster, nodes included, so its
+/// kubelets are the root's nodes.
+/// Also returns what its kubelets' executors were handed (ADR 0020).
+fn controllers(sim: &SimEnv, api: &Api, cluster: &str) -> (Manager, Applied, Vec<SimRecord>) {
     let root = cluster.split('.').next().unwrap_or(cluster);
-    let pod_cidr = api.network(cluster).expect("cluster exists").pod_cidr;
+    let net = *api.network(cluster).expect("cluster exists");
     let exec = SimExecutor::new(sim.env.clone());
-    let record = exec.record();
-    let mut cs = kubemu_controllers::standard_with(
-        &sim.env,
-        root,
-        pod_cidr,
-        &volume_root(root),
-        Box::new(exec),
-    );
+    let exec2 = SimExecutor::new(sim.env.clone());
+    let records = vec![exec.record(), exec2.record()];
+    let mut cs =
+        kubemu_controllers::standard_with(&sim.env, root, net, &volume_root(root), Box::new(exec));
+    cs.push(Box::new(kubemu_controllers::kubelet::Kubelet::new(
+        sim.env.clone(),
+        &format!("{root}-node-2"),
+        Box::new(exec2),
+    )));
     cs.push(Box::new(kubemu_scheduler::Scheduler::new(sim.env.clone())));
     let applied = Applied::default();
     cs.push(Box::new(
@@ -131,7 +134,7 @@ fn controllers(sim: &SimEnv, api: &Api, cluster: &str) -> (Manager, Applied, Sim
             INGRESS_IP,
         ),
     ));
-    (Manager::new(cs), applied, record)
+    (Manager::new(cs), applied, records)
 }
 
 #[derive(Clone, Debug)]
@@ -212,8 +215,8 @@ struct Sim<'a> {
     step: u32,
     /// The highest restartCount seen per (cluster, pod UID, container).
     restarts: BTreeMap<(String, String, String), i64>,
-    /// Each cluster's kubelet executor's record.
-    records: BTreeMap<String, SimRecord>,
+    /// Each cluster's kubelet executors' records.
+    records: BTreeMap<String, Vec<SimRecord>>,
 }
 
 impl Sim<'_> {
@@ -647,6 +650,14 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
                         }
                     }
                     _ => {
+                        // Sometimes the `kubernetes` Service, which the
+                        // bootstrap controller recreates.
+                        let svc = if ns == "default" && rng.chance(0.25) {
+                            "kubernetes"
+                        } else {
+                            svc
+                        };
+                        let one = format!("{p}/{svc}");
                         let (s, _) = sim.call(c, HttpRequest::new("DELETE", &one), &[200, 404]);
                         format!("delete service {ns}/{svc} -> {s}")
                     }
@@ -690,6 +701,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
             }
         };
         check_ips(&mut sim, c);
+        check_placement(&mut sim, c);
         check_pods(&mut sim, c);
         check_volumes(&mut sim, c);
         check_ingress_table(&mut sim, c);
@@ -718,6 +730,8 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
             for _ in 0..50 {
                 let n = m.settle(&mut sim.api, c, 50);
                 check_pods(&mut sim, c);
+                check_ips(&mut sim, c);
+                check_placement(&mut sim, c);
                 let now = simenv.env.clock.now();
                 match m.next_wake() {
                     Some(t) if t > now => simenv.clock.advance(t.saturating_since(now)),
@@ -1391,7 +1405,9 @@ fn touch_configmaps(sim: &mut Sim<'_>, c: &str) {
 }
 
 /// No two live objects of cluster `c` share an IP, and each is in its
-/// CIDR. Reads the store directly, so the check leaves no trace.
+/// CIDR: Services in the Service CIDR; nodes' podCIDRs disjoint slices of
+/// the pod CIDR, each node's IP its slice's first host; pod IPs in their
+/// node's podCIDR. Reads the store directly, so the check leaves no trace.
 fn check_ips(sim: &mut Sim<'_>, c: &str) {
     let Some(net) = sim.api.network(c).copied() else {
         return;
@@ -1426,18 +1442,79 @@ fn check_ips(sim: &mut Sim<'_>, c: &str) {
             }
         }
     }
+    let mut slices: BTreeMap<String, Cidr> = BTreeMap::new();
+    let mut node_bad = Vec::new();
+    for n in list("nodes") {
+        let name = object::name(&n).to_owned();
+        let Some(slice) = kubemu_controllers::nodeipam::node_pod_cidr(&n) else {
+            continue;
+        };
+        if !net.pod_cidr.contains(slice.network()) || slice.prefix() < net.pod_cidr.prefix() {
+            node_bad.push(format!(
+                "node {name} has podCIDR {slice}, outside {}",
+                net.pod_cidr
+            ));
+        }
+        if let Some((other, _)) = slices.iter().find(|(_, s)| s.overlaps(&slice)) {
+            node_bad.push(format!(
+                "nodes {name} and {other} have overlapping podCIDRs"
+            ));
+        }
+        // The node's IP is taken: no pod may get it.
+        hold(
+            &slice.first_host().to_string(),
+            slice,
+            format!("node {name}"),
+        );
+        slices.insert(name, slice);
+    }
     for p in list("pods") {
         if !kubemu_controllers::kubelet::holds_pod_ip(&p) {
             continue;
         }
+        let node = p["spec"]["nodeName"].as_str().unwrap_or("");
         for ip in p["status"]["podIPs"].as_array().into_iter().flatten() {
-            let who = format!("pod {}/{}", object::namespace(&p), object::name(&p));
-            hold(ip["ip"].as_str().unwrap_or(""), net.pod_cidr, who);
+            let who = format!(
+                "pod {}/{} on {node}",
+                object::namespace(&p),
+                object::name(&p)
+            );
+            // A pod on a deleted node keeps an IP of the whole pod CIDR.
+            let cidr = slices.get(node).copied().unwrap_or(net.pod_cidr);
+            hold(ip["ip"].as_str().unwrap_or(""), cidr, who);
         }
     }
+    bad.extend(node_bad);
     for b in bad {
         sim.violations.push(format!("step {}: {c}: {b}", sim.step));
     }
+}
+
+/// Every bound pod's node matches its `nodeSelector` and required node
+/// affinity (DaemonSet pods are pinned by affinity, not `nodeName`).
+fn check_placement(sim: &mut Sim<'_>, c: &str) {
+    let Ok(cs) = sim.api.store().cluster(c) else {
+        return;
+    };
+    let view = View::new(cs);
+    let mut bad = Vec::new();
+    for p in view.list(kubemu_controllers::res("", "pods"), None) {
+        let Some(node) = p["spec"]["nodeName"].as_str() else {
+            continue;
+        };
+        let Some(n) = view.get(kubemu_controllers::res("", "nodes"), "", node) else {
+            continue;
+        };
+        if !kubemu_controllers::daemonset::node_matches(&p["spec"], n) {
+            bad.push(format!(
+                "step {}: {c}: pod {}/{} bound to {node}, which it does not select",
+                sim.step,
+                object::namespace(p),
+                object::name(p)
+            ));
+        }
+    }
+    sim.violations.extend(bad);
 }
 
 /// A bare pod's spec and annotations: plain, with init containers and a
@@ -1605,20 +1682,21 @@ fn config_error_explained(sim: &mut Sim<'_>, c: &str, p: &Value) -> bool {
 /// are minted), and every started container's env is literal.
 fn check_config(sim: &mut Sim<'_>, c: &str) {
     use kubemu_controllers::kubelet::config::{self, PodContext};
-    let Some(rec) = sim.records.get(c).cloned() else {
+    let Some(recs) = sim.records.get(c).cloned() else {
         return;
     };
     let Ok(cs) = sim.api.store().cluster(c) else {
         return;
     };
     let view = View::new(cs);
-    let rec = rec.lock();
+    let recs: Vec<_> = recs.iter().map(|r| r.lock()).collect();
     let mut bad = Vec::new();
     let alloc = json!({});
     for p in view.list(kubemu_controllers::res("", "pods"), None) {
         let uid = object::uid(p).unwrap_or("");
         let who = format!("pod {}/{}", object::namespace(p), object::name(p));
-        for (name, ctr) in rec.containers.get(uid).into_iter().flatten() {
+        let ctrs = recs.iter().find_map(|r| r.containers.get(uid));
+        for (name, ctr) in ctrs.into_iter().flatten() {
             let literal = ctr.get("envFrom").is_none()
                 && ctr["env"]
                     .as_array()
@@ -1640,7 +1718,7 @@ fn check_config(sim: &mut Sim<'_>, c: &str) {
                 bad.push(format!("{who}: BOTH not expanded: {both}"));
             }
         }
-        let Some(vols) = rec.volumes.get(uid) else {
+        let Some(vols) = recs.iter().find_map(|r| r.volumes.get(uid)) else {
             continue;
         };
         if object::is_deleting(p) {
@@ -1650,6 +1728,7 @@ fn check_config(sim: &mut Sim<'_>, c: &str) {
             view,
             pod: p,
             pod_ip: None,
+            host_ip: None,
             allocatable: &alloc,
         };
         let spec_vols = p["spec"]["volumes"].as_array().into_iter().flatten();
@@ -1675,7 +1754,7 @@ fn check_config(sim: &mut Sim<'_>, c: &str) {
             }
         }
     }
-    drop(rec);
+    drop(recs);
     for b in bad {
         sim.violations.push(format!("{c} settled: {b}"));
     }
@@ -1731,6 +1810,16 @@ fn check_settled(sim: &mut Sim<'_>, c: &str) {
         {
             bad.push(format!("namespace {n} has no default ServiceAccount"));
         }
+    }
+    // The `kubernetes` Service is back with the first IP, unless another
+    // Service took that IP while it was gone.
+    let first = sim
+        .api
+        .network(c)
+        .map(|n| n.service_cidr.first_host().to_string());
+    // (It is recreated with that IP, so: some Service holds it.)
+    if !of(&all, "services").any(|s| s["spec"]["clusterIP"].as_str() == first.as_deref()) {
+        bad.push("the kubernetes Service was not recreated".to_owned());
     }
     for svc in of(&all, "services") {
         let ns = object::namespace(svc);

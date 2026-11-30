@@ -95,7 +95,7 @@ mod tests {
         api.add_cluster("c");
         let net = kubemu_net::ClusterNetwork::default_for(0).unwrap();
         let plans = Arc::new(Mutex::new(Vec::new()));
-        let mut ctrls = standard(&env, "c", net.pod_cidr, "/kubemu-test/volumes/c");
+        let mut ctrls = standard(&env, "c", net, "/kubemu-test/volumes/c");
         ctrls.push(Box::new(ServiceProxyController::new(Box::new(Recorder(
             plans.clone(),
         )))));

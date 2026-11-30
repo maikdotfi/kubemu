@@ -16,17 +16,17 @@ use kubemu_api::object;
 use kubemu_validation::quantity::Quantity;
 use serde_json::{Value, json};
 
-use super::NODE_IP;
 use super::executor::{VolumeFile, VolumeFiles};
 use crate::{View, res};
 
-/// What the kubelet knows besides the view: the pod's IP and its node's
-/// allocatable resources.
+/// What the kubelet knows besides the view: the pod's and its node's IPs
+/// and its node's allocatable resources.
 #[derive(Clone, Debug)]
 pub struct PodContext<'a> {
     pub view: View<'a>,
     pub pod: &'a Value,
     pub pod_ip: Option<String>,
+    pub host_ip: Option<String>,
     pub allocatable: &'a Value,
 }
 
@@ -190,7 +190,7 @@ fn pod_field(cx: &PodContext<'_>, path: &str) -> Result<String, String> {
         "spec.nodeName" | "spec.serviceAccountName" => {
             spec[&path["spec.".len()..]].as_str().unwrap_or("").into()
         }
-        "status.hostIP" | "status.hostIPs" => NODE_IP.into(),
+        "status.hostIP" | "status.hostIPs" => cx.host_ip.clone().unwrap_or_default(),
         "status.podIP" | "status.podIPs" => cx.pod_ip.clone().unwrap_or_default(),
         _ => metadata_field(cx.pod, path)?,
     })
