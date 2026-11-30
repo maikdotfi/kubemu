@@ -21,6 +21,10 @@
 mod table;
 mod wire;
 
+/// The Go facts behind the wire table, for comparing JSON objects as Go
+/// compares the structs they decode to (`kubemu-validation`).
+pub use table::{Message, Ty as FieldType, message, message_at};
+
 use std::collections::BTreeMap;
 use std::fmt;
 

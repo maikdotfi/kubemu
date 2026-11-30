@@ -62,6 +62,16 @@ pub fn table() -> &'static Table {
     TABLE.get_or_init(|| parse(SOURCE).unwrap_or_else(|e| panic!("wiretable.json: {e}")))
 }
 
+/// A message by its Go name, such as `core/v1.PodSpec`.
+pub fn message(name: &str) -> Option<&'static Message> {
+    table().messages.iter().find(|m| m.name == name)
+}
+
+/// The message a [`Ty::Msg`] refers to.
+pub fn message_at(i: usize) -> &'static Message {
+    &table().messages[i]
+}
+
 fn parse(src: &str) -> Result<Table, String> {
     let v: Value = serde_json::from_str(src).map_err(|e| e.to_string())?;
     let msgs = v["messages"].as_object().ok_or("no messages")?;

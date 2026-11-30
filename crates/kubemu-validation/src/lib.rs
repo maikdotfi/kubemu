@@ -11,6 +11,7 @@ pub mod field;
 mod image;
 pub mod meta;
 pub mod networking;
+mod pod_update;
 pub mod quantity;
 pub mod storage;
 pub mod validation;

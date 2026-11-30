@@ -1411,10 +1411,25 @@ fn pod_streams() {
         (400, json!("container c is not valid for pod two"))
     );
 
-    // Scheduled, `main` crashed once and runs again.
+    // A pod's spec is immutable but for a few fields (ValidatePodUpdate):
+    // the node comes through a binding.
     let mut p = t.get(&format!("{pods}/one")).1;
     p["spec"]["nodeName"] = json!("node");
-    assert_eq!(t.put(&format!("{pods}/one"), p.clone()).0, 200);
+    let (s, e) = t.put(&format!("{pods}/one"), p.clone());
+    assert_eq!(s, 422);
+    let msg = e["details"]["causes"][0]["message"].as_str().unwrap();
+    assert!(
+        msg.starts_with(
+            "Forbidden: pod updates may not change fields other than `spec.containers[*].image`"
+        ) && msg.contains("- spec.nodeName: null\n+ spec.nodeName: \"node\""),
+        "{msg}"
+    );
+    p["spec"]["containers"][0]["image"] = json!("busybox:2");
+    p["spec"].as_object_mut().unwrap().remove("nodeName");
+    assert_eq!(t.put(&format!("{pods}/one"), p).0, 200, "images may change");
+    let b = json!({"apiVersion": "v1", "kind": "Binding", "metadata": {"name": "one"}, "target": {"kind": "Node", "name": "node"}});
+    assert_eq!(t.post(&format!("{pods}/one/binding"), b).0, 201);
+    // Scheduled, `main` crashed once and runs again.
     let mut p = t.get(&format!("{pods}/one")).1;
     p["status"] = json!({
         "podIP": "10.244.0.5",

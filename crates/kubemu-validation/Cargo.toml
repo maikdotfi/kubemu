@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 kubemu-api-types.workspace = true
+kubemu-proto.workspace = true
 num-bigint.workspace = true
 num-integer.workspace = true
 num-traits.workspace = true

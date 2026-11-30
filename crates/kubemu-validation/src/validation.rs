@@ -32,7 +32,11 @@ use crate::quantity::Quantity;
 /// the gap is visible (principle 1.6). Served in the compatibility report.
 pub const UNPORTED: &[(&str, &str)] = &[
     ("*", "ownerReferences, finalizers and managedFields shape"),
-    ("Pod", "updates: spec immutability (ValidatePodUpdate)"),
+    (
+        "Pod",
+        "updates: node affinity changes of gated pods; upstream's go-cmp diff in the message",
+    ),
+    ("Pod", "AppArmor and seccomp annotations; mirror pods need spec.nodeName"),
     ("Pod", "init and ephemeral containers"),
     ("Pod", "probes, lifecycle hooks, security contexts"),
     ("Pod", "volume sources' own fields; volume devices; subPath"),
@@ -112,13 +116,13 @@ pub const UNPORTED: &[(&str, &str)] = &[
 /// Validates `obj`, an object of `r` about to be created: metadata first,
 /// then the kind's own rules, in upstream order.
 pub fn validate(r: &ResourceInfo, obj: &Value) -> Vec<Cause> {
-    validate_with(r, obj, None)
+    validate_with(r, obj, None, false)
 }
 
 /// Validates `obj` replacing `old`: the create rules, plus what may not
 /// change (only Services' cluster IPs and families so far).
 pub fn validate_update(r: &ResourceInfo, obj: &Value, old: &Value) -> Vec<Cause> {
-    validate_with(r, obj, Some(old))
+    validate_with(r, obj, Some(old), false)
 }
 
 /// Validates a `/status` update of `obj` replacing `old`. Kinds without
@@ -131,17 +135,18 @@ pub fn validate_status_update(r: &ResourceInfo, obj: &Value, old: &Value) -> Vec
             crate::networking::validate_status(obj, old, &mut c);
             c
         }
-        _ => validate_update(r, obj, old),
+        // The status strategy keeps the old spec: no spec update rules.
+        _ => validate_with(r, obj, Some(old), true),
     }
 }
 
-fn validate_with(r: &ResourceInfo, obj: &Value, old: Option<&Value>) -> Vec<Cause> {
+fn validate_with(r: &ResourceInfo, obj: &Value, old: Option<&Value>, status: bool) -> Vec<Cause> {
     let mut c = Vec::new();
-    // PVC, PV and StorageClass updates run the create validation again,
+    // Pod, PVC, PV and StorageClass updates run the create validation again,
     // name included.
     let revalidates = matches!(
         (r.group, r.kind),
-        ("", "PersistentVolumeClaim" | "PersistentVolume")
+        ("", "Pod" | "PersistentVolumeClaim" | "PersistentVolume")
             | ("storage.k8s.io", "StorageClass")
             | ("networking.k8s.io", _)
     );
@@ -149,7 +154,13 @@ fn validate_with(r: &ResourceInfo, obj: &Value, old: Option<&Value>) -> Vec<Caus
     let spec = obj.get("spec").and_then(Value::as_object);
     let empty = Map::new();
     match (r.group, r.kind) {
-        ("", "Pod") => pod_spec(spec.unwrap_or(&empty), "spec", &mut c),
+        ("", "Pod") => {
+            pod_spec(spec.unwrap_or(&empty), "spec", &mut c);
+            crate::pod_update::pod_only(spec.unwrap_or(&empty), &mut c);
+            if let Some(old) = old.filter(|_| !status) {
+                crate::pod_update::validate(obj, old, &mut c);
+            }
+        }
         ("", "Service") => {
             let old_spec = old.map(|o| o.get("spec").and_then(Value::as_object).unwrap_or(&empty));
             service_spec(spec.unwrap_or(&empty), old_spec, &mut c)
@@ -162,6 +173,15 @@ fn validate_with(r: &ResourceInfo, obj: &Value, old: Option<&Value>) -> Vec<Caus
         ("networking.k8s.io", kind) => crate::networking::validate(kind, obj, old, &mut c),
         _ => {}
     }
+    // `ErrorList.ToAggregate` drops repeated errors.
+    let mut seen = Vec::new();
+    c.retain(|x| {
+        let new = !seen.contains(x);
+        if new {
+            seen.push(x.clone());
+        }
+        new
+    });
     c
 }
 
@@ -270,6 +290,15 @@ pub(crate) fn pod_spec(spec: &Map<String, Value>, path: &str, c: &mut Vec<Cause>
         c.push(required(
             &format!("{path}.terminationGracePeriodSeconds"),
             "",
+        ));
+    }
+    if let Some(n) = spec.get("activeDeadlineSeconds").and_then(Value::as_i64)
+        && !(1..=i64::from(i32::MAX)).contains(&n)
+    {
+        c.push(crate::field::invalid_num(
+            &format!("{path}.activeDeadlineSeconds"),
+            n,
+            "must be between 1 and 2147483647, inclusive",
         ));
     }
     let volumes = volumes(spec, path, c);

@@ -136,6 +136,10 @@ expect "$(k -n smoke get pods -l tier=fe -o name)" "pod/web" "label selector"
 # Server-side Table output: upstream's columns, wide ones and labels too.
 expect "$(k -n smoke get pod web -o wide --show-labels | head -1 | tr -s ' ')" "NAME READY STATUS RESTARTS AGE IP NODE NOMINATED NODE READINESS GATES LABELS" "table columns"
 expect "$(k -n smoke get pod web --no-headers | awk '{print $2, $3}')" "1/1 Running" "table cells"
+# Pod specs are immutable but for images and a few fields (ValidatePodUpdate).
+k -n smoke set image pod web web=nginx:2 >/dev/null || fail "pod image update"
+if out=$(k -n smoke patch pod web -p '{"spec":{"restartPolicy":"Never"}}' 2>&1); then fail "pod spec update accepted"; fi
+grep -q "pod updates may not change fields other than" <<<"$out" || fail "pod spec update message: $out"
 k -n smoke delete pod web >/dev/null
 expect "$(k -n smoke get pods -o name)" "" "pod deleted"
 # Typed commands send protobuf bodies (ADR 0014).

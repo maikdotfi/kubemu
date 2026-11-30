@@ -645,6 +645,115 @@ fn service(g: &mut Gen) -> Value {
     })
 }
 
+/// Messages up to their first line: the "pod updates may not change
+/// fields" message ends with a go-cmp diff kubemu does not reproduce.
+fn first_lines(mut v: Vec<(String, String, String)>) -> Vec<(String, String, String)> {
+    for c in &mut v {
+        if let Some(i) = c.2.find('\n') {
+            c.2.truncate(i);
+        }
+    }
+    v.sort();
+    v
+}
+
+/// A pod as stored, with the fields `ValidatePodUpdate` treats specially.
+fn pod_with_updatable_fields(g: &mut Gen) -> Value {
+    let mut p = pod(g);
+    p["metadata"]["resourceVersion"] = json!("1");
+    let spec = &mut p["spec"];
+    // Bound, as stored pods are (the mirror annotation needs a node).
+    spec["nodeName"] = json!("node-1");
+    if g.chance(1, 2) {
+        spec["activeDeadlineSeconds"] = json!(*g.pick(&[10, 100]));
+    }
+    if g.chance(1, 2) {
+        spec["tolerations"] = json!([{"key": "k", "operator": "Equal", "value": "v", "effect": "NoExecute", "tolerationSeconds": 60}]);
+    }
+    if g.chance(1, 3) {
+        spec["schedulingGates"] = json!([{"name": "a"}, {"name": "b"}]);
+    }
+    if g.chance(1, 4) {
+        spec["terminationGracePeriodSeconds"] = json!(-1);
+    }
+    if g.chance(1, 3) {
+        spec["nodeSelector"] = json!({"disk": "ssd"});
+    }
+    if g.chance(1, 4) {
+        p["metadata"]["annotations"] = json!({"kubernetes.io/config.mirror": "x"});
+    }
+    p
+}
+
+/// An update of `old`: allowed changes, forbidden ones, or none.
+fn pod_update(g: &mut Gen, old: &Value) -> Value {
+    let mut p = old.clone();
+    for _ in 0..1 + g.below(3) {
+        let spec = &mut p["spec"];
+        let n = spec["containers"].as_array().map_or(0, Vec::len);
+        match g.below(14) {
+            0 if n > 0 => {
+                spec["containers"][0]["image"] =
+                    json!(*g.pick(&["nginx:2", "", " nginx", "busybox"]))
+            }
+            1 => spec["containers"]
+                .as_array_mut()
+                .into_iter()
+                .for_each(|c| c.push(json!({"name": "extra", "image": "x"}))),
+            2 if n > 0 => spec["containers"][0]["ports"] = json!([{"containerPort": 9090}]),
+            3 => {
+                spec["activeDeadlineSeconds"] = json!(*g.pick(&[5, 10, 20, -1, 3_000_000_000_i64]))
+            }
+            4 => {
+                spec.as_object_mut()
+                    .map(|m| m.remove("activeDeadlineSeconds"));
+            }
+            5 => {
+                let mut t = spec["tolerations"].as_array().cloned().unwrap_or_default();
+                match g.below(4) {
+                    0 => t.push(json!({"key": "new", "operator": "Exists"})),
+                    // Only on the old NoExecute toleration: `ValidateTolerations`
+                    // is not ported.
+                    1 if !t.is_empty() && t[0]["operator"] == "Equal" => {
+                        t[0]["tolerationSeconds"] = json!(5)
+                    }
+                    2 if !t.is_empty() && t[0]["operator"] == "Equal" => {
+                        t[0]["value"] = json!("changed")
+                    }
+                    _ => t.clear(),
+                }
+                spec["tolerations"] = json!(t);
+            }
+            6 => {
+                spec["schedulingGates"] = match g.below(3) {
+                    0 => json!([{"name": "b"}]),
+                    1 => json!([{"name": "a"}, {"name": "c"}, {"name": "d"}]),
+                    _ => json!([]),
+                }
+            }
+            7 => spec["terminationGracePeriodSeconds"] = json!(*g.pick(&[1, 5])),
+            8 => {
+                spec["nodeSelector"] = match g.below(3) {
+                    0 => json!({"disk": "ssd", "zone": "a"}),
+                    1 => json!({"disk": "hdd"}),
+                    _ => json!({}),
+                }
+            }
+            9 => spec["restartPolicy"] = json!("Never"),
+            10 => spec["hostNetwork"] = json!(false),
+            11 => spec["automountServiceAccountToken"] = json!(false),
+            12 => {
+                p["metadata"]["annotations"] =
+                    json!({*g.pick(&["kubernetes.io/config.mirror", "other"]): "y"}) // AppArmor's create rules are not ported
+            }
+            _ => {
+                spec["affinity"] = json!({"nodeAffinity": {"requiredDuringSchedulingIgnoredDuringExecution": {"nodeSelectorTerms": [{"matchExpressions": [{"key": "zone", "operator": "In", "values": ["a"]}]}]}}})
+            }
+        }
+    }
+    p
+}
+
 pub(crate) fn sorted_causes(v: &Value) -> Vec<(String, String, String)> {
     let mut out: Vec<(String, String, String)> = v
         .as_array()
@@ -665,25 +774,44 @@ pub(crate) fn sorted_causes(v: &Value) -> Vec<(String, String, String)> {
 /// messages included: kubectl prints them.
 pub fn validate_case(oracle: &mut Oracle, seed: u64) -> CaseResult {
     let mut g = Gen::new(seed);
-    let (obj, plural) = if g.chance(1, 2) {
-        (pod(&mut g), "pods")
-    } else {
-        (service(&mut g), "services")
+    let (obj, old, plural) = match g.below(3) {
+        0 => (pod(&mut g), None, "pods"),
+        1 => {
+            let old = pod_with_updatable_fields(&mut g);
+            (pod_update(&mut g, &old), Some(old), "pods")
+        }
+        _ => (service(&mut g), None, "services"),
     };
     let r = kubemu_api_types::resource("", "v1", plural).expect("served");
-    let theirs = match oracle.call("validate", json!({"object": obj}))? {
-        Ok(v) => sorted_causes(&v),
+    let payload = match &old {
+        Some(old) => json!({"object": obj, "old": old}),
+        None => json!({"object": obj}),
+    };
+    let theirs = match oracle.call("validate", payload)? {
+        Ok(v) => first_lines(sorted_causes(&v)),
         Err(e) => return Ok(Err(format!("validate: oracle error {e}\n  object: {obj}"))),
     };
     let mut defaulted = obj.clone();
     kubemu_validation::default(r.group, r.kind, &mut defaulted);
-    let ours: Vec<(String, String, String)> = {
-        let mut v: Vec<_> = kubemu_validation::validate(r, &defaulted)
+    let causes = match &old {
+        Some(old) => {
+            let mut old = old.clone();
+            kubemu_validation::default(r.group, r.kind, &mut old);
+            kubemu_validation::validate_update(r, &defaulted, &old)
+        }
+        None => kubemu_validation::validate(r, &defaulted),
+    };
+    let ours: Vec<(String, String, String)> = first_lines({
+        let mut v: Vec<_> = causes
             .into_iter()
             .map(|c| (c.reason.to_owned(), c.field, c.message))
             .collect();
         v.sort();
         v
+    });
+    let obj = match &old {
+        Some(old) => json!({"object": obj, "old": old}),
+        None => obj,
     };
     Ok(if ours == theirs {
         Ok(!ours.is_empty())
@@ -695,7 +823,7 @@ pub fn validate_case(oracle: &mut Oracle, seed: u64) -> CaseResult {
                 .collect::<String>()
         };
         Err(format!(
-            "validate {} mismatch\n  object: {obj}\n  only kubemu:{}\n  only oracle:{}",
+            "validate {} mismatch\n  object: {obj}\n  only kubemu:{}\n  only oracle:{}\n  kubemu: {ours:?}\n  oracle: {theirs:?}",
             r.kind,
             only(&ours, &theirs),
             only(&theirs, &ours)
