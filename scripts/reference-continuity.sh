@@ -99,7 +99,10 @@ if [[ $target == kind ]]; then
   # Tags, not digests: `kind load` imports by tag.
   curl -fsSL "$INGRESS_NGINX" | sed -E 's/@sha256:[0-9a-f]+//' >"$work/ingress-nginx.yaml"
   mapfile -t ingress_images < <(sed -n 's/^ *image: //p' "$work/ingress-nginx.yaml" | sort -u)
-  for i in "${images[@]}" "${ingress_images[@]}"; do docker pull -q "$i" >/dev/null; done
+  for i in "${images[@]}" "${ingress_images[@]}"; do docker pull -q --platform linux/amd64 "$i" >/dev/null; done
+  # One platform: `kind load docker-image` fails on multi-platform images
+  # in Docker's containerd image store.
+  docker save --platform linux/amd64 -o "$work/images.tar" "${images[@]}" "${ingress_images[@]}"
   cat >"$work/kind.yaml" <<YAML
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
@@ -124,10 +127,10 @@ start_cluster() {
     base="http://127.0.0.1:$(sed -n 's/^kubemu: ingress on [0-9.]*:\([0-9]*\).*/\1/p' "$work/up.log")"
     wait_for 30 "the default ServiceAccount" k get sa default
   else
-    "$KIND" create cluster --name continuity --config "$work/kind.yaml" --kubeconfig "$KUBECONFIG" >/dev/null 2>&1 ||
-      fail "kind create cluster"
-    "$KIND" load docker-image --name continuity "${images[@]}" "${ingress_images[@]}" >/dev/null 2>&1 ||
-      fail "kind load docker-image"
+    "$KIND" create cluster --name continuity --config "$work/kind.yaml" --kubeconfig "$KUBECONFIG" >"$work/create.log" 2>&1 ||
+      fail "kind create cluster: $(cat "$work/create.log")"
+    "$KIND" load image-archive --name continuity "$work/images.tar" >"$work/load.log" 2>&1 ||
+      fail "kind load image-archive: $(cat "$work/load.log")"
     k apply -f "$work/ingress-nginx.yaml" >/dev/null
     k -n ingress-nginx rollout status deploy/ingress-nginx-controller --timeout=180s >/dev/null ||
       fail "ingress-nginx controller"
