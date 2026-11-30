@@ -8,7 +8,7 @@ Benchmarks for the resource and latency budgets in README §4.4 (`kubemu-bench`)
 | `empty_cluster_ready_ms` | spawn of `kubemu up` until the default ServiceAccount answers 200 over HTTP | < 100 ms | budget |
 | `fork_empty_us` | `Api::fork_cluster` of a settled empty cluster | < 50 ms | budget |
 | `fork_10k_objects_us` | the same with 10k ConfigMaps | < 50 ms | budget |
-| `ref_install_ready_ms` | `helm install` of [`testing/corpus/reference-app`](../corpus/reference-app) under `kubemu up --executor real` until `GET /info` through the ingress answers 200 (PostgREST answers only once it read Postgres), images cached | < 3 s | reported, not gated (README §12.3 step 10) |
+| `ref_install_ready_ms` | `helm install` of [`testing/corpus/reference-app`](../corpus/reference-app) under `kubemu up --executor real` until `GET /info` through the ingress answers 200 (PostgREST answers only once it read Postgres), images cached | < 10 s | budget |
 | `ref_kubemu_rss_mib` | RSS of that `kubemu up` with the app running | - | tracked |
 | `ten_clusters_ready_ms` | ten `kubemu up`s (own CIDRs), the app installed in all at once, until all ten answer | - | tracked |
 | `ten_clusters_mem_mib` | host memory in use (`MemTotal - MemAvailable`) with the ten running, above what the host used before | < 8 GiB | budget |

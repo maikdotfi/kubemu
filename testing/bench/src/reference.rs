@@ -247,7 +247,7 @@ pub fn measure(env: &Env, t: &Tools, runs: usize) -> Result<Vec<Metric>, String>
         Metric::new(
             "ref_install_ready_ms",
             "ms",
-            Some(3000.0),
+            Some(10_000.0),
             crate::median(ready),
         ),
         Metric::new("ref_kubemu_rss_mib", "MiB", None, rss),

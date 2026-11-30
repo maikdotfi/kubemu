@@ -40,10 +40,6 @@ const BASELINE: &str = include_str!("../baseline.json");
 /// How long `kubemu up` sits idle before its RSS is read.
 const IDLE: Duration = Duration::from_secs(2);
 const MAX_RSS_GROWTH: f64 = 1.25;
-/// Over budget, reported but not gated, until the owner decides
-/// (README §12.3 step 10): Postgres's own `initdb` on the fresh claim
-/// takes most of the 3 s.
-const NOT_GATED: &[&str] = &["ref_install_ready_ms"];
 const FORKS: usize = 50;
 const MIB: f64 = 1024.0 * 1024.0;
 
@@ -177,11 +173,7 @@ fn report(metrics: &[Metric], runs: usize, record: bool) -> ExitCode {
         let base = baseline["metrics"][m.name].as_f64();
         let mut verdict = if m.budget.is_some() { "ok" } else { "tracked" };
         if m.budget.is_some_and(|b| m.value > b) {
-            verdict = if NOT_GATED.contains(&m.name) {
-                "over budget (not gated)"
-            } else {
-                "OVER BUDGET"
-            };
+            verdict = "OVER BUDGET";
         } else if m.name == "idle_rss_mib" && base.is_some_and(|b| m.value > b * MAX_RSS_GROWTH) {
             verdict = "ok (above baseline)";
         }
