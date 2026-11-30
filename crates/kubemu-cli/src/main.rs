@@ -245,6 +245,15 @@ fn up(o: Opts) -> ExitCode {
         executor,
     );
     controllers.push(Box::new(kubemu_scheduler::Scheduler::new(env.clone())));
+    // Only real pods create volume directories; removing those no
+    // PersistentVolume references is the shell's (ADR 0018).
+    if o.real {
+        controllers.push(Box::new(
+            kubemu_controllers::volume::VolumeSweepController::new(Box::new(
+                kubemu_runtime::volumes::DirSweeper::new(volume_root.clone()),
+            )),
+        ));
+    }
     if let Some(d) = dataplane {
         controllers.push(Box::new(
             kubemu_controllers::network::ServiceProxyController::new(Box::new(d)),
@@ -327,7 +336,7 @@ fn up(o: Opts) -> ExitCode {
     }
     if o.real {
         eprintln!(
-            "kubemu: real containers on node {}-node (state in {}); not supported yet, and failing a container with CreateContainerConfigError: env valueFrom/envFrom, volumes other than emptyDir and hostPath (Secrets, ConfigMaps, projected service account tokens), RuntimeDefault seccomp, shareProcessNamespace",
+            "kubemu: real containers on node {}-node (state in {}); not supported yet, and failing a container with CreateContainerConfigError: volumes other than emptyDir, hostPath, PersistentVolumeClaims, Secrets, ConfigMaps, downward API and projected, subPathExpr, RuntimeDefault seccomp, shareProcessNamespace",
             o.cluster,
             o.state_dir.display()
         );

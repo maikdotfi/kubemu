@@ -25,12 +25,15 @@
 //!   the host to the pod IP unless a host is given, as the kubelet does;
 //!   `grpc` fails as unsupported.
 //! - **Services and DNS**: [`network`] (ADR 0003).
+//! - **Volume directories**: [`volumes`] removes those no PersistentVolume
+//!   references (ADR 0018).
 
 pub mod atomic;
 pub mod ingress;
 pub mod network;
 pub mod spec;
 pub mod streams;
+pub mod volumes;
 pub mod worker;
 
 use std::collections::BTreeMap;

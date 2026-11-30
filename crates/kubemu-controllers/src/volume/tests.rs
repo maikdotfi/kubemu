@@ -1,3 +1,4 @@
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::*;
@@ -14,6 +15,16 @@ struct Cluster {
     sim: SimEnv,
     api: Api,
     m: Manager,
+    /// What the volume sweep was told to keep, call by call.
+    kept: Arc<Mutex<Vec<BTreeSet<String>>>>,
+}
+
+#[derive(Debug)]
+struct Kept(Arc<Mutex<Vec<BTreeSet<String>>>>);
+impl VolumeDirs for Kept {
+    fn keep(&mut self, paths: &BTreeSet<String>) {
+        self.0.lock().unwrap().push(paths.clone());
+    }
 }
 
 impl Cluster {
@@ -22,13 +33,15 @@ impl Cluster {
         let mut api = Api::new(sim.env.clone());
         api.add_cluster("c");
         let pod_cidr = api.network("c").unwrap().pod_cidr;
+        let kept: Arc<Mutex<Vec<BTreeSet<String>>>> = Arc::default();
         let m = Manager::new(vec![
             Box::new(crate::serviceaccount::ServiceAccountController),
             Box::new(crate::rootca::RootCaPublisher),
             Box::new(VolumeController::new(ROOT)),
             Box::new(Kubelet::sim(sim.env.clone(), "n1", pod_cidr)),
+            Box::new(VolumeSweepController::new(Box::new(Kept(kept.clone())))),
         ]);
-        Self { sim, api, m }
+        Self { sim, api, m, kept }
     }
 
     fn req(&mut self, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
@@ -164,6 +177,14 @@ fn deleting_a_claim_releases_and_reclaims_its_volume() {
     assert!(c.get(&format!("{PVS}/{provisioned}")).is_none(), "Delete");
     let kept = c.get(&format!("{PVS}/kept")).unwrap();
     assert_eq!(kept["status"]["phase"], "Released", "Retain");
+    // The shell is told once per change, and the deleted volume's
+    // directory is no longer kept: its data goes with it (ADR 0018).
+    let calls = c.kept.lock().unwrap().clone();
+    let with = BTreeSet::from(["/data/kept".to_owned(), format!("{ROOT}/{provisioned}")]);
+    let without = BTreeSet::from(["/data/kept".to_owned()]);
+    assert!(calls.contains(&with), "{calls:?}");
+    assert_eq!(calls.last(), Some(&without));
+    assert!(calls.windows(2).all(|w| w[0] != w[1]), "{calls:?}");
 }
 
 #[test]

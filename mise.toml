@@ -93,6 +93,18 @@ run = [
   "mv target/baseline.json testing/bench/baseline.json",
 ]
 
+[tasks.bench-reference]
+description = "The reference app's budgets (README §4.4) under `kubemu up --executor real` (needs sudo and network; CI's reference-app job)"
+run = [
+  "cargo build -q --release -p kubemu-cli -p kubemu-bench",
+  'sudo -E HELM_CACHE_HOME=target/bench-ref/helm HELM_CONFIG_HOME=target/bench-ref/helm HELM_DATA_HOME=target/bench-ref/helm target/release/kubemu-bench --kubemu target/release/kubemu --reference testing/corpus/reference-app --helm "$(mise which helm)" --state-dir /tmp/kubemu-bench-ref',
+]
+
+[tasks.reference-app]
+description = "The reference chart under `kubemu up --executor real`: helm install, traffic through the ingress, clean uninstall (needs sudo and network; CI's reference-app job)"
+depends = ["build-kubemu"]
+run = 'sudo -E KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" scripts/reference-app-check.sh'
+
 [tasks.image]
 description = "kubemu-image tests including real pulls and rootful extraction (needs network and sudo; CI's privileged job)"
 env = { CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER = "sudo -E" }
@@ -109,5 +121,5 @@ run = "scripts/check-k8s-pins.sh"
 
 [tasks.ci]
 description = "Everything the PR pipeline runs locally"
-depends = ["lint", "test", "oracle", "pins", "core-deps", "fuzz", "openapi-v2-pb-check", "smoke", "informer", "bench", "image", "real-pods"]
+depends = ["lint", "test", "oracle", "pins", "core-deps", "fuzz", "openapi-v2-pb-check", "smoke", "informer", "bench", "image", "real-pods", "reference-app", "bench-reference"]
 run = "cargo run -q --release -p kubemu-sim -- --seeds 1000 --check-determinism"

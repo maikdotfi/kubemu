@@ -116,6 +116,30 @@ jobs:
           cargo build -q -p kubemu-cli
           sudo -E KUBECTL="$(mise which kubectl)" scripts/real-pod-check.sh
 
+  reference-app:
+    # M2 exit criterion (README §12.3 step 10): the reference chart
+    # (testing/corpus/reference-app) installs with Helm under
+    # `kubemu up --executor real`, serves traffic through the built-in
+    # ingress and uninstalls cleanly; then its budgets (README §4.4).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: jdx/mise-action@v3
+        with:
+          install_args: kubectl helm
+      - name: reference app
+        run: |
+          cargo build -q --release -p kubemu-cli -p kubemu-bench
+          sudo -E KUBEMU=target/release/kubemu KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" scripts/reference-app-check.sh
+      - name: reference app budgets
+        run: |
+          sudo -E HELM_CACHE_HOME=/tmp/helm HELM_CONFIG_HOME=/tmp/helm HELM_DATA_HOME=/tmp/helm \
+            target/release/kubemu-bench --kubemu target/release/kubemu \
+            --reference testing/corpus/reference-app --helm "$(mise which helm)" --state-dir /tmp/kubemu-bench-ref
+
   bench:
     # Resource and latency budgets (README §4.4, testing/bench).
     runs-on: ubuntu-latest

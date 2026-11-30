@@ -1,7 +1,9 @@
-//! `kubemu-bench --kubemu PATH [--runs N] [--record]`
+//! `kubemu-bench --kubemu PATH [--runs N] [--record]
+//!   [--reference CHART --helm PATH --state-dir DIR]`
 //!
-//! Measures the resource and latency budgets of README §4.4 that exist in
-//! M1 and compares them with the budgets and with `baseline.json`:
+//! Measures the resource and latency budgets of README §4.4 and compares
+//! them with the budgets and with `baseline.json`. Without `--reference`,
+//! those of an empty cluster:
 //!
 //! - empty-cluster-ready: from spawning `kubemu up` to its default
 //!   ServiceAccount answering 200 over HTTP (the cluster settles its
@@ -10,6 +12,8 @@
 //! - fork: `Api::fork_cluster` of a settled empty cluster and of one with
 //!   10k ConfigMaps, in process. Until M4 a fork is the store fork alone
 //!   (ADR 0002); databases and volumes join it then.
+//!
+//! With `--reference`, as root, those of the reference app ([`reference`]).
 //!
 //! Exits 1 when a metric is over budget. Idle RSS more than
 //! [`MAX_RSS_GROWTH`] over the baseline is reported, not gated: the
@@ -20,19 +24,26 @@
 
 use std::io::{BufRead, BufReader};
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{ChildStderr, ExitCode};
 use std::time::Duration;
 
 use kubemu_api::{Api, HttpRequest};
+use kubemu_env::Env;
 use kubemu_env_real::{net, process};
 use serde_json::{Value, json};
 
-const USAGE: &str = "usage: kubemu-bench --kubemu PATH [--runs N] [--record]";
+mod reference;
+
+const USAGE: &str = "usage: kubemu-bench --kubemu PATH [--runs N] [--record] [--reference CHART --helm PATH --state-dir DIR]";
 const BASELINE: &str = include_str!("../baseline.json");
 /// How long `kubemu up` sits idle before its RSS is read.
 const IDLE: Duration = Duration::from_secs(2);
 const MAX_RSS_GROWTH: f64 = 1.25;
+/// Over budget, reported but not gated, until the owner decides
+/// (README §12.3 step 10): Postgres's own `initdb` on the fresh claim
+/// takes most of the 3 s.
+const NOT_GATED: &[&str] = &["ref_install_ready_ms"];
 const FORKS: usize = 50;
 const MIB: f64 = 1024.0 * 1024.0;
 
@@ -40,16 +51,28 @@ const MIB: f64 = 1024.0 * 1024.0;
 struct Metric {
     name: &'static str,
     unit: &'static str,
-    /// README §4.4.
-    budget: f64,
+    /// README §4.4; `None`: tracked only.
+    budget: Option<f64>,
     /// Median over the runs.
     value: f64,
+}
+
+impl Metric {
+    fn new(name: &'static str, unit: &'static str, budget: Option<f64>, value: f64) -> Self {
+        Self {
+            name,
+            unit,
+            budget,
+            value,
+        }
+    }
 }
 
 fn main() -> ExitCode {
     let mut kubemu = None;
     let mut runs = 5usize;
     let mut record = false;
+    let (mut chart, mut helm, mut state) = (None, None, None);
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -59,6 +82,9 @@ fn main() -> ExitCode {
                 None => return usage("--runs needs a positive number"),
             },
             "--record" => record = true,
+            "--reference" => chart = args.next().map(PathBuf::from),
+            "--helm" => helm = args.next().map(PathBuf::from),
+            "--state-dir" => state = args.next().map(PathBuf::from),
             other => return usage(&format!("unknown argument {other:?}")),
         }
     }
@@ -67,18 +93,35 @@ fn main() -> ExitCode {
     };
 
     let (env, _) = kubemu_env_real::real_env(Some(1));
+    let metrics = match (chart, helm, state) {
+        (None, None, None) => empty_cluster(&env, &kubemu, runs),
+        (Some(chart), Some(helm), Some(state)) => {
+            let tools = reference::Tools {
+                kubemu: &kubemu,
+                helm: &helm,
+                chart: &chart,
+                state: &state,
+            };
+            reference::measure(&env, &tools, runs)
+        }
+        _ => return usage("--reference needs --helm and --state-dir"),
+    };
+    let metrics = match metrics {
+        Ok(m) => m,
+        Err(e) => return fail(&e),
+    };
+    report(&metrics, runs, record)
+}
+
+fn empty_cluster(env: &Env, kubemu: &Path, runs: usize) -> Result<Vec<Metric>, String> {
     let ms = |d: Duration| d.as_secs_f64() * 1e3;
     let mut ready = Vec::new();
     let mut rss = Vec::new();
     for _ in 0..runs {
         let start = env.clock.now();
-        let mut child = match process::spawn_stderr_piped(
-            &kubemu,
-            &["up", "--port", "0", "--cluster", "bench"],
-        ) {
-            Ok(c) => c,
-            Err(e) => return fail(&format!("cannot start {}: {e}", kubemu.display())),
-        };
+        let mut child =
+            process::spawn_stderr_piped(kubemu, &["up", "--port", "0", "--cluster", "bench"])
+                .map_err(|e| format!("cannot start {}: {e}", kubemu.display()))?;
         // Held until the kill: a closed pipe would fail kubemu's later writes.
         let mut stderr = child.stderr.take().map(BufReader::new);
         let measured = wait_ready(stderr.as_mut()).map(|_| {
@@ -94,41 +137,23 @@ fn main() -> ExitCode {
                 ready.push(r);
                 rss.push(bytes as f64 / MIB);
             }
-            Ok((_, Err(e))) => return fail(&format!("cannot read RSS: {e}")),
-            Err(e) => return fail(&e),
+            Ok((_, Err(e))) => return Err(format!("cannot read RSS: {e}")),
+            Err(e) => return Err(e),
         }
     }
     let fork_us = |objects| {
         let times = fork_times(objects);
         median(times.into_iter().map(|d| d.as_secs_f64() * 1e6).collect())
     };
-    let metrics = [
-        Metric {
-            name: "idle_rss_mib",
-            unit: "MiB",
-            budget: 20.0,
-            value: median(rss),
-        },
-        Metric {
-            name: "empty_cluster_ready_ms",
-            unit: "ms",
-            budget: 100.0,
-            value: median(ready),
-        },
-        Metric {
-            name: "fork_empty_us",
-            unit: "us",
-            budget: 50_000.0,
-            value: fork_us(0),
-        },
-        Metric {
-            name: "fork_10k_objects_us",
-            unit: "us",
-            budget: 50_000.0,
-            value: fork_us(10_000),
-        },
-    ];
+    Ok(vec![
+        Metric::new("idle_rss_mib", "MiB", Some(20.0), median(rss)),
+        Metric::new("empty_cluster_ready_ms", "ms", Some(100.0), median(ready)),
+        Metric::new("fork_empty_us", "us", Some(50_000.0), fork_us(0)),
+        Metric::new("fork_10k_objects_us", "us", Some(50_000.0), fork_us(10_000)),
+    ])
+}
 
+fn report(metrics: &[Metric], runs: usize, record: bool) -> ExitCode {
     if record {
         let m: serde_json::Map<String, Value> = metrics
             .iter()
@@ -148,11 +173,15 @@ fn main() -> ExitCode {
         "{:<24} {:>10} {:>10} {:>10}  result",
         "metric", "value", "budget", "baseline"
     );
-    for m in &metrics {
+    for m in metrics {
         let base = baseline["metrics"][m.name].as_f64();
-        let mut verdict = "ok";
-        if m.value > m.budget {
-            verdict = "OVER BUDGET";
+        let mut verdict = if m.budget.is_some() { "ok" } else { "tracked" };
+        if m.budget.is_some_and(|b| m.value > b) {
+            verdict = if NOT_GATED.contains(&m.name) {
+                "over budget (not gated)"
+            } else {
+                "OVER BUDGET"
+            };
         } else if m.name == "idle_rss_mib" && base.is_some_and(|b| m.value > b * MAX_RSS_GROWTH) {
             verdict = "ok (above baseline)";
         }
@@ -161,7 +190,7 @@ fn main() -> ExitCode {
             "{:<24} {:>10.3} {:>10} {:>10}  {verdict}",
             m.name,
             m.value,
-            format!("{} {}", m.budget, m.unit),
+            m.budget.map_or("-".into(), |b| format!("{b} {}", m.unit)),
             base.map_or("-".into(), |b| format!("{b:.3}")),
         );
     }

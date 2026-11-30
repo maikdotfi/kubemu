@@ -449,6 +449,49 @@ impl Controller for VolumeController {
     }
 }
 
+/// The shell's half of reclaiming (ADR 0018): removes the directories
+/// under the volume root that no volume references.
+pub trait VolumeDirs: Send + std::fmt::Debug {
+    /// Every `hostPath` path a stored volume holds. Called on the first
+    /// round and whenever the set changes, within the round, so a volume
+    /// created later cannot lose a directory to a stale set.
+    fn keep(&mut self, paths: &BTreeSet<String>);
+}
+
+/// Hands the volumes' `hostPath`s to a [`VolumeDirs`]: deleting a volume
+/// whose reclaim policy is `Delete` then deletes its data.
+#[derive(Debug)]
+pub struct VolumeSweepController {
+    dirs: Box<dyn VolumeDirs>,
+    seen: Option<BTreeSet<String>>,
+}
+
+impl VolumeSweepController {
+    pub fn new(dirs: Box<dyn VolumeDirs>) -> Self {
+        Self { dirs, seen: None }
+    }
+}
+
+impl Controller for VolumeSweepController {
+    fn name(&self) -> &'static str {
+        "volume-sweep"
+    }
+
+    fn reconcile(&mut self, view: View<'_>, _now: MonoTime) -> Vec<Action> {
+        let paths: BTreeSet<String> = view
+            .list(res("", "persistentvolumes"), None)
+            .iter()
+            .filter_map(|pv| pv["spec"]["hostPath"]["path"].as_str())
+            .map(|p| p.trim_end_matches('/').to_owned())
+            .collect();
+        if self.seen.as_ref() != Some(&paths) {
+            self.dirs.keep(&paths);
+            self.seen = Some(paths);
+        }
+        Vec::new()
+    }
+}
+
 /// The pod as its sandbox sees it: each `persistentVolumeClaim` volume
 /// replaced by its bound volume's source (ADR 0018), or `None` while a
 /// claim is missing, deleting, or not bound.
