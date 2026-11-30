@@ -70,6 +70,8 @@ YAML
   obs "last-applied data" "$(k -n $ns apply view-last-applied cm settings -o json | jq -c .data)"
   obs "metadata keys" "$(k -n $ns get cm settings -o json | jq -c '.metadata | keys')"
   obs "labels" "$(k -n $ns get cm settings -o jsonpath='{.metadata.labels}')"
+  obs "replace with a stale resourceVersion" "$(k -n $ns get cm settings -o json | jq --arg rv "$rv" '.metadata.resourceVersion = $rv | .data.mode = "stale"' | k replace -f -)"
+  obs "get missing" "$(k -n $ns get cm missing)"
 
   # Service IP retention: reapply, replace and a rejected IP change.
   scenario=service-ip
