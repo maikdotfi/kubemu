@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Files failures from a nightly job's log as GitHub issues (README §11):
-#   scripts/nightly-file-issues.sh dst|fuzz|informer LOG
+#   scripts/nightly-file-issues.sh dst|fuzz|informer|kind-diff LOG
 # One issue per failing seed, titled by kind, op and seed, with the replay
 # command. A seed that already has an issue gets a comment instead (and is
 # reopened if closed). A failure without a seed gets one issue per kind.
@@ -35,6 +35,9 @@ failures() {
       ;;
     informer)
       sed -nE "s/^INFORMER HARNESS FAIL \\(seed ([0-9]+)\\): (.*)\$/Nightly informer: seed \\1 fails\tmise run informer -- -seed \\1 -duration ${INFORMER_DURATION:-20s}\t\\2/p" "$j"
+      ;;
+    kind-diff)
+      sed -nE 's/^MISMATCH scenario=([^ ]+) step=([^\x1f]*).*$/Nightly kind diff: \1 differs at "\2"\tscripts\/kind-diff.sh\t&/p' "$j"
       ;;
     *)
       echo "unknown kind $kind" >&2

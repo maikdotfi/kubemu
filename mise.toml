@@ -74,6 +74,10 @@ run = "scripts/check-core-deps.sh"
 description = "kubectl and helm smoke test against `kubemu up` (needs kubectl and helm from mise)"
 run = "scripts/kubectl-smoke.sh"
 
+[tasks.kind-diff]
+description = "Compare kubectl workflows on `kubemu up` and kind (needs Docker; KIND_TRACE=FILE compares with a saved kind trace instead)"
+run = "scripts/kind-diff.sh"
+
 [tasks.build-kubemu]
 run = "cargo build -q -p kubemu-cli"
 
