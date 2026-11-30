@@ -3,6 +3,7 @@
 | Dir | What | Status |
 |---|---|---|
 | `sim/` | DST harness (`kubemu-sim`, README §10): seeded runs of the real API frontend with random clients (CRUD, patches, finalizers, paginated lists, informers under watch drops and 410s, forks, GC propagation, namespaces, Services and IPs, every workload kind) and the built-in controllers and scheduler as actors; invariants checked continuously and once settled; determinism check | full M2 step 2 cluster; `regressions.txt` replayed by `cargo test` |
+| `sim/src/fixture.rs` | In-process fixture (`kubemu_sim::fixture::Cluster`, issue #9): a fresh seeded cluster per test, requests through `Api::handle`, controllers stepped or settled by the test | `sim/tests/fixture.rs`; used by `sim/tests/workloads.rs` |
 | `sim/tests/` | Property tests (proptest, fixed seed) of the workload controllers through a `Manager` on `SimEnv`: Deployment rollout and scaling bounds, ReplicaSet ownership, StatefulSet ordering and rolling updates | `cargo test -p kubemu-sim` |
 | `oracle-go/` | Go oracle for differential fuzzing: upstream Go code behind a JSON-lines protocol | merge, JSON patch, SMP, quantities, defaulting, validation, registry strategies, Service IP and node port allocation, protobuf, Table printers; also generates the wire table, the Table column definitions and protobuf OpenAPI v2 |
 | `oracle-fuzz/` | Rust side of the differential fuzz (`kubemu-oracle-fuzz`): generates cases and compares kubemu with the oracle | ops `merge`, `jsonpatch`, `smp`, `quantity`, `default`, `validate`, `strategy`, `proto`, `service`, `workload`, `storage`, `networking`, `table`; `mise run fuzz`, which first replays `regressions.txt` |
@@ -19,6 +20,30 @@ Replay one seed: `cargo run -p kubemu-sim -- --seed 1234`.
 Replay one fuzz case: `mise run fuzz -- --op smp --seed 7 --cases 1`.
 Long runs (50k DST seeds, 1M fuzz cases per op, a 30 min informer run)
 are nightly: `.github/workflows/nightly.yml`.
+
+## Which test path to use
+
+| Path | Use it for | Cost per test (2-vCPU orb, Deployment create + image rollout + assertion) |
+|---|---|---|
+| In-process fixture: `kubemu_sim::fixture::Cluster::new(seed)` | API semantics and controller behaviour: rollouts, scaling, config updates, GC, status. Intermediate states (`step()` runs one controller round, `round`/`settle` also jump virtual time to the next requeue). Seeded and deterministic; no sockets, threads or real clock | 0.9 ms to create (debug 6.6 ms); 39 ms with the rollout (debug 250 ms) |
+| Shell tests, `crates/kubemu-apiserver/src/tests.rs` | HTTP translation the fixture skips: headers, content negotiation, protobuf and Table bodies, chunked watch streams, upgrades. A real socket against an in-memory `Api` | not measured |
+| HTTP smoke: `mise run smoke` (`kubemu up` + kubectl, Helm), `mise run informer`, `mise run kind-diff` | What real clients do end to end: kubectl, Helm, client-go informers, watches over a real socket | `kubemu up` ready in 19 ms; the same rollout over curl 2.7 s, because pods start in real time |
+| Real workloads: `kubemu up --executor real`, `scripts/reference-continuity.sh`, `mise run bench-reference` | Rootful OCI: images, containers, networking, ingress, app continuity | seconds per scenario ([`bench/README.md`](bench/README.md)) |
+
+Start with the fixture; move a test to a slower path only for what that
+path adds. The fixture runs `kubemu up`'s controllers and scheduler with
+the sim executor, so pods become Running and Ready in virtual time and no
+container runs. Each `Cluster::new` is its own `Api`, store and clock, so
+tests share nothing; the same seed gives the same run. For a different
+cluster shape (more nodes, the ingress controller, forks), build the
+`Api` and `Manager` the same way or use the DST harness (`sim/src/lib.rs`).
+
+The fixture times are the mean of 50 `Cluster::new` plus the rollout in
+`sim/tests/fixture.rs` (release unless noted); the HTTP time is the mean of
+10 runs of `kubemu up --port 0` (release; debug is the same) with the same
+Deployment created by `POST`, changed by a merge patch and polled with
+`curl` until `observedGeneration`, `updatedReplicas` and
+`availableReplicas` match, process start and kill included (2026-11-30).
 
 ## Trace differential against kind
 

@@ -5,11 +5,9 @@
 //! and once everything settles.
 
 use std::collections::BTreeSet;
-use std::time::Duration;
 
-use kubemu_api::{Api, HttpRequest, object};
-use kubemu_controllers::Manager;
-use kubemu_env_sim::SimEnv;
+use kubemu_api::object;
+use kubemu_sim::fixture::Cluster;
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
 use serde_json::{Value, json};
@@ -18,83 +16,6 @@ const NS: &str = "/namespaces/default";
 const DEPLOY: &str = "/apis/apps/v1/namespaces/default/deployments/web";
 const RSS: &str = "/apis/apps/v1/namespaces/default/replicasets";
 const PODS: &str = "/api/v1/namespaces/default/pods";
-
-struct Cluster {
-    sim: SimEnv,
-    api: Api,
-    m: Manager,
-}
-
-impl Cluster {
-    fn new(seed: u64) -> Self {
-        let sim = SimEnv::new(seed);
-        let mut api = Api::new(sim.env.clone());
-        api.add_cluster("c");
-        let net = *api.network("c").expect("cluster exists");
-        let mut cs = kubemu_controllers::standard(&sim.env, "c", net, "/kubemu-sim/volumes/c");
-        cs.push(Box::new(kubemu_scheduler::Scheduler::new(sim.env.clone())));
-        let mut c = Self {
-            sim,
-            api,
-            m: Manager::new(cs),
-        };
-        c.settle(&mut |_| {});
-        c
-    }
-
-    fn req(&mut self, method: &str, path: &str, body: Option<&Value>) -> (u16, Value) {
-        let mut r = HttpRequest::new(method, path);
-        if let Some(b) = body {
-            r = r.json(b);
-        }
-        let resp = self.api.handle("c", &r).response();
-        (resp.status, resp.value().unwrap_or(Value::Null))
-    }
-
-    fn get(&mut self, path: &str) -> Value {
-        let (s, v) = self.req("GET", path, None);
-        assert_eq!(s, 200, "GET {path}: {v}");
-        v
-    }
-
-    fn items(&mut self, path: &str) -> Vec<Value> {
-        self.get(path)["items"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-    }
-
-    /// One round of every controller, then `check`; when the round did
-    /// nothing, the clock jumps to the next requeue. Whether anything is
-    /// left to do: a requeue within 10 minutes (the kubelet always has
-    /// one, to refresh projected tokens every ~48 min, ADR 0020).
-    fn round(&mut self, check: &mut dyn FnMut(&mut Self)) -> bool {
-        let r = self.m.step(&mut self.api, "c");
-        check(self);
-        if r.succeeded > 0 {
-            return true;
-        }
-        let now = self.sim.env.clock.now().0;
-        match r.next_wake.filter(|w| w.0 <= now + 600_000_000_000) {
-            Some(w) => {
-                self.sim
-                    .clock
-                    .advance(Duration::from_nanos(w.0.saturating_sub(now).max(1)));
-                true
-            }
-            None => false,
-        }
-    }
-
-    fn settle(&mut self, check: &mut dyn FnMut(&mut Self)) {
-        for _ in 0..2000 {
-            if !self.round(check) {
-                return;
-            }
-        }
-        panic!("controllers did not settle");
-    }
-}
 
 fn controlled_by(obj: &Value, owner: &Value) -> bool {
     object::owner_refs(obj)

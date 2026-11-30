@@ -35,6 +35,8 @@
 //! available), every ReplicaSet controls exactly its replicas, and no pod
 //! made from a template is left without its controller.
 
+pub mod fixture;
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
