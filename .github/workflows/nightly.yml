@@ -63,7 +63,7 @@ jobs:
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v5
-      - uses: jdx/mise-action@v3
+      - uses: jdx/mise-action@v4
         with:
           install_args: go
       - name: Install toolchain from rust-toolchain.toml
@@ -86,7 +86,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
-      - uses: jdx/mise-action@v3
+      - uses: jdx/mise-action@v4
         with:
           install_args: go
       - name: Install toolchain from rust-toolchain.toml
