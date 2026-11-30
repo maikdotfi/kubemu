@@ -33,9 +33,8 @@ jobs:
       - name: kubemu
         run: |
           cargo build -q --release -p kubemu-cli
-          mkdir -p target/reference-continuity
           sudo KUBEMU=target/release/kubemu KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" \
-            bash -x scripts/reference-continuity.sh kubemu ${{ inputs.runs }} 2>target/reference-continuity/kubemu.xtrace
+            scripts/reference-continuity.sh kubemu ${{ inputs.runs }}
       - name: kind
         run: |
           sudo KIND="$(mise which kind)" KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" \

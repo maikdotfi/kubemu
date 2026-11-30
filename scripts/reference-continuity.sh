@@ -76,7 +76,8 @@ trap cleanup EXIT
 
 # ms since boot: monotonic, unlike date (CI runners' clocks get stepped).
 now() { awk '{ printf "%d", $1 * 1000 }' /proc/uptime; }
-mem_used_kib() { cat /proc/[0-9]*/smaps_rollup 2>/dev/null | awk '/^Pss:/ { s += $2 } END { print s }'; }
+# cat fails on processes that exit while it reads.
+mem_used_kib() { { cat /proc/[0-9]*/smaps_rollup 2>/dev/null || true; } | awk '/^Pss:/ { s += $2 } END { print s }'; }
 k() { "$KUBECTL" "$@"; }
 fail() {
   echo "CONTINUITY FAIL ($target): $*"
