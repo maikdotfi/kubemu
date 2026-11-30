@@ -107,7 +107,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	inj := &injector{rng: rand.New(rand.NewSource(*seed))}
+	var writes atomic.Int64
+	inj := &injector{rng: rand.New(rand.NewSource(*seed)), writes: &writes}
 	inj.enabled.Store(true)
 	cfg.Wrap(func(rt http.RoundTripper) http.RoundTripper { inj.next = rt; return inj })
 	client := kubernetes.NewForConfigOrDie(cfg)
@@ -149,7 +150,6 @@ func run() error {
 		}
 	}
 
-	var writes atomic.Int64
 	var wg sync.WaitGroup
 	deadline := time.Now().Add(*duration)
 	for i := 0; i < *writers; i++ {
@@ -449,6 +449,7 @@ func objects(l runtime.Object, err error) ([]metav1.Object, error) {
 type injector struct {
 	next    http.RoundTripper
 	enabled atomic.Bool
+	writes  *atomic.Int64 // the writers' successful writes
 
 	mu    sync.Mutex
 	rng   *rand.Rand
@@ -481,11 +482,12 @@ func (f *injector) RoundTrip(req *http.Request) (*http.Response, error) {
 	on := f.enabled.Load()
 	var fail bool
 	var delay, cutAfter time.Duration
-	var clean bool
+	var clean, wrap bool
 	f.roll(func(r *rand.Rand, s *stats) {
 		if req.Method != http.MethodGet {
 			return
 		}
+		var resumed bool
 		switch {
 		case !watch:
 			s.lists++
@@ -495,6 +497,7 @@ func (f *injector) RoundTrip(req *http.Request) (*http.Response, error) {
 		default:
 			s.watches++
 			if rv := q.Get("resourceVersion"); rv != "" && rv != "0" {
+				resumed = true
 				s.resumed++
 			}
 		}
@@ -503,8 +506,11 @@ func (f *injector) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		fail = r.Intn(10) == 0
 		if watch && !fail {
-			if r.Intn(3) == 0 {
+			if r.Intn(3) == 0 || resumed && s.gone == 0 {
 				delay = time.Duration(300+r.Intn(1200)) * time.Millisecond
+				// Until a watch got 410, every resumed watch waits for the
+				// watch log to wrap; then half of the delayed ones do.
+				wrap = resumed && (s.gone == 0 || r.Intn(2) == 0)
 				s.delayed++
 			}
 			cutAfter = time.Duration(200+r.Intn(1800)) * time.Millisecond
@@ -522,6 +528,19 @@ func (f *injector) RoundTrip(req *http.Request) (*http.Response, error) {
 		case <-time.After(delay):
 		case <-req.Context().Done():
 			return nil, req.Context().Err()
+		}
+	}
+	// Each successful write adds at least one event to kubemu's watch log,
+	// so once -watch-log more writes have landed, the log has wrapped past
+	// the resourceVersion this watch resumes from, and the watch gets 410
+	// however fast the machine writes.
+	if wrap {
+		for start := f.writes.Load(); f.writes.Load()-start <= int64(*watchLog) && f.enabled.Load(); {
+			select {
+			case <-time.After(10 * time.Millisecond):
+			case <-req.Context().Done():
+				return nil, req.Context().Err()
+			}
 		}
 	}
 	resp, err := f.next.RoundTrip(req)
