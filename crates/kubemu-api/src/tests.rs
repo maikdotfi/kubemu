@@ -1512,3 +1512,87 @@ fn pod_streams() {
     assert_eq!(t.delete(&format!("{pods}/one?gracePeriodSeconds=0")).0, 200);
     assert!(!t.api.container_running("c", &pf.pod, "id-2"));
 }
+
+/// What kubectl sends for `get`.
+const TABLE_ACCEPT: &str = "application/json;as=Table;v=v1;g=meta.k8s.io,application/json;as=Table;v=v1beta1;g=meta.k8s.io,application/json";
+
+#[test]
+fn table_output() {
+    let mut t = T::new();
+    for i in 0..3 {
+        t.post(CMS, cm(&format!("c{i}")));
+    }
+    t.sim.clock.advance(Duration::from_secs(125));
+    let table = |t: &mut T, path: &str| {
+        let r = t.raw(HttpRequest::new("GET", path).with_accept(TABLE_ACCEPT));
+        (r.status, r.content_type.clone(), r.value().unwrap())
+    };
+
+    // A page, as `kubectl get --chunk-size=2`.
+    let (s, ct, l) = table(&mut t, &format!("{CMS}?limit=2"));
+    assert_eq!(s, 200);
+    assert_eq!(ct, "application/json;as=Table;v=v1;g=meta.k8s.io");
+    assert_eq!(
+        (&l["kind"], &l["apiVersion"]),
+        (&json!("Table"), &json!("meta.k8s.io/v1"))
+    );
+    let cols: Vec<&str> = l["columnDefinitions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(cols, ["Name", "Data", "Age"]);
+    assert_eq!(l["rows"][0]["cells"], json!(["c0", 1, "2m5s"]));
+    // `--show-labels` reads the row's object, metadata only by default.
+    assert_eq!(l["rows"][1]["object"]["kind"], "PartialObjectMetadata");
+    assert_eq!(l["rows"][1]["object"]["metadata"]["labels"]["app"], "x");
+    assert!(l["rows"][1]["object"].get("data").is_none());
+    assert_eq!(l["metadata"]["remainingItemCount"], 1);
+    let c = l["metadata"]["continue"].as_str().unwrap().to_owned();
+    let (_, _, l2) = table(&mut t, &format!("{CMS}?limit=2&continue={c}"));
+    assert_eq!(l2["rows"][0]["cells"][0], "c2");
+
+    let (_, _, full) = table(&mut t, &format!("{CMS}/c1?includeObject=Object"));
+    assert_eq!(full["rows"][0]["object"]["data"]["k"], "v");
+    assert_eq!(full["rows"].as_array().unwrap().len(), 1);
+    let (_, _, none) = table(&mut t, &format!("{CMS}?includeObject=None"));
+    assert!(none["rows"][0]["object"].is_null());
+    assert_eq!(table(&mut t, &format!("{CMS}?includeObject=All")).0, 400);
+
+    // JSON first in Accept, or JSON only: no Table.
+    let r = t.raw(
+        HttpRequest::new("GET", CMS)
+            .with_accept("application/json, application/json;as=Table;v=v1;g=meta.k8s.io"),
+    );
+    assert_eq!(r.value().unwrap()["kind"], "ConfigMapList");
+    // Table only, for a verb without one: 406 as before.
+    let r = t.raw(
+        HttpRequest::new("POST", CMS)
+            .json(&cm("x"))
+            .with_accept("application/json;as=Table;v=v1;g=meta.k8s.io"),
+    );
+    assert_eq!(r.status, 406);
+
+    // `kubectl get -w`: headers with the first event only.
+    let mut w = match t.api.handle(
+        "c",
+        &HttpRequest::new("GET", &format!("{CMS}?watch=true")).with_accept(TABLE_ACCEPT),
+    ) {
+        Reply::Watch(c) => c,
+        _ => panic!("expected a watch"),
+    };
+    let first = t.api.watch_poll(&mut w).events;
+    assert_eq!(first.len(), 3);
+    assert_eq!(first[0]["object"]["kind"], "Table");
+    assert!(first[0]["object"]["columnDefinitions"].is_array());
+    assert!(first[1]["object"]["columnDefinitions"].is_null());
+    t.post(CMS, cm("c9"));
+    let next = t.api.watch_poll(&mut w).events;
+    assert_eq!(next[0]["type"], "ADDED");
+    assert_eq!(
+        next[0]["object"]["rows"][0]["cells"],
+        json!(["c9", 1, "0s"])
+    );
+    assert!(next[0]["object"]["columnDefinitions"].is_null());
+}

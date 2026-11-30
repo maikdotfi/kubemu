@@ -34,6 +34,7 @@ mod status;
 pub mod storage;
 pub mod strategy;
 mod stream;
+pub mod table;
 pub mod token;
 mod token_request;
 mod watch;
@@ -58,7 +59,8 @@ pub use stream::{
 pub use watch::{WatchBatch, WatchCursor};
 
 use http::{
-    Target, accepts_json, parse_path, wants_aggregated_discovery, wants_openapi_v2_protobuf,
+    Target, accepts_json, negotiate_table, parse_path, wants_aggregated_discovery,
+    wants_openapi_v2_protobuf,
 };
 use object::{as_list_item, key, storage_resource};
 use read::{Filter, parse_rv};
@@ -250,6 +252,11 @@ impl Api {
         self.env.clock.now()
     }
 
+    /// The wall clock in Unix nanoseconds, for Table ages.
+    fn wall_ns(&self) -> i128 {
+        i128::from(self.env.clock.wall().0)
+    }
+
     pub(crate) fn cluster(&self, name: &str) -> ApiResult<&ClusterStore<Obj>> {
         self.store
             .cluster(name)
@@ -292,13 +299,24 @@ impl Api {
     /// stream is over.
     pub fn watch_poll(&mut self, c: &mut WatchCursor) -> WatchBatch {
         let now = self.now();
-        match self.store.cluster(&c.cluster) {
+        let mut batch = match self.store.cluster(&c.cluster) {
             Ok(cs) => c.poll(cs, now),
             Err(_) => WatchBatch {
                 events: Vec::new(),
                 closed: true,
             },
+        };
+        if let Some(t) = &mut c.table {
+            let wall = i128::from(self.env.clock.wall().0);
+            for e in &mut batch.events {
+                if e["type"] == "ERROR" {
+                    continue;
+                }
+                e["object"] = table::table(c.resource_info, &[&e["object"]], None, t, wall);
+                t.headers = false;
+            }
         }
+        batch
     }
 
     fn route(&mut self, cluster: &str, req: &HttpRequest) -> ApiResult<Reply> {
@@ -316,7 +334,7 @@ impl Api {
                 return self.non_resource(other, req).map(Reply::Response);
             }
         };
-        accepts_json(req.accept.as_deref())?;
+        let (table_version, json_ok) = negotiate_table(req.accept.as_deref())?;
         self.cluster(cluster)?;
         let r = resource(&p.group, &p.version, &p.resource)
             .ok_or_else(|| ApiError::not_found_path(format!("{} {}", req.method, req.path)))?;
@@ -379,10 +397,47 @@ impl Api {
                 stream::Resolved::Empty(r) => Reply::Response(r),
             });
         }
+        let table = match table_version {
+            Some(v)
+                if matches!(verb, "get" | "list" | "watch")
+                    && ctx.subresource.is_none()
+                    && table::columns(r.group, r.kind).is_some() =>
+            {
+                Some(table::TableOptions::parse(v, &ctx.query)?)
+            }
+            _ if !json_ok => {
+                return Err(ApiError::not_acceptable(format!(
+                    "only the following media types are accepted: application/json (requested: {})",
+                    req.accept.as_deref().unwrap_or("")
+                )));
+            }
+            _ => None,
+        };
         let ok = |status, v| Ok(Reply::Response(HttpResponse::json(status, v)));
+        let ok_table = |v, t: table::TableOptions| {
+            let mut r = HttpResponse::json(200, v);
+            r.content_type = format!(
+                "application/json;as=Table;v={};g=meta.k8s.io",
+                t.api_version.trim_start_matches("meta.k8s.io/")
+            );
+            Ok(Reply::Response(r))
+        };
         match verb {
-            "get" => ok(200, self.get(&ctx)?),
-            "list" => ok(200, self.list(&ctx)?),
+            "get" => {
+                let obj = self.get(&ctx)?;
+                match table {
+                    Some(t) => ok_table(table::table(r, &[&obj], None, &t, self.wall_ns()), t),
+                    None => ok(200, obj),
+                }
+            }
+            "list" => match table {
+                Some(t) => {
+                    let (items, meta) = self.list_page(&ctx)?;
+                    let items: Vec<&Value> = items.iter().map(|v| &**v).collect();
+                    ok_table(table::table(r, &items, Some(meta), &t, self.wall_ns()), t)
+                }
+                None => ok(200, self.list(&ctx)?),
+            },
             "watch" => {
                 if p.legacy_watch
                     && let Some(n) = ctx.name.take()
@@ -399,7 +454,9 @@ impl Api {
                         sel.replace('&', "%26")
                     ));
                 }
-                self.watch(&ctx).map(Reply::Watch)
+                let mut c = self.watch(&ctx)?;
+                c.table = table;
+                Ok(Reply::Watch(c))
             }
             "create" => self.create(&ctx, req).map(Reply::Response),
             "update" => self.update(&ctx, req).map(Reply::Response),
@@ -466,6 +523,17 @@ impl Api {
     }
 
     fn list(&self, ctx: &Ctx<'_>) -> ApiResult<Value> {
+        let (items, meta) = self.list_page(ctx)?;
+        Ok(json!({
+            "kind": format!("{}List", ctx.r.kind),
+            "apiVersion": ctx.r.api_version(),
+            "metadata": meta,
+            "items": items.iter().map(|v| as_list_item(v)).collect::<Vec<_>>(),
+        }))
+    }
+
+    /// One page of a list: its items and list metadata.
+    fn list_page(&self, ctx: &Ctx<'_>) -> ApiResult<(Vec<Obj>, Value)> {
         let cs = self.cluster(ctx.cluster)?;
         let filter = Filter::parse(&ctx.query, ctx.r.group, ctx.r.plural)?;
         let page = read::list(
@@ -482,12 +550,7 @@ impl Api {
         if let Some(n) = page.remaining {
             meta["remainingItemCount"] = json!(n);
         }
-        Ok(json!({
-            "kind": format!("{}List", ctx.r.kind),
-            "apiVersion": ctx.r.api_version(),
-            "metadata": meta,
-            "items": page.items.iter().map(|v| as_list_item(v)).collect::<Vec<_>>(),
-        }))
+        Ok((page.items, meta))
     }
 
     fn watch(&mut self, ctx: &Ctx<'_>) -> ApiResult<WatchCursor> {
@@ -527,6 +590,8 @@ impl Api {
             last_bookmark: now,
             deadline: MonoTime(now.0.saturating_add(timeout.as_nanos() as u64)),
             done: false,
+            resource_info: ctx.r,
+            table: None,
         };
         if send_initial || matches!(rv, None | Some(0)) {
             if let Some(n) = rv

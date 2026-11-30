@@ -142,6 +142,12 @@ pub fn validate_labels(
     }
 }
 
+/// Whether `labels.NewRequirement` accepts `key` and `value` (as a label
+/// selector built from them; Table output formats selectors).
+pub fn is_label_requirement(key: &str, values: &[&str]) -> bool {
+    qualified_name_errors(key).is_empty() && values.iter().all(|v| label_value_errors(v).is_empty())
+}
+
 /// `IsValidLabelValue`.
 pub(crate) fn label_value_errors(v: &str) -> Vec<String> {
     let mut errs = Vec::new();

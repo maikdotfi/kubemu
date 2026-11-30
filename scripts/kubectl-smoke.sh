@@ -133,6 +133,9 @@ k -n smoke delete pod crash once --wait=false >/dev/null
 
 k -n smoke label pod web tier=fe >/dev/null
 expect "$(k -n smoke get pods -l tier=fe -o name)" "pod/web" "label selector"
+# Server-side Table output: upstream's columns, wide ones and labels too.
+expect "$(k -n smoke get pod web -o wide --show-labels | head -1 | tr -s ' ')" "NAME READY STATUS RESTARTS AGE IP NODE NOMINATED NODE READINESS GATES LABELS" "table columns"
+expect "$(k -n smoke get pod web --no-headers | awk '{print $2, $3}')" "1/1 Running" "table cells"
 k -n smoke delete pod web >/dev/null
 expect "$(k -n smoke get pods -o name)" "" "pod deleted"
 # Typed commands send protobuf bodies (ADR 0014).

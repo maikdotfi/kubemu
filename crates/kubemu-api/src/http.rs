@@ -368,6 +368,30 @@ pub fn accepts_json(accept: Option<&str>) -> ApiResult<()> {
     }
 }
 
+/// What a resource response may be: a Table, if the client lists
+/// `application/json;as=Table;g=meta.k8s.io;v=v1|v1beta1` before plain
+/// JSON, and whether plain JSON is acceptable (for kinds and verbs
+/// without a Table). Neither gets 406, as [`accepts_json`].
+pub fn negotiate_table(accept: Option<&str>) -> ApiResult<(Option<&'static str>, bool)> {
+    let json = accepts_json(accept);
+    for (t, p) in media_types(accept) {
+        if p.get("as").map(String::as_str) != Some("Table") {
+            if json.is_ok() && matches!(t.as_str(), "application/json" | "*/*" | "application/*") {
+                return Ok((None, true));
+            }
+            continue;
+        }
+        if t == "application/json" && p.get("g").map(String::as_str) == Some("meta.k8s.io") {
+            match p.get("v").map(String::as_str) {
+                Some("v1") => return Ok((Some("meta.k8s.io/v1"), json.is_ok())),
+                Some("v1beta1") => return Ok((Some("meta.k8s.io/v1beta1"), json.is_ok())),
+                _ => {}
+            }
+        }
+    }
+    json.map(|()| (None, true))
+}
+
 /// The protobuf OpenAPI v2 media type kube-openapi answers with (gnostic
 /// `openapi_v2.Document`). Clients ask for it as `...spec.v2@v1.0+protobuf`,
 /// which Go's MIME parser cannot read back, so the answer uses the other.

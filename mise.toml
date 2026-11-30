@@ -51,6 +51,11 @@ description = "Regenerate kubemu-proto's wire table from the Go types (ADR 0014)
 dir = "testing/oracle-go"
 run = "go run . wiretable > ../../crates/kubemu-proto/wiretable.json"
 
+[tasks.tablecolumns]
+description = "Regenerate the Table column definitions from upstream's printers (crates/kubemu-api/table-columns.json)"
+dir = "testing/oracle-go"
+run = "go run . tablecolumns > ../../crates/kubemu-api/table-columns.json"
+
 [tasks.openapi-v2-pb]
 description = "Regenerate the served OpenAPI v2 as protobuf, converted by Go (ADR 0014)"
 depends = ["oracle-build"]

@@ -12,6 +12,7 @@ mod networking;
 mod proto;
 mod service;
 mod storage;
+mod table;
 mod validation;
 mod workloads;
 
@@ -19,6 +20,7 @@ pub use networking::networking_case;
 pub use proto::{openapi_v2_pb, proto_case};
 pub use service::service_case;
 pub use storage::storage_case;
+pub use table::table_case;
 pub use validation::{default_case, quantity_case, strategy_case, validate_case};
 pub use workloads::workload_case;
 

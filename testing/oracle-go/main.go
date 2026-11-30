@@ -13,7 +13,8 @@
 //	smp        strategic merge patch   strategicpatch.StrategicMergeMapPatch
 //
 // quantity, default, validate, strategy and proto are in validate.go.
-// service is in service.go. openapi-v2-pb is in openapiv2.go. `oracle-go wiretable` prints
+// service is in service.go. openapi-v2-pb is in openapiv2.go. table is in table.go
+// (`oracle-go tablecolumns` prints the Table column definitions). `oracle-go wiretable` prints
 // kubemu-proto's wire table (wiretable.go). Planned: ssa
 // (structured-merge-diff).
 package main
@@ -92,6 +93,8 @@ func handle(req Request) (resp Response) {
 		return raw(req, protoRoundTrip)
 	case "openapi-v2-pb":
 		return raw(req, openAPIV2PB)
+	case "table":
+		return raw(req, tableOp)
 	default:
 		return Response{Error: fmt.Sprintf("op %q not implemented", req.Op)}
 	}
@@ -153,6 +156,13 @@ func smp(p patchPayload) ([]byte, error) {
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "wiretable" {
 		runWireTable()
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "tablecolumns" {
+		if err := printTableColumns(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 		return
 	}
 	// Upstream logs declarative-validation mismatches it finds in fuzzed
