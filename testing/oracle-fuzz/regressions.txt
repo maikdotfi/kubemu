@@ -11,3 +11,7 @@
 # changes make a seed's case take another path.
 
 service 415721858  # an update allocated the Service's own primary IP as its secondary (#3)
+service 20787112713  # setup's old Service asked for node port 30201, which a random pick for its first port took (#15)
+service 20787847191  # the same with the health check node port 30202 (#15)
+service 20787112963  # upstream's headless dual-stack update panic, where kubemu refuses with a duplicate node port's 500 (#16)
+service 20787192331  # the same, refused with an unavailable health check node port's 500 (#16)

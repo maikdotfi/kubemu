@@ -196,7 +196,9 @@ fn service_spec(g: &mut Gen, cidr: Cidr, used: &[String]) -> Map<String, Value> 
 /// A valid Service to update: allocated, requested, headless or
 /// ExternalName; a NodePort one may instead (from `n`) be one with
 /// requested node ports or a load balancer, with or without a health
-/// check or node ports.
+/// check or node ports. Requested node ports are in the static part of the
+/// range, so a random pick for another port of the same Service (made
+/// first) cannot take them.
 fn old_spec(g: &mut Gen, n: &mut Gen, cidr: Cidr) -> Value {
     let spec = old_ip_spec(g, cidr);
     if spec["type"] != "NodePort" || n.chance(1, 3) {
@@ -206,12 +208,12 @@ fn old_spec(g: &mut Gen, n: &mut Gen, cidr: Cidr) -> Value {
     pick(
         n,
         &[
-            json!({"type": "NodePort", "ports": [{"port": 80, "nodePort": 30200}]}),
-            json!({"type": "NodePort", "ports": [{"name": "a", "port": 80}, {"name": "b", "port": 81, "nodePort": 30201}]}),
+            json!({"type": "NodePort", "ports": [{"port": 80, "nodePort": 30080}]}),
+            json!({"type": "NodePort", "ports": [{"name": "a", "port": 80}, {"name": "b", "port": 81, "nodePort": 30081}]}),
             json!({"type": "LoadBalancer", "ports": ports}),
             json!({"type": "LoadBalancer", "externalTrafficPolicy": "Local", "ports": ports}),
-            json!({"type": "LoadBalancer", "externalTrafficPolicy": "Local", "healthCheckNodePort": 30202, "ports": ports}),
-            json!({"type": "LoadBalancer", "allocateLoadBalancerNodePorts": false, "ports": [{"port": 80, "nodePort": 30203}]}),
+            json!({"type": "LoadBalancer", "externalTrafficPolicy": "Local", "healthCheckNodePort": 30082, "ports": ports}),
+            json!({"type": "LoadBalancer", "allocateLoadBalancerNodePorts": false, "ports": [{"port": 80, "nodePort": 30083}]}),
         ],
     )
     .clone()
@@ -493,18 +495,20 @@ pub fn service_case(oracle: &mut Oracle, seed: u64) -> CaseResult {
         // selectorless under a dual-stack policy gets an IPv6 family on a
         // single-stack cluster; `updateClusterIPs` then allocates from the
         // missing IPv6 allocator and panics (the apiserver answers 500).
-        // kubemu answers with validation's 422 (the IP may not change).
+        // kubemu refuses it too: with validation's 422 (the IP may not
+        // change), or with the 500 of the node port step that upstream runs
+        // after the IP one (a duplicate or unavailable node port).
         Err(e)
             if e.starts_with("panic: runtime error: invalid memory address")
                 && old.is_some()
                 && obj["spec"]["clusterIP"] == "None"
-                && code == 422 =>
+                && (code == 422 || code == 500) =>
         {
             return Ok(Ok(false));
         }
         Err(e) => {
             return Ok(Err(format!(
-                "service: oracle error {e}\n  object: {obj}\n  old: {old:?}"
+                "service: oracle error {e}\n  object: {obj}\n  old: {old:?}\n  kubemu: {code} {ours}"
             )));
         }
     };
