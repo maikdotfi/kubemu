@@ -1,0 +1,11 @@
+app:
+  image: docker.io/postgrest/postgrest:v12.2.12
+  replicas: 1
+postgres:
+  image: docker.io/library/postgres:17.6-alpine
+  storage: 256Mi
+  # Rendered into the Secret both pods read; change it per install.
+  password: reference-app
+ingress:
+  # Empty: every host name.
+  host: app.test
