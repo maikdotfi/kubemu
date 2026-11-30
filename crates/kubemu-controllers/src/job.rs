@@ -1071,6 +1071,8 @@ mod tests {
             api.add_cluster("c");
             let cidr = "10.244.0.0/24".parse().unwrap();
             let m = Manager::new(vec![
+                Box::new(crate::serviceaccount::ServiceAccountController),
+                Box::new(crate::rootca::RootCaPublisher),
                 Box::new(gc::GarbageCollector),
                 Box::new(Kubelet::sim(sim.env.clone(), "n1", cidr)),
                 Box::new(Binder),

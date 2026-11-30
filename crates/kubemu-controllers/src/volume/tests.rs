@@ -23,6 +23,8 @@ impl Cluster {
         api.add_cluster("c");
         let pod_cidr = api.network("c").unwrap().pod_cidr;
         let m = Manager::new(vec![
+            Box::new(crate::serviceaccount::ServiceAccountController),
+            Box::new(crate::rootca::RootCaPublisher),
             Box::new(VolumeController::new(ROOT)),
             Box::new(Kubelet::sim(sim.env.clone(), "n1", pod_cidr)),
         ]);

@@ -87,6 +87,13 @@ fn sandbox(r: &Value) -> Reply {
     for d in r["dirs"].as_array().into_iter().flatten() {
         fs::create_dir_all(&path(d)).map_err(|e| err("volume directory", e))?;
     }
+    // Secret, ConfigMap, downward API and projected volumes: a tmpfs each,
+    // as the kubelet's, filled by the executor (ADR 0020).
+    for d in r["tmpfs"].as_array().into_iter().flatten() {
+        let d = path(d);
+        fs::create_dir_all(&d).map_err(|e| err("volume directory", e))?;
+        linux::mount_tmpfs(&d, 0o755).map_err(|e| err("volume tmpfs", e))?;
+    }
     // Opened before unsharing, so it keeps working on the host's links.
     let host = match r["network"].is_object() {
         true => Some(Rtnl::open().map_err(|e| err("netlink", e))?),

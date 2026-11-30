@@ -378,6 +378,11 @@ pub mod fs {
         Ok(names)
     }
 
+    /// The absolute path with every symlink resolved.
+    pub fn canonicalize(path: &Path) -> io::Result<std::path::PathBuf> {
+        std::fs::canonicalize(path)
+    }
+
     pub fn read_link(path: &Path) -> io::Result<std::path::PathBuf> {
         std::fs::read_link(path)
     }

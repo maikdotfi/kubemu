@@ -138,41 +138,9 @@ pub fn args(c: &Value, image: &ImageConfig) -> Vec<String> {
     }
 }
 
-/// `$(VAR)` references expanded as Kubernetes does: from earlier
-/// variables; `$$` escapes; unknown references stay as they are.
-pub fn expand(s: &str, vars: &[(String, String)]) -> String {
-    let mut out = String::new();
-    let mut rest = s;
-    while let Some(i) = rest.find('$') {
-        out.push_str(&rest[..i]);
-        let tail = &rest[i + 1..];
-        if let Some(t) = tail.strip_prefix('$') {
-            out.push('$');
-            rest = t;
-        } else if let Some(t) = tail.strip_prefix('(')
-            && let Some(end) = t.find(')')
-        {
-            let name = &t[..end];
-            match vars.iter().rev().find(|(k, _)| k == name) {
-                Some((_, v)) => out.push_str(v),
-                None => {
-                    out.push_str("$(");
-                    out.push_str(name);
-                    out.push(')');
-                }
-            }
-            rest = &t[end + 1..];
-        } else {
-            out.push('$');
-            rest = tail;
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
-/// The environment: the image's, then the container's (literal values;
-/// later wins), with `HOSTNAME` and a default `PATH`.
+/// The environment: the image's, then the container's, with `HOSTNAME` and
+/// a default `PATH`. The kubelet core resolved and expanded the container's
+/// (ADR 0020), so its values are literal here.
 fn environment(
     pod: &Value,
     c: &Value,
@@ -199,18 +167,13 @@ fn environment(
         set(&mut vars, k, v.to_owned());
     }
     set(&mut vars, "HOSTNAME", hostname(pod));
-    if c["envFrom"].as_array().is_some_and(|a| !a.is_empty()) {
-        return Err("envFrom is not supported by kubemu yet".into());
-    }
     for e in c["env"].as_array().into_iter().flatten() {
         let name = e["name"].as_str().unwrap_or("");
-        if e.get("valueFrom").is_some_and(|v| !v.is_null()) {
-            return Err(format!(
-                "env {name}: valueFrom is not supported by kubemu yet"
-            ));
-        }
-        let v = expand(e["value"].as_str().unwrap_or(""), &vars);
-        set(&mut vars, name, v);
+        set(
+            &mut vars,
+            name,
+            e["value"].as_str().unwrap_or("").to_owned(),
+        );
     }
     Ok(vars)
 }
@@ -319,8 +282,13 @@ fn caps(c: &Value) -> Vec<String> {
     out
 }
 
-/// What a pod volume is on the host, or why it is not supported.
-fn volume_source(pod: &Value, name: &str, paths: &Paths) -> Result<PathBuf, String> {
+/// Volumes whose files the kubelet resolves (ADR 0020); always mounted
+/// read-only, as the kubelet does.
+const RESOLVED: &[&str] = &["secret", "configMap", "downwardAPI", "projected"];
+
+/// What a pod volume is on the host, and whether it is read-only, or why
+/// it is not supported.
+fn volume_source(pod: &Value, name: &str, paths: &Paths) -> Result<(PathBuf, bool), String> {
     let v = pod["spec"]["volumes"]
         .as_array()
         .into_iter()
@@ -328,12 +296,15 @@ fn volume_source(pod: &Value, name: &str, paths: &Paths) -> Result<PathBuf, Stri
         .find(|v| v["name"] == name)
         .ok_or_else(|| format!("volume {name:?} is not defined"))?;
     if v["emptyDir"].is_object() {
-        return Ok(paths.volumes_dir.join(name));
+        return Ok((paths.volumes_dir.join(name), false));
+    }
+    if RESOLVED.iter().any(|k| v[*k].is_object()) {
+        return Ok((paths.volumes_dir.join(name), true));
     }
     if let Some(p) = v["hostPath"]["path"].as_str() {
         return match v["hostPath"]["type"].as_str().unwrap_or("") {
             "" | "DirectoryOrCreate" | "Directory" | "File" | "FileOrCreate" | "Socket"
-            | "CharDevice" | "BlockDevice" => Ok(PathBuf::from(p)),
+            | "CharDevice" | "BlockDevice" => Ok((PathBuf::from(p), false)),
             t => Err(format!(
                 "volume {name:?}: hostPath type {t:?} is not supported"
             )),
@@ -384,7 +355,6 @@ pub fn oci_config(
         return Err("no command specified".into());
     }
     let vars = environment(pod, c, image)?;
-    let args: Vec<String> = args.iter().map(|a| expand(a, &vars)).collect();
     let env: Vec<String> = vars.iter().map(|(k, v)| format!("{k}={v}")).collect();
     let cwd = c["workingDir"]
         .as_str()
@@ -418,7 +388,7 @@ pub fn oci_config(
         let dest = m["mountPath"]
             .as_str()
             .ok_or_else(|| format!("volumeMount {name:?} has no mountPath"))?;
-        let mut src = volume_source(pod, name, paths)?;
+        let (mut src, forced_ro) = volume_source(pod, name, paths)?;
         if let Some(sub) = m["subPath"].as_str().filter(|s| !s.is_empty()) {
             if sub.split('/').any(|s| s == "..") || sub.starts_with('/') {
                 return Err(format!("volumeMount {name:?}: invalid subPath {sub:?}"));
@@ -430,7 +400,7 @@ pub fn oci_config(
                 "volumeMount {name:?}: subPathExpr is not supported by kubemu yet"
             ));
         }
-        mounts.push(bind(dest, &src, m["readOnly"] == true));
+        mounts.push(bind(dest, &src, forced_ro || m["readOnly"] == true));
     }
     let ns = |t: &str, f: &str| json!({"type": t, "path": paths.ns_dir.join(f)});
     let no_new_privs = sc["allowPrivilegeEscalation"] == false;
@@ -529,10 +499,11 @@ mod tests {
     }
 
     #[test]
-    fn env_merges_and_expands() {
-        let c = json!({"command": ["echo", "$(B)", "$$(B)", "$(NOPE)"], "env": [
+    fn env_merges_literally() {
+        // Resolved and expanded by the kubelet core already (ADR 0020).
+        let c = json!({"command": ["echo", "$(B)"], "env": [
             {"name": "A", "value": "container"},
-            {"name": "B", "value": "$(A)-$(PATH)"},
+            {"name": "B", "value": "$(A)"},
         ]});
         let cfg = config(c).unwrap();
         let env: Vec<&str> = cfg["process"]["env"]
@@ -543,28 +514,16 @@ mod tests {
             .collect();
         assert_eq!(
             env,
-            [
-                "PATH=/bin",
-                "A=container",
-                "HOSTNAME=web-0",
-                "B=container-/bin"
-            ]
+            ["PATH=/bin", "A=container", "HOSTNAME=web-0", "B=$(A)"]
         );
-        assert_eq!(
-            cfg["process"]["args"],
-            json!(["echo", "container-/bin", "$(B)", "$(NOPE)"])
-        );
+        assert_eq!(cfg["process"]["args"], json!(["echo", "$(B)"]));
         assert_eq!(cfg["process"]["cwd"], "/work");
     }
 
     #[test]
     fn unsupported_features_fail_loudly() {
-        let e = config(
-            json!({"env": [{"name": "X", "valueFrom": {"fieldRef": {"fieldPath": "status.podIP"}}}]}),
-        );
-        assert!(e.unwrap_err().contains("valueFrom"));
-        let e = config(json!({"volumeMounts": [{"name": "cfg", "mountPath": "/etc/cfg"}]}));
-        assert!(e.unwrap_err().contains("configMap volumes"));
+        let e = config(json!({"volumeMounts": [{"name": "nope", "mountPath": "/x"}]}));
+        assert!(e.unwrap_err().contains("not defined"));
         let e = config(json!({"securityContext": {"seccompProfile": {"type": "RuntimeDefault"}}}));
         assert!(e.unwrap_err().contains("RuntimeDefault"));
     }
@@ -575,6 +534,7 @@ mod tests {
             "volumeMounts": [
                 {"name": "scratch", "mountPath": "/tmp/s"},
                 {"name": "data", "mountPath": "/data", "subPath": "db", "readOnly": true},
+                {"name": "cfg", "mountPath": "/etc/cfg"},
             ],
             "securityContext": {"capabilities": {"add": ["NET_ADMIN"], "drop": ["KILL", "CAP_MKNOD"]}},
         }))
@@ -590,6 +550,12 @@ mod tests {
         assert_eq!(m("/tmp/s")["source"], "/s/p/volumes/scratch");
         assert_eq!(m("/data")["source"], "/srv/pv/1/db");
         assert_eq!(m("/data")["options"], json!(["rbind", "ro"]));
+        assert_eq!(m("/etc/cfg")["source"], "/s/p/volumes/cfg");
+        assert_eq!(
+            m("/etc/cfg")["options"],
+            json!(["rbind", "ro"]),
+            "config volumes are ro"
+        );
         let caps = cfg["process"]["capabilities"]["bounding"]
             .as_array()
             .unwrap();

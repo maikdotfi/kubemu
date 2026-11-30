@@ -89,10 +89,10 @@ pub fn api_resource_list(group: &str, version: &str) -> ApiResult<Value> {
                 "kind": r.kind,
                 "verbs": s.verbs,
             });
-            if s.name == "scale" {
-                e["group"] = json!("autoscaling");
-                e["version"] = json!("v1");
-                e["kind"] = json!("Scale");
+            if let Some((g, v, k)) = subresource_kind(s.name) {
+                e["group"] = json!(g);
+                e["version"] = json!(v);
+                e["kind"] = json!(k);
             }
             if let Some(k) = connect_kind(s.name) {
                 e["kind"] = json!(k);
@@ -118,6 +118,15 @@ fn connect_kind(sub: &str) -> Option<&'static str> {
     })
 }
 
+/// Subresources whose kind is not their resource's.
+fn subresource_kind(name: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    match name {
+        "scale" => Some(("autoscaling", "v1", "Scale")),
+        "token" => Some(("authentication.k8s.io", "v1", "TokenRequest")),
+        _ => None,
+    }
+}
+
 fn aggregated_resource(r: &ResourceInfo) -> Value {
     let kind = json!({"group": r.group, "version": r.version, "kind": r.kind});
     let mut e = json!({
@@ -138,12 +147,10 @@ fn aggregated_resource(r: &ResourceInfo) -> Value {
             .subresources
             .iter()
             .map(|s| {
-                let kind = if s.name == "scale" {
-                    json!({"group": "autoscaling", "version": "v1", "kind": "Scale"})
-                } else if let Some(k) = connect_kind(s.name) {
-                    json!({"group": "", "version": "v1", "kind": k})
-                } else {
-                    kind.clone()
+                let kind = match (subresource_kind(s.name), connect_kind(s.name)) {
+                    (Some((g, v, k)), _) => json!({"group": g, "version": v, "kind": k}),
+                    (None, Some(k)) => json!({"group": "", "version": "v1", "kind": k}),
+                    (None, None) => kind.clone(),
                 };
                 json!({"subresource": s.name, "responseKind": kind, "verbs": s.verbs})
             })

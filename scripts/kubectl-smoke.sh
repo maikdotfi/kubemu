@@ -61,7 +61,8 @@ expect "$(k -n smoke get cm settings -o jsonpath='{.data.mode}')" "slow" "apply 
 expect "$(k -n smoke get svc web -o jsonpath='{.spec.clusterIP}')" "$svcip" "re-apply keeps the cluster IP"
 
 # Watch while writing.
-k -n smoke get cm -w --output-watch-events --no-headers >"$work/watch" 2>&1 &
+# One ConfigMap: the namespace also holds kube-root-ca.crt (ADR 0020).
+k -n smoke get cm settings -w --output-watch-events --no-headers >"$work/watch" 2>&1 &
 wpid=$!
 sleep 1
 k -n smoke patch cm settings --type=merge -p '{"data":{"mode":"patched"}}' >/dev/null

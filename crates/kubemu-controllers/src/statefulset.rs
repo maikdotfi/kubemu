@@ -936,6 +936,8 @@ mod tests {
             let mut api = Api::new(sim.env.clone());
             api.add_cluster("c");
             let m = Manager::new(vec![
+                Box::new(crate::serviceaccount::ServiceAccountController),
+                Box::new(crate::rootca::RootCaPublisher),
                 Box::new(StatefulSetController::new(sim.env.clone())),
                 Box::new(crate::volume::VolumeController::new("/vols")),
                 Box::new(Binder),
@@ -986,13 +988,16 @@ mod tests {
         }
 
         /// One step of every controller, or, when nothing changed, time
-        /// moved to the next wake-up. False when nothing is left to do.
+        /// moved to the next wake-up. False when nothing is left to do:
+        /// no wake-up within 10 minutes (the kubelet always has one, to
+        /// refresh projected tokens every ~48 min, ADR 0020).
         fn tick(&mut self) -> bool {
             let r = self.m.step(&mut self.api, "c");
             if r.succeeded > 0 {
                 return true;
             }
-            match r.next_wake {
+            let horizon = self.sim.env.clock.now().0 + 600_000_000_000;
+            match r.next_wake.filter(|w| w.0 <= horizon) {
                 Some(w) => {
                     let now = self.sim.env.clock.now().0;
                     self.sim
@@ -1026,6 +1031,8 @@ mod tests {
     fn foreground_deletion_completes() {
         let mut t = T::new();
         t.m = Manager::new(vec![
+            Box::new(crate::serviceaccount::ServiceAccountController),
+            Box::new(crate::rootca::RootCaPublisher),
             Box::new(crate::gc::GarbageCollector),
             Box::new(StatefulSetController::new(t.sim.env.clone())),
             Box::new(crate::volume::VolumeController::new("/vols")),
@@ -1060,6 +1067,8 @@ mod tests {
     fn claim_retention_policy() {
         let mut t = T::new();
         t.m = Manager::new(vec![
+            Box::new(crate::serviceaccount::ServiceAccountController),
+            Box::new(crate::rootca::RootCaPublisher),
             Box::new(crate::gc::GarbageCollector),
             Box::new(StatefulSetController::new(t.sim.env.clone())),
             Box::new(crate::volume::VolumeController::new("/vols")),

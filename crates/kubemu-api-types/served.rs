@@ -110,7 +110,13 @@ pub const SERVED: &[Served] = &[
         &["attach", "binding", "exec", "log", "portforward", "status"],
     ),
     core("Secret", "secrets", &[], &[], &[]),
-    core("ServiceAccount", "serviceaccounts", &["sa"], &[], &[]),
+    core(
+        "ServiceAccount",
+        "serviceaccounts",
+        &["sa"],
+        &[],
+        &["token"],
+    ),
     core("Service", "services", &["svc"], &["all"], &["status"]),
     // Virtual: answered, never stored. No RBAC in M1, so always "allowed"
     // (ADR 0011).

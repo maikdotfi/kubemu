@@ -412,6 +412,22 @@ impl Quantity {
         })
     }
 
+    /// `Quantity.MilliValue()`: the value in thousandths, rounded away
+    /// from zero (saturating at the `i64` range).
+    pub fn milli_value(&self) -> i64 {
+        let milli = Dec {
+            unscaled: self.value.unscaled.clone(),
+            scale: self.value.scale - 3,
+        };
+        let (d, _) = milli.round_up(0);
+        let v = &d.unscaled * pow10(-d.scale);
+        i64::try_from(v).unwrap_or(if self.is_negative() {
+            i64::MIN
+        } else {
+            i64::MAX
+        })
+    }
+
     pub fn is_negative(&self) -> bool {
         self.value.unscaled.is_negative()
     }

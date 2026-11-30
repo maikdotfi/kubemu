@@ -18,6 +18,8 @@
 //!   then finalizes them.
 //! - [`serviceaccount::ServiceAccountController`]: a `default`
 //!   ServiceAccount in every namespace.
+//! - [`rootca::RootCaPublisher`]: a `kube-root-ca.crt` ConfigMap in every
+//!   namespace (ADR 0020).
 //! - [`endpoints::EndpointsController`]: Endpoints and EndpointSlices from
 //!   Services and their ready pods.
 //! - [`kubelet::Kubelet`]: a logical node and the pod lifecycle (init
@@ -44,6 +46,7 @@ pub mod kubelet;
 pub mod namespace;
 pub mod network;
 pub mod replicaset;
+pub mod rootca;
 pub mod serviceaccount;
 pub mod statefulset;
 pub mod volume;
@@ -182,6 +185,7 @@ pub fn standard_with(
     vec![
         Box::new(namespace::NamespaceController),
         Box::new(serviceaccount::ServiceAccountController),
+        Box::new(rootca::RootCaPublisher),
         Box::new(gc::GarbageCollector),
         Box::new(kubelet::Kubelet::new(
             env.clone(),

@@ -19,10 +19,11 @@
 //! 0014); responses are JSON. Not yet: server-side apply (M3), Table
 //! output.
 
+pub mod base64;
 mod decode;
 mod discovery;
 mod http;
-mod meta;
+pub mod meta;
 pub mod networking;
 pub mod object;
 mod read;
@@ -33,6 +34,8 @@ mod status;
 pub mod storage;
 pub mod strategy;
 mod stream;
+pub mod token;
+mod token_request;
 mod watch;
 mod write;
 
@@ -363,6 +366,9 @@ impl Api {
                 "the server does not allow this method on the requested resource ({} {})",
                 req.method, req.path
             )));
+        }
+        if ctx.subresource.as_deref() == Some("token") {
+            return self.token_request(&ctx, req).map(Reply::Response);
         }
         if ctx.subresource.as_deref() == Some("scale") {
             return self.scale(&ctx, verb, req).map(Reply::Response);

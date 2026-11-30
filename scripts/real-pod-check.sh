@@ -9,7 +9,12 @@
 # shares an emptyDir; deleting a pod whose container ignores SIGTERM kills
 # it after the grace period; unsupported fields fail with
 # CreateContainerConfigError; kubectl logs (-f, --previous, --tail), exec,
-# attach and port-forward over WebSocket and SPDY (ADR 0021); pod networking (README §12.3 step 6, ADR
+# attach and port-forward over WebSocket and SPDY (ADR 0021); env from
+# ConfigMaps, Secrets and the downward API, and Secret, ConfigMap, downward
+# API and the ServiceAccount's projected volume mounted with upstream's
+# `..data` layout and modes, a ConfigMap update reaching the mounted file but
+# not a subPath one, a missing key failing with CreateContainerConfigError,
+# and `kubectl create token` (ADR 0020); pod networking (README §12.3 step 6, ADR
 # 0003): two pods reach each other by IP, a pod reaches a Service by DNS
 # name and by cluster IP, a NodePort works from the host, startup removes a
 # dead kubemu's links but not a running one's; and nothing (mounts, pod
@@ -112,7 +117,65 @@ spec:
   containers:
   - name: main
     image: $IMAGE
-    env: [{name: X, valueFrom: {fieldRef: {fieldPath: status.podIP}}}]
+    securityContext: {seccompProfile: {type: RuntimeDefault}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: app-config}
+data: {greeting: hello, file.txt: v1}
+---
+apiVersion: v1
+kind: Secret
+metadata: {name: app-secret}
+stringData: {password: s3cret}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: config, labels: {app: config}}
+spec:
+  terminationGracePeriodSeconds: 1
+  volumes:
+  - {name: cfg, configMap: {name: app-config}}
+  - {name: sec, secret: {secretName: app-secret, items: [{key: password, path: db/pw, mode: 0400}]}}
+  - {name: meta, downwardAPI: {items: [{path: labels, fieldRef: {fieldPath: metadata.labels}}]}}
+  containers:
+  - name: main
+    image: $IMAGE
+    resources: {limits: {memory: 64Mi}}
+    env:
+    - {name: GREETING, valueFrom: {configMapKeyRef: {name: app-config, key: greeting}}}
+    - {name: PASSWORD, valueFrom: {secretKeyRef: {name: app-secret, key: password}}}
+    - {name: POD_IP, valueFrom: {fieldRef: {fieldPath: status.podIP}}}
+    - {name: MEM_MI, valueFrom: {resourceFieldRef: {resource: limits.memory, divisor: 1Mi}}}
+    - {name: BOTH, value: "\$(GREETING)-\$(CFG_greeting)"}
+    - {name: OPT, valueFrom: {configMapKeyRef: {name: nope, key: k, optional: true}}}
+    envFrom: [{configMapRef: {name: app-config}, prefix: CFG_}]
+    volumeMounts:
+    - {name: cfg, mountPath: /cfg}
+    - {name: cfg, mountPath: /pinned.txt, subPath: file.txt}
+    - {name: sec, mountPath: /sec}
+    - {name: meta, mountPath: /meta}
+    command:
+    - sh
+    - -c
+    - |
+      echo "env greeting=\$GREETING password=\$PASSWORD ip=\$POD_IP mem=\$MEM_MI both=\$BOTH cfg=\$CFG_greeting opt=\${OPT-unset}"
+      echo "data link \$(readlink /cfg/..data) file link \$(readlink /cfg/file.txt)"
+      echo "modes cfg=\$(stat -L -c %a /cfg/greeting) pw=\$(stat -L -c %a /sec/db/pw) token=\$(stat -L -c %a /var/run/secrets/kubernetes.io/serviceaccount/token)"
+      echo "pw \$(cat /sec/db/pw) labels \$(cat /meta/labels)"
+      echo "ns \$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace)"
+      head -1 /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+      if echo x > /cfg/w 2>/dev/null; then echo "cfg writable"; fi
+      while true; do echo "file=\$(cat /cfg/file.txt) pinned=\$(cat /pinned.txt)"; sleep 0.5; done
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: missing-key}
+spec:
+  containers:
+  - name: main
+    image: $IMAGE
+    env: [{name: X, valueFrom: {configMapKeyRef: {name: app-config, key: nope}}}]
 YAML
 
 wait_for 120 "once Running and Ready" is once '{.status.phase}/{.status.containerStatuses[0].ready}' Running/true
@@ -127,7 +190,32 @@ expect "$(jp fail '{.status.containerStatuses[0].state.terminated.exitCode}')" 3
 
 wait_for 30 "web Ready" is web '{.status.conditions[?(@.type=="Ready")].status}' True
 wait_for 10 "the emptyDir shared" grep -q shared "$state"/clusters/real/logs/default_web_*/stubborn/0.log
-expect "$(jp unsupported '{.status.containerStatuses[0].state.waiting.reason}')" CreateContainerConfigError "unsupported reason"
+wait_for 30 "unsupported refused" is unsupported '{.status.containerStatuses[0].state.waiting.reason}' CreateContainerConfigError
+
+# Config from the API (ADR 0020).
+wait_for 30 "missing-key refused" is missing-key '{.status.containerStatuses[0].state.waiting.reason}' CreateContainerConfigError
+expect "$(jp missing-key '{.status.containerStatuses[0].state.waiting.message}')" "couldn't find key nope in ConfigMap default/app-config" "missing-key message"
+wait_for 60 "config Running" is config '{.status.phase}' Running
+config_ip=$(jp config '{.status.podIP}')
+clog() { cat "$state"/clusters/real/logs/default_config_*/main/0.log; }
+has() { clog | grep -qF -- "$1"; }
+wait_for 20 "config's first file line" has "file=v1 pinned=v1"
+for want in \
+  "env greeting=hello password=s3cret ip=$config_ip mem=64 both=hello-hello cfg=hello opt=unset" \
+  "file link ..data/file.txt" \
+  "modes cfg=644 pw=400 token=644" \
+  "pw s3cret labels app=\"config\"" \
+  "ns default" \
+  "-----BEGIN CERTIFICATE-----"; do
+  has "$want" || fail "config pod: want '$want' in $(clog)"
+done
+clog | grep -Eq 'data link \.\.[0-9_]{19}\.[0-9]+ ' || fail "config pod ..data link: $(clog)"
+! has "cfg writable" || fail "config volumes must be read-only"
+k patch configmap app-config --type merge -p '{"data": {"file.txt": "v2"}}' >/dev/null
+wait_for 20 "the update reaching the mounted file (subPath pinned)" has "file=v2 pinned=v1"
+token=$(k create token default --duration 10m) || fail "kubectl create token"
+claims=$(cut -d. -f2 <<<"$token" | tr '_-' '/+' | base64 -d 2>/dev/null || true)
+grep -q '"sub":"system:serviceaccount:default:default"' <<<"$claims" || fail "token claims: $claims"
 
 # Pod streams (README §12.3 step 7, ADR 0021) with kubectl's own clients,
 # WebSocket by default and SPDY with the fallback forced.
@@ -349,4 +437,4 @@ no_links() { ! ip -o link show | grep -q "kmu${pid}[: v@]"; }
 wait_for 10 "links kmu$pid* removed after shutdown" no_links
 zygote_gone() { ! pgrep -x kubemu-zygote; }
 wait_for 10 "the zygote to exit after shutdown" zygote_gone
-echo "real pod check passed: run to completion, exit codes, logs, kubectl logs/exec/attach/port-forward, probes, emptyDir, SIGKILL after grace, pod IPs, Service by DNS and cluster IP, NodePort, ingress by host, path and TLS, concurrent kubemus, cleanup"
+echo "real pod check passed: run to completion, exit codes, logs, kubectl logs/exec/attach/port-forward, probes, emptyDir, config env and volumes with updates, tokens, SIGKILL after grace, pod IPs, Service by DNS and cluster IP, NodePort, ingress by host, path and TLS, concurrent kubemus, cleanup"

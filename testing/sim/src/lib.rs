@@ -42,7 +42,8 @@ use std::time::Duration;
 
 use kubemu_api::object;
 use kubemu_api::{Api, Cidr, ClusterNetwork, HttpRequest, Reply, WatchCursor};
-use kubemu_controllers::{Manager, stored};
+use kubemu_controllers::kubelet::{SimExecutor, SimRecord};
+use kubemu_controllers::{Manager, View, stored};
 use kubemu_env::Rng;
 use kubemu_env_sim::SimEnv;
 use kubemu_faults::{Fault, FaultConfig, FaultSchedule};
@@ -109,10 +110,19 @@ const INGRESS_IP: &str = "127.0.0.1";
 /// The controllers of `kubemu up --ingress-port`, for one cluster. A fork
 /// is a copy of its root cluster, nodes included, so its kubelet is the
 /// root's node.
-fn controllers(sim: &SimEnv, api: &Api, cluster: &str) -> (Manager, Applied) {
+/// Also returns what its kubelet's executor was handed (ADR 0020).
+fn controllers(sim: &SimEnv, api: &Api, cluster: &str) -> (Manager, Applied, SimRecord) {
     let root = cluster.split('.').next().unwrap_or(cluster);
     let pod_cidr = api.network(cluster).expect("cluster exists").pod_cidr;
-    let mut cs = kubemu_controllers::standard(&sim.env, root, pod_cidr, &volume_root(root));
+    let exec = SimExecutor::new(sim.env.clone());
+    let record = exec.record();
+    let mut cs = kubemu_controllers::standard_with(
+        &sim.env,
+        root,
+        pod_cidr,
+        &volume_root(root),
+        Box::new(exec),
+    );
     cs.push(Box::new(kubemu_scheduler::Scheduler::new(sim.env.clone())));
     let applied = Applied::default();
     cs.push(Box::new(
@@ -121,7 +131,7 @@ fn controllers(sim: &SimEnv, api: &Api, cluster: &str) -> (Manager, Applied) {
             INGRESS_IP,
         ),
     ));
-    (Manager::new(cs), applied)
+    (Manager::new(cs), applied, record)
 }
 
 #[derive(Clone, Debug)]
@@ -202,6 +212,8 @@ struct Sim<'a> {
     step: u32,
     /// The highest restartCount seen per (cluster, pod UID, container).
     restarts: BTreeMap<(String, String, String), i64>,
+    /// Each cluster's kubelet executor's record.
+    records: BTreeMap<String, SimRecord>,
 }
 
 impl Sim<'_> {
@@ -357,6 +369,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         violations: Vec::new(),
         step: 0,
         restarts: BTreeMap::new(),
+        records: BTreeMap::new(),
     };
     let mut informers: BTreeMap<String, Informer> = BTreeMap::new();
     let mut pagers: BTreeMap<String, Pager> = BTreeMap::new();
@@ -364,9 +377,10 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
     let mut tables: BTreeMap<String, Applied> = BTreeMap::new();
     for (i, c) in CLUSTERS.into_iter().enumerate() {
         sim.api.add_cluster_with(c, network(i as u8));
-        let (m, t) = controllers(&simenv, &sim.api, c);
+        let (m, t, rec) = controllers(&simenv, &sim.api, c);
         managers.insert(c.to_owned(), m);
         tables.insert(c.to_owned(), t);
+        sim.records.insert(c.to_owned(), rec);
         sim.call(
             c,
             HttpRequest::new("POST", "/api/v1/namespaces")
@@ -466,9 +480,10 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
                     relists: 0,
                 };
                 informers.insert(to.clone(), i);
-                let (m, t) = controllers(&simenv, &sim.api, &to);
+                let (m, t, rec) = controllers(&simenv, &sim.api, &to);
                 managers.insert(to.clone(), m);
                 tables.insert(to.clone(), t);
+                sim.records.insert(to.clone(), rec);
                 format!("fork -> {to}")
             }
             16..=17 => match pagers.remove(c) {
@@ -694,14 +709,21 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         release_holds(&mut sim, c);
         suspend_cronjobs(&mut sim, c);
         let m = managers.get_mut(c).expect("manager exists");
-        for _ in 0..50 {
-            let n = m.settle(&mut sim.api, c, 50);
-            check_pods(&mut sim, c);
-            let now = simenv.env.clock.now();
-            match m.next_wake() {
-                Some(t) if t > now => simenv.clock.advance(t.saturating_since(now)),
-                _ if n == 0 => break,
-                _ => {}
+        // Settle, change every ConfigMap the pods mount (ADR 0020: the
+        // update must reach their files), then settle again.
+        for round in 0..2 {
+            if round == 1 {
+                touch_configmaps(&mut sim, c);
+            }
+            for _ in 0..50 {
+                let n = m.settle(&mut sim.api, c, 50);
+                check_pods(&mut sim, c);
+                let now = simenv.env.clock.now();
+                match m.next_wake() {
+                    Some(t) if t > now => simenv.clock.advance(t.saturating_since(now)),
+                    _ if n == 0 => break,
+                    _ => {}
+                }
             }
         }
         check_settled(&mut sim, c);
@@ -1352,6 +1374,22 @@ fn release_holds(sim: &mut Sim<'_>, c: &str) {
     }
 }
 
+/// Gives every live `cm-*` ConfigMap a new `v`.
+fn touch_configmaps(sim: &mut Sim<'_>, c: &str) {
+    let (_, l) = sim.call(c, HttpRequest::new("GET", CMS), &[200]);
+    for item in l["items"].as_array().cloned().unwrap_or_default() {
+        if !object::name(&item).starts_with("cm-") || object::is_deleting(&item) {
+            continue;
+        }
+        let mut obj = item.clone();
+        obj["kind"] = json!("ConfigMap");
+        obj["apiVersion"] = json!("v1");
+        obj["data"]["v"] = json!(format!("touched-{}", sim.rng.next_u64()));
+        let p = format!("{}/{}", cms(object::namespace(&item)), object::name(&item));
+        sim.call(c, HttpRequest::new("PUT", &p).json(&obj), &[200]);
+    }
+}
+
 /// No two live objects of cluster `c` share an IP, and each is in its
 /// CIDR. Reads the store directly, so the check leaves no trace.
 fn check_ips(sim: &mut Sim<'_>, c: &str) {
@@ -1412,8 +1450,30 @@ fn pod_spec(sim: &Sim<'_>) -> (Value, Value) {
         {"name": "c", "image": "app:1", "ports": [{"name": "http", "containerPort": 8080}]}
     ]});
     let mut ann = json!({});
-    match sim.rng.below(5) {
+    match sim.rng.below(6) {
         0 => {}
+        5 => {
+            // ADR 0020: env and files from the sim's ConfigMaps, which
+            // clients update and delete; files must follow updates.
+            let cm = format!("cm-{}", sim.rng.below(4));
+            let optional = sim.rng.chance(0.5);
+            spec["containers"][0]["env"] = json!([
+                {"name": "CFG", "valueFrom": {"configMapKeyRef":
+                    {"name": cm, "key": "v", "optional": optional}}},
+                {"name": "POD", "valueFrom": {"fieldRef": {"fieldPath": "metadata.name"}}},
+                {"name": "BOTH", "value": "$(POD)-$(CFG)"},
+            ]);
+            spec["containers"][0]["envFrom"] =
+                json!([{"configMapRef": {"name": cm, "optional": true}, "prefix": "CM_"}]);
+            spec["containers"][0]["volumeMounts"] = json!([{"name": "cfg", "mountPath": "/cfg"}, {"name": "meta", "mountPath": "/meta"}]);
+            spec["volumes"] = json!([
+                {"name": "cfg", "configMap": {"name": cm, "optional": true, "defaultMode": 0o440}},
+                {"name": "meta", "downwardAPI": {"items": [
+                    {"path": "labels", "fieldRef": {"fieldPath": "metadata.labels"}},
+                    {"path": "ns/name", "fieldRef": {"fieldPath": "metadata.name"}, "mode": 0o400},
+                ]}},
+            ]);
+        }
         1 => {
             spec["initContainers"] = json!([
                 {"name": "init", "image": "app:1"},
@@ -1514,8 +1574,116 @@ fn check_pods(sim: &mut Sim<'_>, c: &str) {
     }
 }
 
+/// Whether pod `p` waits with `CreateContainerConfigError` because the
+/// ConfigMap its env needs is really missing (ADR 0020): a stuck pod
+/// whose cause is gone would be a bug.
+fn config_error_explained(sim: &mut Sim<'_>, c: &str, p: &Value) -> bool {
+    let w = &p["status"]["containerStatuses"][0]["state"]["waiting"];
+    let r = &p["spec"]["containers"][0]["env"][0]["valueFrom"]["configMapKeyRef"];
+    if w["reason"] != "CreateContainerConfigError" || r["optional"] != false {
+        return false;
+    }
+    let cm = r["name"].as_str().unwrap_or("");
+    let path = format!("{}/{cm}", cms(object::namespace(p)));
+    let (s, obj) = sim.call(c, HttpRequest::new("GET", &path), &[200, 404]);
+    let want = if s == 404 {
+        format!("configmap {cm:?} not found")
+    } else if obj["data"]["v"].is_null() {
+        format!(
+            "couldn't find key v in ConfigMap {}/{cm}",
+            object::namespace(p)
+        )
+    } else {
+        return false;
+    };
+    w["message"] == want.as_str()
+}
+
+/// What the kubelet handed the executor matches the store once settled
+/// (ADR 0020): every live sandbox's resolved volumes hold what their
+/// sources resolve to now (so updates reached them; tokens aside, which
+/// are minted), and every started container's env is literal.
+fn check_config(sim: &mut Sim<'_>, c: &str) {
+    use kubemu_controllers::kubelet::config::{self, PodContext};
+    let Some(rec) = sim.records.get(c).cloned() else {
+        return;
+    };
+    let Ok(cs) = sim.api.store().cluster(c) else {
+        return;
+    };
+    let view = View::new(cs);
+    let rec = rec.lock();
+    let mut bad = Vec::new();
+    let alloc = json!({});
+    for p in view.list(kubemu_controllers::res("", "pods"), None) {
+        let uid = object::uid(p).unwrap_or("");
+        let who = format!("pod {}/{}", object::namespace(p), object::name(p));
+        for (name, ctr) in rec.containers.get(uid).into_iter().flatten() {
+            let literal = ctr.get("envFrom").is_none()
+                && ctr["env"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .all(|e| e.get("valueFrom").is_none() && !e["value"].is_null());
+            if !literal {
+                bad.push(format!("{who}: container {name} started unresolved"));
+            }
+            if let Some(both) = ctr["env"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|e| e["name"] == "BOTH")
+                && !both["value"]
+                    .as_str()
+                    .is_some_and(|v| v.starts_with(&format!("{}-", object::name(p))))
+            {
+                bad.push(format!("{who}: BOTH not expanded: {both}"));
+            }
+        }
+        let Some(vols) = rec.volumes.get(uid) else {
+            continue;
+        };
+        if object::is_deleting(p) {
+            continue;
+        }
+        let cx = PodContext {
+            view,
+            pod: p,
+            pod_ip: None,
+            allocatable: &alloc,
+        };
+        let spec_vols = p["spec"]["volumes"].as_array().into_iter().flatten();
+        for v in spec_vols.filter(|v| config::is_resolved_volume(v)) {
+            let name = v["name"].as_str().unwrap_or("");
+            let Ok(mut want) = config::volume_files(&cx, v, &mut |_| Ok(String::new())) else {
+                // A source went missing: the kubelet keeps the last files.
+                continue;
+            };
+            let Some(have) = vols.get(name) else {
+                bad.push(format!("{who}: volume {name} not handed to the executor"));
+                continue;
+            };
+            let mut have = have.clone();
+            if v["projected"].is_object() {
+                want.files.remove("token");
+                if have.files.remove("token").is_none_or(|t| t.data.is_empty()) {
+                    bad.push(format!("{who}: volume {name} has no token"));
+                }
+            }
+            if have != want {
+                bad.push(format!("{who}: volume {name} is stale"));
+            }
+        }
+    }
+    drop(rec);
+    for b in bad {
+        sim.violations.push(format!("{c} settled: {b}"));
+    }
+}
+
 /// End-state invariants once controllers have settled.
 fn check_settled(sim: &mut Sim<'_>, c: &str) {
+    check_config(sim, c);
     let mut all: Vec<(&str, Value)> = Vec::new();
     for r in stored() {
         let p = object::path(r, "", None, None);
@@ -1546,6 +1714,7 @@ fn check_settled(sim: &mut Sim<'_>, c: &str) {
             && v["spec"]["restartPolicy"] != "Always";
         if *plural == "pods"
             && (v["spec"]["nodeName"].is_null() || (v["status"]["phase"] != "Running" && !finished))
+            && !config_error_explained(sim, c, v)
         {
             bad.push(format!("{what} not running: {}", v["status"]));
         }
@@ -1748,7 +1917,9 @@ mod tests {
     #[test]
     fn forks_faults_and_relists_happen() {
         let cfg = Config::default();
-        let o = run(0, &cfg);
+        // Any seed that draws a fault; seed 0 happens not to since ADR 0020's
+        // pod variant shifted its draws (seeds 1-4 inject 3-5).
+        let o = run(1, &cfg);
         assert!(o.faults > 0, "default config should inject faults");
         assert!(o.forks > 0, "default config should fork clusters");
         assert!(

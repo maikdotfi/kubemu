@@ -8,6 +8,14 @@
 //! or removing a sandbox that is gone does nothing. Failures are reported
 //! as states (a waiting reason, a failed sandbox), never as errors.
 //!
+//! Secret, ConfigMap, downward API and projected volumes, and env, are
+//! resolved by the kubelet (ADR 0020): `create_sandbox` receives their
+//! files, [`WorkloadExecutor::update_volume`] later content, and
+//! `start_container` a container whose `env` is literal and expanded (no
+//! `valueFrom`, no `envFrom`) and whose `command`/`args` are expanded. The
+//! executor writes the files as upstream's atomic writer does and expands
+//! nothing.
+//!
 //! Implementations: [`super::sim::SimExecutor`] (DST and `kubemu up`'s
 //! default) and `kubemu-runtime`'s real executor (ADR 0017).
 
@@ -103,13 +111,38 @@ pub struct RuntimeState {
     pub handlers: Vec<(HandlerId, HandlerOutcome)>,
 }
 
+/// One file of a resolved volume.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VolumeFile {
+    pub data: Vec<u8>,
+    /// Permission bits.
+    pub mode: u32,
+}
+
+/// The content of a Secret, ConfigMap, downward API or projected volume.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct VolumeFiles {
+    /// By relative path (no `..`, not absolute).
+    pub files: BTreeMap<String, VolumeFile>,
+    /// The pod's `fsGroup`: files and directories belong to this group
+    /// (the modes already include its read bits).
+    pub fs_group: Option<u32>,
+}
+
+/// A pod's resolved volumes, by volume name.
+pub type Volumes = BTreeMap<String, VolumeFiles>;
+
 /// A container runtime as the kubelet sees it.
 pub trait WorkloadExecutor: Send + fmt::Debug {
     /// Creates the pod's sandbox (its namespaces, with IP `ip` on the
-    /// cluster bridge, ADR 0003).
-    fn create_sandbox(&mut self, pod: &Value, ip: &str);
-    /// Starts attempt `attempt` (from 1) of `container` (its spec) in the
-    /// pod's sandbox.
+    /// cluster bridge, ADR 0003) and its volumes, `volumes` holding the
+    /// files of those the kubelet resolved (ADR 0020).
+    fn create_sandbox(&mut self, pod: &Value, ip: &str, volumes: &Volumes);
+    /// Replaces the files of one of the sandbox's resolved volumes, in one
+    /// atomic step for containers that mount it (not through `subPath`).
+    fn update_volume(&mut self, pod_uid: &str, volume: &str, files: &VolumeFiles);
+    /// Starts attempt `attempt` (from 1) of `container` (its spec, with
+    /// env and arguments resolved) in the pod's sandbox.
     fn start_container(&mut self, pod_uid: &str, container: &Value, attempt: u32);
     /// Asks the container to stop (SIGTERM), killing it after `grace`.
     fn stop_container(&mut self, pod_uid: &str, name: &str, grace: Duration);

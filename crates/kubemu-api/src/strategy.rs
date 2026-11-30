@@ -84,6 +84,65 @@ fn generation_changes(r: &ResourceInfo, new: &Value, old: &Value) -> bool {
     strip(new) != strip(old) || new["metadata"].get("labels") != old["metadata"].get("labels")
 }
 
+/// Where the ServiceAccount admission mounts the API credentials.
+pub const SERVICE_ACCOUNT_MOUNT: &str = "/var/run/secrets/kubernetes.io/serviceaccount";
+
+/// The ServiceAccount admission's `mountServiceAccountToken`: a
+/// `kube-api-access-<suffix>` projected volume (token, `kube-root-ca.crt`,
+/// namespace), mounted read-only in every init and app container that has
+/// nothing at [`SERVICE_ACCOUNT_MOUNT`]. A pod that already has a
+/// `kube-api-access-*` volume keeps it.
+pub fn mount_service_account_token(pod: &mut Value, suffix: &str) {
+    let existing = pod["spec"]["volumes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v["name"].as_str())
+        .find(|n| n.starts_with("kube-api-access-"))
+        .map(str::to_owned);
+    let has_volume = existing.is_some();
+    let name = existing.unwrap_or_else(|| format!("kube-api-access-{suffix}"));
+    let mut needs_volume = false;
+    for key in ["initContainers", "containers"] {
+        let cs = pod["spec"].get_mut(key).and_then(Value::as_array_mut);
+        for c in cs.into_iter().flatten() {
+            let mounted = c["volumeMounts"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|m| m["mountPath"] == SERVICE_ACCOUNT_MOUNT);
+            if !mounted {
+                if !c["volumeMounts"].is_array() {
+                    c["volumeMounts"] = json!([]);
+                }
+                if let Some(ms) = c["volumeMounts"].as_array_mut() {
+                    ms.push(
+                        json!({"name": name, "readOnly": true, "mountPath": SERVICE_ACCOUNT_MOUNT}),
+                    );
+                }
+                needs_volume = true;
+            }
+        }
+    }
+    if has_volume || !needs_volume {
+        return;
+    }
+    if !pod["spec"]["volumes"].is_array() {
+        pod["spec"]["volumes"] = json!([]);
+    }
+    if let Some(vs) = pod["spec"]["volumes"].as_array_mut() {
+        vs.push(json!({"name": name, "projected": {
+            "defaultMode": 420,
+            "sources": [
+                {"serviceAccountToken": {"path": "token", "expirationSeconds": crate::token::WARN_ONLY_EXPIRATION}},
+                {"configMap": {"name": "kube-root-ca.crt", "items": [{"key": "ca.crt", "path": "ca.crt"}]}},
+                {"downwardAPI": {"items": [{"path": "namespace",
+                    "fieldRef": {"apiVersion": "v1", "fieldPath": "metadata.namespace"}}]}},
+            ],
+        }}));
+    }
+}
+
 /// `PrepareForCreate`: the parts of a new object the client does not set.
 pub fn prepare_for_create(r: &ResourceInfo, obj: &mut Value) {
     if tracks_generation(r) {

@@ -50,6 +50,7 @@
 //! resources, `restartPolicyRules`, image pull policies (the executor's
 //! business), and Events.
 
+pub mod config;
 pub mod executor;
 pub mod sim;
 
@@ -57,16 +58,19 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::net::Ipv4Addr;
 use std::time::Duration;
 
-use kubemu_api::{Cidr, object};
+use kubemu_api::{Cidr, object, token};
 use kubemu_env::{Env, MonoTime};
 use serde_json::{Value, json};
 
 use crate::{Action, Controller, View, res};
+use config::{PodContext, TokenSource};
 use executor::{
     ContainerRuntime, ContainerState, HandlerId, HandlerKind, HandlerOutcome, PodRuntime,
-    SandboxState, WorkloadExecutor,
+    SandboxState, Volumes, WorkloadExecutor,
 };
-pub use sim::{SIM_EXIT_CODE, SIM_EXIT_PREFIX, SIM_FAIL_HANDLERS, SIM_IGNORE_SIGTERM, SimExecutor};
+pub use sim::{
+    SIM_EXIT_CODE, SIM_EXIT_PREFIX, SIM_FAIL_HANDLERS, SIM_IGNORE_SIGTERM, SimExecutor, SimRecord,
+};
 
 pub const NODE_IP: &str = "172.18.0.2";
 
@@ -160,6 +164,8 @@ struct Ctr {
     probes: [Probe; 3],
     /// A stop was asked for (failed probe or hook).
     killing: bool,
+    /// Why the next attempt cannot be created (`CreateContainerConfigError`).
+    config_error: Option<String>,
 }
 
 impl Ctr {
@@ -187,6 +193,11 @@ struct PodState {
     deadline_exceeded: bool,
     ctrs: BTreeMap<String, Ctr>,
     terminating: Option<Termination>,
+    /// The resolved volumes the executor has (ADR 0020).
+    volumes: Option<Volumes>,
+    /// Projected tokens by `<volume>|<audience>|<expirationSeconds>`, with
+    /// when to refresh them.
+    tokens: BTreeMap<String, (String, MonoTime)>,
 }
 
 impl PodState {
@@ -262,6 +273,9 @@ struct Round<'a> {
     handlers: &'a mut BTreeMap<HandlerId, HandlerRef>,
     now: MonoTime,
     wake: Option<MonoTime>,
+    /// The current pod's containers with env and arguments resolved, or
+    /// why not (ADR 0020).
+    resolved: BTreeMap<String, Result<Value, String>>,
 }
 
 impl Round<'_> {
@@ -271,6 +285,17 @@ impl Round<'_> {
 
     /// Starts the next attempt of `c`, remembering how the last one ended.
     fn start(&mut self, uid: &str, c: &Value, ctr: &mut Ctr, last: Option<&ContainerRuntime>) {
+        let spec = match self.resolved.get(c["name"].as_str().unwrap_or("")) {
+            Some(Ok(v)) => v.clone(),
+            Some(Err(e)) => {
+                // Retried every second, as the kubelet's pod worker does.
+                ctr.config_error = Some(e.clone());
+                self.wake_at(after(self.now, Duration::from_secs(1)));
+                return;
+            }
+            None => c.clone(),
+        };
+        ctr.config_error = None;
         if let Some(rt) = last.filter(|rt| rt.attempt == ctr.attempt && ctr.attempt > 0) {
             ctr.last_terminated = json!({"terminated": self.terminated(&rt.state, &rt.id)});
         }
@@ -281,7 +306,7 @@ impl Round<'_> {
         ctr.post_start = Hook::Pending;
         ctr.probes = [Probe::default(); 3];
         ctr.killing = false;
-        self.exec.start_container(uid, c, ctr.attempt);
+        self.exec.start_container(uid, &spec, ctr.attempt);
     }
 
     fn kill(&mut self, uid: &str, name: &str, ctr: &mut Ctr, grace: Duration) {
@@ -416,8 +441,7 @@ impl Kubelet {
     fn node_object(&self) -> Value {
         let now = self.now_rfc3339();
         let cond = |t: &str, s: &str, reason: &str, msg: &str| json!({"type": t, "status": s, "lastHeartbeatTime": now, "lastTransitionTime": now, "reason": reason, "message": msg});
-        let resources =
-            json!({"cpu": "8", "memory": "16Gi", "pods": "110", "ephemeral-storage": "100Gi"});
+        let resources = allocatable();
         json!({
             "apiVersion": "v1",
             "kind": "Node",
@@ -461,6 +485,94 @@ impl Kubelet {
             },
         })
     }
+}
+
+/// The node's capacity and allocatable resources.
+fn allocatable() -> Value {
+    json!({"cpu": "8", "memory": "16Gi", "pods": "110", "ephemeral-storage": "100Gi"})
+}
+
+/// A projected ServiceAccount token for volume `vol`, minted as the API
+/// server's TokenRequest would (ADR 0020) and refreshed at 80% of its
+/// lifetime (at most a day), as upstream's token manager.
+fn token(
+    r: &mut Round<'_>,
+    tokens: &mut BTreeMap<String, (String, MonoTime)>,
+    cx: &PodContext<'_>,
+    vol: &str,
+    (aud, exp): TokenSource<'_>,
+) -> Result<String, String> {
+    let key = format!("{vol}|{aud}|{exp}");
+    if let Some((t, at)) = tokens.get(&key)
+        && r.now < *at
+    {
+        r.wake_at(*at);
+        return Ok(t.clone());
+    }
+    let pod = cx.pod;
+    let ns = object::namespace(pod);
+    let sa_name = pod["spec"]["serviceAccountName"]
+        .as_str()
+        .unwrap_or("default");
+    let sa = cx
+        .view
+        .get(res("", "serviceaccounts"), ns, sa_name)
+        .ok_or_else(|| format!("failed to fetch token: serviceaccounts {sa_name:?} not found"))?;
+    let node = pod["spec"]["nodeName"].as_str().unwrap_or("");
+    let node_uid = cx
+        .view
+        .get(res("", "nodes"), "", node)
+        .and_then(object::uid)
+        .unwrap_or("");
+    let default_aud = aud.is_empty();
+    let auds = vec![
+        if default_aud {
+            token::API_AUDIENCE
+        } else {
+            aud
+        }
+        .to_owned(),
+    ];
+    let extend = default_aud && exp == token::WARN_ONLY_EXPIRATION;
+    let jwt = token::mint(
+        r.env,
+        &token::Claims {
+            namespace: ns,
+            service_account: (sa_name, object::uid(sa).unwrap_or("")),
+            audiences: &auds,
+            pod: Some((object::name(pod), object::uid(pod).unwrap_or(""))),
+            node: Some((node, node_uid)),
+            expiration: if extend {
+                token::EXTENDED_EXPIRATION
+            } else {
+                exp
+            },
+            warn_after: extend.then_some(exp),
+            ..token::Claims::default()
+        },
+    );
+    let ttl = Duration::from_secs(exp * 8 / 10).min(Duration::from_secs(24 * 3600));
+    let refresh = after(r.now, ttl.max(Duration::from_secs(1)));
+    tokens.insert(key, (jwt.clone(), refresh));
+    r.wake_at(refresh);
+    Ok(jwt)
+}
+
+/// The files of the pod's Secret, ConfigMap, downward API and projected
+/// volumes, or why one cannot be set up.
+fn resolve_volumes(
+    r: &mut Round<'_>,
+    tokens: &mut BTreeMap<String, (String, MonoTime)>,
+    cx: &PodContext<'_>,
+) -> Result<Volumes, String> {
+    let mut out = Volumes::new();
+    let vols = cx.pod["spec"]["volumes"].as_array().into_iter().flatten();
+    for v in vols.filter(|v| config::is_resolved_volume(v)) {
+        let name = v["name"].as_str().unwrap_or("");
+        let files = config::volume_files(cx, v, &mut |src| token(r, tokens, cx, name, src))?;
+        out.insert(name.to_owned(), files);
+    }
+    Ok(out)
 }
 
 fn threshold(probe: &Value, field: &str, default: u32) -> u32 {
@@ -827,6 +939,16 @@ impl Kubelet {
                         r.state(&rt.state, &rt.id),
                     )
                 }
+                (None, rt) if ctr.config_error.is_some() => {
+                    let msg = ctr.config_error.as_deref().unwrap_or("");
+                    let last = match rt {
+                        Some(rt) if matches!(rt.state, ContainerState::Exited { .. }) => {
+                            r.state(&rt.state, &rt.id)
+                        }
+                        _ => ctr.last_terminated.clone(),
+                    };
+                    (waiting("CreateContainerConfigError", msg), last)
+                }
                 (_, Some(rt)) => (r.state(&rt.state, &rt.id), ctr.last_terminated.clone()),
                 (_, None) => {
                     let reason = if initialized || (init && ctr.attempt > 0) {
@@ -994,11 +1116,12 @@ impl Kubelet {
         r: &mut Round<'_>,
         pod_cidr: Cidr,
         state: &mut PodState,
-        pod: &Value,
+        mut cx: PodContext<'_>,
         prt: Option<&PodRuntime>,
         used: &mut BTreeSet<Ipv4Addr>,
         sandbox_pod: Option<&Value>,
     ) -> Option<Action> {
+        let pod = cx.pod;
         let uid = object::uid(pod).unwrap_or("");
         let spec = &pod["spec"];
         let pod_grace = secs(&spec["terminationGracePeriodSeconds"], 30);
@@ -1028,6 +1151,15 @@ impl Kubelet {
             None => {
                 // Claims first: the sandbox gets their volumes (ADR 0018).
                 let sandbox_pod = sandbox_pod?;
+                // Secrets, ConfigMaps and tokens too (ADR 0020): a missing
+                // source keeps the sandbox from being set up, retried.
+                let volumes = match resolve_volumes(r, &mut state.tokens, &cx) {
+                    Ok(v) => v,
+                    Err(_) => {
+                        r.wake_at(after(r.now, Duration::from_secs(1)));
+                        return None;
+                    }
+                };
                 if state.ip.is_none() {
                     state.ip = if spec["hostNetwork"] == true {
                         Some(NODE_IP.to_owned())
@@ -1046,7 +1178,8 @@ impl Kubelet {
                     r.wake_at(after(r.now, Duration::from_secs(1)));
                     return None;
                 };
-                r.exec.create_sandbox(sandbox_pod, ip);
+                r.exec.create_sandbox(sandbox_pod, ip, &volumes);
+                state.volumes = Some(volumes);
                 state.sandbox = true;
             }
             Some(SandboxState::Failed { .. }) => {
@@ -1075,7 +1208,27 @@ impl Kubelet {
                         }
                     }
                 } else if let Some(prt) = prt {
+                    // Updated sources reach the files (a failed resolution
+                    // keeps the last content, as upstream).
+                    if let Ok(v) = resolve_volumes(r, &mut state.tokens, &cx) {
+                        let old = state.volumes.take().unwrap_or_default();
+                        for (name, files) in &v {
+                            if old.get(name) != Some(files) {
+                                r.exec.update_volume(uid, name, files);
+                            }
+                        }
+                        state.volumes = Some(v);
+                    }
+                    cx.pod_ip.clone_from(&state.ip);
+                    r.resolved = containers(spec, "initContainers")
+                        .chain(containers(spec, "containers"))
+                        .map(|c| {
+                            let name = c["name"].as_str().unwrap_or("").to_owned();
+                            (name, config::resolve_container(&cx, c))
+                        })
+                        .collect();
                     run_containers(r, state, pod, prt);
+                    r.resolved.clear();
                 }
             }
         }
@@ -1205,7 +1358,9 @@ impl Controller for Kubelet {
             handlers,
             now,
             wake: None,
+            resolved: BTreeMap::new(),
         };
+        let alloc = allocatable();
         for p in mine {
             let uid = object::uid(p).unwrap_or("");
             let state = states
@@ -1217,11 +1372,17 @@ impl Controller for Kubelet {
             } else {
                 None
             };
+            let cx = PodContext {
+                view,
+                pod: p,
+                pod_ip: None,
+                allocatable: &alloc,
+            };
             actions.extend(Self::sync_pod(
                 &mut r,
                 *pod_cidr,
                 state,
-                p,
+                cx,
                 prt,
                 &mut used,
                 sandbox_pod.as_ref(),

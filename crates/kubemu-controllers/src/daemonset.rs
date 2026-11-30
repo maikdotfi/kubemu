@@ -936,6 +936,8 @@ mod tests {
             api.add_cluster("c");
             let cidr = api.network("c").unwrap().pod_cidr;
             let m = Manager::new(vec![
+                Box::new(crate::serviceaccount::ServiceAccountController),
+                Box::new(crate::rootca::RootCaPublisher),
                 Box::new(Kubelet::sim(sim.env.clone(), "n1", cidr)),
                 Box::new(Kubelet::sim(sim.env.clone(), "n2", cidr)),
                 Box::new(Binder),

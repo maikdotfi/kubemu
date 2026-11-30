@@ -11,7 +11,9 @@
 //!   `<state>/clusters/<cluster>/pods/<uid>/ns`, with `lo` up; its
 //!   `/etc/hosts`, `hostname`, `resolv.conf` (cluster DNS on the bridge
 //!   gateway, by `dnsPolicy`); `emptyDir` and `DirectoryOrCreate` hostPath
-//!   directories; `eth0` with the pod IP, one end of a veth whose host end
+//!   directories; a tmpfs per Secret, ConfigMap, downward API and
+//!   projected volume, whose files (resolved by the kubelet core, ADR 0020)
+//!   [`atomic`] writes and swaps in on updates; `eth0` with the pod IP, one end of a veth whose host end
 //!   is on the cluster bridge ([`network`]), default route via the gateway.
 //! - **Containers**: image from [`kubemu_image`] (anonymous pulls), an
 //!   overlay rootfs, a config from [`spec`], run by libcontainer as a child
@@ -24,6 +26,7 @@
 //!   `grpc` fails as unsupported.
 //! - **Services and DNS**: [`network`] (ADR 0003).
 
+pub mod atomic;
 pub mod ingress;
 pub mod network;
 pub mod spec;
@@ -40,7 +43,7 @@ use std::time::Duration;
 
 use kubemu_controllers::kubelet::executor::{
     ContainerRuntime, ContainerState, HandlerId, HandlerKind, HandlerOutcome, PodRuntime,
-    RuntimeState, SandboxState, WorkloadExecutor,
+    RuntimeState, SandboxState, VolumeFiles, Volumes, WorkloadExecutor,
 };
 use kubemu_env::{Env, MonoTime};
 use kubemu_env_real::zygote::{self, Message, Zygote};
@@ -149,6 +152,8 @@ struct Pod {
     containers: BTreeMap<String, Ctr>,
     /// Every libcontainer ID of this pod, for cleanup.
     ids: Vec<String>,
+    /// The latest files of its resolved volumes (ADR 0020).
+    volumes: Volumes,
 }
 
 #[derive(Debug, Default)]
@@ -176,6 +181,9 @@ struct Inner {
     state: Mutex<State>,
     changed: Arc<Notify>,
     next_request: AtomicU64,
+    /// Serializes volume writes; each writes the latest content.
+    writes: Mutex<()>,
+    next_ts: AtomicU64,
 }
 
 impl std::fmt::Debug for Inner {
@@ -205,6 +213,24 @@ impl Inner {
 
     fn now(&self) -> MonoTime {
         self.env.clock.now()
+    }
+
+    /// Writes the latest files of `volume` into its tmpfs, atomically
+    /// (blocking). Writes run one at a time, so the last one wins.
+    fn write_volume(&self, uid: &str, volume: &str) -> io::Result<()> {
+        let _w = self.writes.lock().expect("volume writes poisoned");
+        let Some(files) = self
+            .lock()
+            .pods
+            .get(uid)
+            .and_then(|p| p.volumes.get(volume).cloned())
+        else {
+            return Ok(());
+        };
+        let dir = self.cfg.pods_dir().join(uid).join("volumes").join(volume);
+        let n = self.next_ts.fetch_add(1, Ordering::Relaxed);
+        let ts = atomic::ts_dir_name(self.env.clock.wall().0 / 1_000_000_000, n);
+        atomic::write(&dir, &ts, &files)
     }
 
     /// Runs `req` in a zygote worker.
@@ -399,7 +425,20 @@ impl Inner {
             cgroup: format!("{}/{uid}/{id}", self.cfg.cgroup()),
         };
         let config = match spec::oci_config(&pod, &c, &img.config, &spec::User::default(), &paths) {
-            Ok(v) => v,
+            Ok(mut v) => {
+                // A subPath into a resolved volume binds the file inside the
+                // current `..<ts>` directory, so it keeps that content, as
+                // upstream (ADR 0020).
+                for m in v["mounts"].as_array_mut().into_iter().flatten() {
+                    let src = PathBuf::from(m["source"].as_str().unwrap_or(""));
+                    if src.starts_with(&paths.volumes_dir)
+                        && let Ok(real) = fs::canonicalize(&src)
+                    {
+                        m["source"] = json!(real);
+                    }
+                }
+                v
+            }
             Err(e) => {
                 return self.set_waiting(&uid, &name, attempt, "CreateContainerConfigError", e);
             }
@@ -758,6 +797,8 @@ impl RealExecutor {
             state: Mutex::default(),
             changed,
             next_request: AtomicU64::new(0),
+            writes: Mutex::new(()),
+            next_ts: AtomicU64::new(0),
         });
         rt.spawn(Arc::clone(&inner).read_loop());
         Ok(Self { inner, rt })
@@ -773,7 +814,7 @@ impl RealExecutor {
 }
 
 impl WorkloadExecutor for RealExecutor {
-    fn create_sandbox(&mut self, pod: &Value, ip: &str) {
+    fn create_sandbox(&mut self, pod: &Value, ip: &str, volumes: &Volumes) {
         let Some(uid) = pod["metadata"]["uid"].as_str().map(str::to_owned) else {
             return;
         };
@@ -802,9 +843,15 @@ impl WorkloadExecutor for RealExecutor {
                     sandbox: SandboxState::Creating,
                     containers: BTreeMap::new(),
                     ids: Vec::new(),
+                    volumes: volumes.clone(),
                 },
             );
         }
+        let tmpfs: Vec<PathBuf> = volumes
+            .keys()
+            .map(|n| dir.join("volumes").join(n))
+            .collect();
+        let names: Vec<String> = volumes.keys().cloned().collect();
         let mut dirs = Vec::new();
         for v in pod["spec"]["volumes"].as_array().into_iter().flatten() {
             if v["emptyDir"].is_object() {
@@ -822,10 +869,24 @@ impl WorkloadExecutor for RealExecutor {
                    "prefix": net.cluster.pod_cidr.prefix()})
         });
         let req = json!({"op": "sandbox", "dir": dir, "hostname": spec::hostname(pod), "ip": ip,
-                         "dirs": dirs, "resolv": resolv, "network": link});
+                         "dirs": dirs, "tmpfs": tmpfs, "resolv": resolv, "network": link});
         let inner = Arc::clone(inner);
         self.rt.spawn(async move {
-            let r = inner.call(req).await;
+            let mut r = inner.call(req).await.map(|_| ());
+            if r.is_ok() {
+                // The files are in place before the sandbox is ready.
+                let me = Arc::clone(&inner);
+                let u = uid.clone();
+                r = tokio::task::spawn_blocking(move || {
+                    for n in &names {
+                        me.write_volume(&u, n)
+                            .map_err(|e| format!("volume {n:?}: {e}"))?;
+                    }
+                    Ok(())
+                })
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()));
+            }
             if let Some(p) = inner.lock().pods.get_mut(&uid) {
                 p.sandbox = match r {
                     Ok(_) => SandboxState::Ready,
@@ -873,6 +934,24 @@ impl WorkloadExecutor for RealExecutor {
         let inner = Arc::clone(&self.inner);
         self.rt
             .spawn(inner.start(pod_uid.to_owned(), container.clone(), attempt, id, prev));
+    }
+
+    fn update_volume(&mut self, pod_uid: &str, volume: &str, files: &VolumeFiles) {
+        {
+            let mut s = self.inner.lock();
+            let Some(p) = s.pods.get_mut(pod_uid) else {
+                return;
+            };
+            p.volumes.insert(volume.to_owned(), files.clone());
+        }
+        let inner = Arc::clone(&self.inner);
+        let (uid, v) = (pod_uid.to_owned(), volume.to_owned());
+        self.rt.spawn(async move {
+            let r = tokio::task::spawn_blocking(move || inner.write_volume(&uid, &v)).await;
+            if let Ok(Err(e)) = r {
+                eprintln!("kubemu: updating a volume: {e}");
+            }
+        });
     }
 
     fn stop_container(&mut self, pod_uid: &str, name: &str, grace: Duration) {

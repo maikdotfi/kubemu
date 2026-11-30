@@ -17,7 +17,11 @@ impl Node {
         let mut api = Api::new(sim.env.clone());
         api.add_cluster("c");
         let k = Kubelet::sim(sim.env.clone(), "n1", cidr.parse().unwrap());
-        let m = Manager::new(vec![Box::new(k)]);
+        let m = Manager::new(vec![
+            Box::new(crate::serviceaccount::ServiceAccountController),
+            Box::new(crate::rootca::RootCaPublisher),
+            Box::new(k),
+        ]);
         Self { sim, api, m }
     }
 
@@ -436,11 +440,15 @@ fn a_new_kubelet_restarts_running_pods() {
     n.run(3 * S);
     let before = n.pod("p");
     assert_eq!(before["status"]["phase"], "Running");
-    n.m = Manager::new(vec![Box::new(Kubelet::sim(
-        n.sim.env.clone(),
-        "n1",
-        "10.244.0.0/24".parse().unwrap(),
-    ))]);
+    n.m = Manager::new(vec![
+        Box::new(crate::serviceaccount::ServiceAccountController),
+        Box::new(crate::rootca::RootCaPublisher),
+        Box::new(Kubelet::sim(
+            n.sim.env.clone(),
+            "n1",
+            "10.244.0.0/24".parse().unwrap(),
+        )),
+    ]);
     n.run_with(3 * S, |n| {
         assert_eq!(n.pod("p")["status"]["phase"], "Running");
     });
@@ -468,5 +476,134 @@ fn qos() {
     assert_eq!(
         qos_class(&p(json!({"limits": {"cpu": "1", "memory": "1"}}))),
         "Guaranteed"
+    );
+}
+
+/// ADR 0020: a missing env key is a `CreateContainerConfigError` until it
+/// appears; a missing Secret volume keeps the pod Pending without a sandbox; a
+/// ConfigMap update reaches the executor's files; the token is mounted.
+#[test]
+fn config_refs_gate_containers_and_updates_reach_files() {
+    let mut n = Node::new(5, "10.244.0.0/24");
+    let exec = SimExecutor::new(n.sim.env.clone());
+    let record = exec.record();
+    n.m = Manager::new(vec![
+        Box::new(crate::serviceaccount::ServiceAccountController),
+        Box::new(crate::rootca::RootCaPublisher),
+        Box::new(Kubelet::new(
+            n.sim.env.clone(),
+            "n1",
+            "10.244.0.0/24".parse().unwrap(),
+            Box::new(exec),
+        )),
+    ]);
+    n.run(S);
+    let cms = "/api/v1/namespaces/default/configmaps";
+    let post = |n: &mut Node, path: &str, body: Value| {
+        let s = n
+            .api
+            .handle("c", &HttpRequest::new("POST", path).json(&body))
+            .status();
+        assert_eq!(s, 201, "{path}");
+    };
+    post(
+        &mut n,
+        cms,
+        json!({"metadata": {"name": "cfg"}, "data": {"a": "1"}}),
+    );
+    let env_ref =
+        json!({"name": "K", "valueFrom": {"configMapKeyRef": {"name": "cfg", "key": "k"}}});
+    n.create(
+        "env",
+        json!({"containers": [{"name": "c", "image": "i", "env": [env_ref]}]}),
+        json!({}),
+    );
+    n.create(
+        "vol",
+        json!({"containers": [{"name": "c", "image": "i",
+                "volumeMounts": [{"name": "s", "mountPath": "/s"}, {"name": "cm", "mountPath": "/cm"}]}],
+               "volumes": [{"name": "s", "secret": {"secretName": "sec"}},
+                           {"name": "cm", "configMap": {"name": "cfg"}}]}),
+        json!({}),
+    );
+    n.run(3 * S);
+    let p = n.pod("env");
+    let w = &cs(&p, "containerStatuses", "c")["state"]["waiting"];
+    assert_eq!(w["reason"], "CreateContainerConfigError");
+    assert_eq!(w["message"], "couldn't find key k in ConfigMap default/cfg");
+    let v = n.pod("vol");
+    assert_eq!(v["status"]["phase"], "Pending");
+    assert!(cs(&v, "containerStatuses", "c")["state"]["running"].is_null());
+    let vol_uid = object::uid(&v).unwrap().to_owned();
+    assert!(!record.lock().volumes.contains_key(&vol_uid), "no sandbox");
+
+    // The key and the Secret appear: both pods start.
+    let mut cm = n
+        .api
+        .handle("c", &HttpRequest::new("GET", &format!("{cms}/cfg")))
+        .response()
+        .value()
+        .unwrap();
+    cm["data"]["k"] = json!("v1");
+    let put = |n: &mut Node, cm: &Value| {
+        let s = n
+            .api
+            .handle(
+                "c",
+                &HttpRequest::new("PUT", &format!("{cms}/cfg")).json(cm),
+            )
+            .status();
+        assert_eq!(s, 200);
+    };
+    put(&mut n, &cm);
+    post(
+        &mut n,
+        "/api/v1/namespaces/default/secrets",
+        json!({"metadata": {"name": "sec"}, "stringData": {"pw": "x"}}),
+    );
+    n.run(3 * S);
+    for name in ["env", "vol"] {
+        assert_eq!(n.pod(name)["status"]["phase"], "Running", "{name}");
+    }
+    let env_uid = object::uid(&n.pod("env")).unwrap().to_owned();
+    {
+        let r = record.lock();
+        assert_eq!(
+            r.containers[&env_uid]["c"]["env"],
+            json!([{"name": "K", "value": "v1"}])
+        );
+        let vs = &r.volumes[&vol_uid];
+        assert_eq!(vs["s"].files["pw"].data, b"x");
+        assert_eq!(vs["cm"].files["k"].data, b"v1");
+        // Admission's kube-api-access volume carries token, CA, namespace.
+        let api_access = vs
+            .iter()
+            .find(|(k, _)| k.starts_with("kube-api-access-"))
+            .map(|(_, f)| f)
+            .expect("token volume");
+        let names: Vec<&str> = api_access.files.keys().map(String::as_str).collect();
+        assert_eq!(names, ["ca.crt", "namespace", "token"]);
+        assert_eq!(
+            api_access.files["ca.crt"].data,
+            token::ROOT_CA_CRT.as_bytes()
+        );
+        let jwt = String::from_utf8(api_access.files["token"].data.clone()).unwrap();
+        let claims = token::claims(&jwt).unwrap();
+        assert_eq!(claims["kubernetes.io"]["pod"]["uid"], vol_uid.as_str());
+    }
+
+    // An update reaches the running pod's files, not its env.
+    cm["data"]["k"] = json!("v2");
+    cm["metadata"]
+        .as_object_mut()
+        .unwrap()
+        .remove("resourceVersion");
+    put(&mut n, &cm);
+    n.run(S);
+    let r = record.lock();
+    assert_eq!(r.volumes[&vol_uid]["cm"].files["k"].data, b"v2");
+    assert_eq!(
+        r.containers[&env_uid]["c"]["env"],
+        json!([{"name": "K", "value": "v1"}])
     );
 }

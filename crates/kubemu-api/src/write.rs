@@ -29,7 +29,7 @@ fn parse_json(body: &[u8]) -> ApiResult<Value> {
 /// A create or update body as JSON: JSON as sent, or a typed client's
 /// protobuf decoded to the JSON Go would make of it (ADR 0014). An
 /// envelope without type meta is taken as `api_version`/`kind`.
-fn body_value(req: &HttpRequest, api_version: &str, kind: &str) -> ApiResult<Value> {
+pub(crate) fn body_value(req: &HttpRequest, api_version: &str, kind: &str) -> ApiResult<Value> {
     match body_type(req.content_type.as_deref()).as_str() {
         "application/json" | "" | "*/*" => parse_json(&req.body),
         kubemu_proto::CONTENT_TYPE => {
@@ -46,6 +46,23 @@ fn body_value(req: &HttpRequest, api_version: &str, kind: &str) -> ApiResult<Val
         other => Err(ApiError::unsupported_media_type(format!(
             "the body of the request was in an unknown format ({other}) - accepted media types include: application/json, application/vnd.kubernetes.protobuf"
         ))),
+    }
+}
+
+/// A Secret's `stringData` merged into `data` (base64), as the v1
+/// conversion does: `stringData` wins, and is never stored.
+fn merge_string_data(obj: &mut Value) {
+    let Some(sd) = obj.as_object_mut().and_then(|m| m.remove("stringData")) else {
+        return;
+    };
+    let Some(sd) = sd.as_object().filter(|m| !m.is_empty()) else {
+        return;
+    };
+    if !obj["data"].is_object() {
+        obj["data"] = json!({});
+    }
+    for (k, v) in sd {
+        obj["data"][k] = json!(crate::base64::encode(v.as_str().unwrap_or("").as_bytes()));
     }
 }
 
@@ -99,6 +116,9 @@ impl Api {
         obj["kind"] = json!(r.kind);
         // The scheme's defaulters run as part of decoding.
         kubemu_validation::default(r.group, r.kind, &mut obj);
+        if (r.group, r.kind) == ("", "Secret") {
+            merge_string_data(&mut obj);
+        }
         Ok((obj, warnings))
     }
 
@@ -176,6 +196,48 @@ impl Api {
                 .cluster(ctx.cluster)?
                 .list(&o::storage_resource(ic), None);
             networking::admit_ingress(obj, classes.iter().map(|(_, c)| c.value.as_ref()));
+        }
+        Ok(())
+    }
+
+    /// ServiceAccount admission for pod creates: the ServiceAccount must
+    /// exist, and unless automounting is off, every container mounts a
+    /// `kube-api-access-*` projected volume (ADR 0020). Upstream waits up
+    /// to a second or two for a missing `default` ServiceAccount, which its
+    /// controller is about to create; kubemu cannot wait inside a request,
+    /// so a missing `default` is let through and the kubelet waits for it
+    /// before minting the token.
+    fn admit_service_account(&self, ctx: &Ctx<'_>, obj: &mut Value) -> ApiResult<()> {
+        if (ctx.r.group, ctx.r.plural) != ("", "pods") || !obj["spec"].is_object() {
+            return Ok(());
+        }
+        let name = obj["spec"]["serviceAccountName"]
+            .as_str()
+            .unwrap_or("default")
+            .to_owned();
+        let sa_res = kubemu_api_types::resource("", "v1", "serviceaccounts").expect("served");
+        let sa = self
+            .cluster(ctx.cluster)?
+            .get(&key(sa_res, ctx.ns(), &name))
+            .map(|o| (*o.value).clone());
+        if sa.is_none() && name != "default" {
+            return Err(ApiError::forbidden(
+                ctx.subject(o::name(obj)),
+                &format!(
+                    "error looking up service account {}/{name}: serviceaccount {name:?} not found",
+                    ctx.ns()
+                ),
+            ));
+        }
+        let automount = obj["spec"]["automountServiceAccountToken"]
+            .as_bool()
+            .or_else(|| sa.as_ref()?["automountServiceAccountToken"].as_bool())
+            .unwrap_or(true);
+        if automount {
+            strategy::mount_service_account_token(obj, &meta::name_suffix(&self.env));
+            // As stored by upstream, where admission sees a decoded pod:
+            // the new volume and mounts carry their defaults.
+            kubemu_validation::default("", "Pod", obj);
         }
         Ok(())
     }
@@ -392,6 +454,7 @@ impl Api {
             services::begin_create(&mut obj, &net, &used, ctx.dry_run()?, rng.as_ref())?;
         }
         strategy::prepare_for_create(r, &mut obj);
+        self.admit_service_account(ctx, &mut obj)?;
         strategy::stamp_phase_transition(r, &mut obj, None, &meta::now_rfc3339(&self.env));
         self.validate(r, &obj, None, None)?;
         strategy::canonicalize(r, &mut obj);

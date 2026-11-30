@@ -1,7 +1,7 @@
 
 2.0
 
-KubernetesunversionedB£òî
+KubernetesunversionedB­ƒî
 /api/äá
 coreget available API versions*getCoreAPIVersions2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJl
 Q
@@ -1976,6 +1976,45 @@ kind: ServiceAccount
 version: v1
 J;
 97"5pathname of the ServiceAccount"name*string˜J#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ng‡
+;/api/v1/namespaces/{namespace}/serviceaccounts/{name}/tokenÇ"š
+core_v1 create token of a ServiceAccount*)createCoreV1NamespacedServiceAccountToken2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BM
+K
+Ibodybody *9
+7#/definitions/io.k8s.api.authentication.v1.TokenRequestJˆ
+J
+200C
+A
+OK;
+9
+7#/definitions/io.k8s.api.authentication.v1.TokenRequest
+O
+201H
+F
+Created;
+9
+7#/definitions/io.k8s.api.authentication.v1.TokenRequest
+P
+202I
+G
+Accepted;
+9
+7#/definitions/io.k8s.api.authentication.v1.TokenRequest
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+ja
+x-kubernetes-group-version-kind><group: authentication.k8s.io
+kind: TokenRequest
+version: v1
+Jž
+›˜•queryøWhen present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string J&$
+"#/parameters/fieldManager-Qy4HdaTWJÜ
+ÙÖÓquery­fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string J9
+75"3pathname of the TokenRequest"name*string˜J#!
 #/parameters/namespace-vgWSWtn3J 
 #/parameters/pretty-tJGM1-ng!
 '/api/v1/namespaces/{namespace}/servicesã ¤
@@ -8678,7 +8717,7 @@ J-+
 '#/parameters/sendInitialEvents-rLXlEK_kJ'%
 ##/parameters/shardSelector-Kgyki_3_J(&
 $#/parameters/timeoutSeconds-yvYezaOCJ
-#/parameters/watch-XNNPZGbKJêá
+#/parameters/watch-XNNPZGbKJÜÿ
 „
 %io.k8s.api.apps.v1.ControllerRevisionÚ"±ControllerRevision implements an immutable snapshot of state data. Clients are responsible for serializing and deserializing the objects that contain their internal state. Once a ControllerRevision has been successfully created, it can not be updated. The API Server will fail validation of all requests that attempt to mutate the Data field. ControllerRevisions may, however, be deleted. Note that, due to its use by both the DaemonSet and StatefulSet controllers for update and rollback, this object is beta. However, it may be subject to name and representation changes in future releases, and clients should not depend on its stability. It is primarily for internal use by controllers.šdata²
 objectÊ±
@@ -9329,6 +9368,79 @@ f
 A#/definitions/io.k8s.api.apps.v1.RollingUpdateStatefulSetStrategy"bRollingUpdate is used to communicate parameters when Type is RollingUpdateStatefulSetStrategyType.
 h
 type`"SType indicates the type of the StatefulSetUpdateStrategy. Default is RollingUpdate.²
+string
+Ì
+1io.k8s.api.authentication.v1.BoundObjectReference–"JBoundObjectReference is a reference to an object that a token is bound to.²
+objectÊ»
+E
+
+apiVersion7"*apiVersion is API version of the referent.²
+string
+›
+kind’"„kind of the referent. Valid kinds are 'Pod', 'Secret', 'Node', 'ValidatingWebhookConfiguration', and 'MutatingWebhookConfiguration'.²
+string
+*
+name""name of the referent.²
+string
+(
+uid!"uid of the referent.²
+string
+ì
+
+)io.k8s.api.authentication.v1.TokenRequest¾
+":TokenRequest requests a token for a given service account.²
+objectÊ‰	
+¾
+
+apiVersion¯"¡APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources²
+string
+¹
+kind°"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds²
+string
+â
+metadataÕ
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"“metadata is the standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
+
+specw
+;#/definitions/io.k8s.api.authentication.v1.TokenRequestSpec"8spec holds information about the request being evaluated
+£
+status˜
+=#/definitions/io.k8s.api.authentication.v1.TokenRequestStatus"Wstatus is filled in by the server and indicates whether the token can be authenticated.úg
+x-kubernetes-group-version-kindDB- group: authentication.k8s.io
+  kind: TokenRequest
+  version: v1
+
+ã
+-io.k8s.api.authentication.v1.TokenRequestSpec±"HTokenRequestSpec contains client provided parameters of a token request.²
+objectÊØ
+‰
+attestationsø"Ëattestations is a map of well-known keys to string-slice values. The values for each key have a specific semantic meaning, which is documented on the key definition. Requesters of tokens may ask the Kubernetes API Server to attest to certain claims. The API Server may perform authorization checks depending on the key of this map.ª
+²
+arrayº
+²
+string²
+object
+º
+	audiences¬"éaudiences are the intendend audiences of the token. A recipient of a token must identify themself with an identifier in the list of audiences of the token, and otherwise should reject the token. A token issued for multiple audiences may be used to authenticate against any of the audiences listed but implies a high degree of trust between the target audiences.²
+arrayº
+²
+stringú#
+x-kubernetes-list-type	atomic
+
+Ž
+boundObjectRefû
+?#/definitions/io.k8s.api.authentication.v1.BoundObjectReference"·boundObjectRef is a reference to an object that the token will be bound to. The token will only be valid for as long as the bound object exists. NOTE: The API server's TokenReview endpoint will validate the BoundObjectRef, but other audiences may not. Keep ExpirationSeconds small if you want prompt revocation.
+û
+expirationSecondsåint64"ÏexpirationSeconds is the requested duration of validity of the request. The token issuer may return a token with a different validity duration so a client needs to check the 'expiration' field in a response.²	
+integer
+Ë
+/io.k8s.api.authentication.v1.TokenRequestStatus—"4TokenRequestStatus is the result of a token request.²
+objectÊÒ
+–
+expirationTimestamp
+7#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Time"DexpirationTimestamp is the time of expiration of the returned token.
+7
+token."!token is the opaque bearer token.²
 string
 —
 3io.k8s.api.authorization.v1.FieldSelectorAttributesß"“FieldSelectorAttributes indicates a field limited access. Webhook authors are encouraged to * ensure rawSelector and requirements are not both set * consider the requirements field if set * not try to parse or consider the rawSelector field if set. This is to avoid another CVE-2022-2880 (i.e. getting different systems to agree on how exactly to parse a query is not something we want), see https://www.oxeye.io/resources/golang-parameter-smuggling-attack for more details. For the *SubjectAccessReview endpoints of the kube-apiserver: * If rawSelector is empty and requirements are empty, the request is not limited. * If rawSelector is present and requirements are empty, the rawSelector will be parsed and limited if the parsing succeeds. * If rawSelector is empty and requirements are present, the requirements should be honored * If rawSelector is present and requirements are present, the request is invalid.²

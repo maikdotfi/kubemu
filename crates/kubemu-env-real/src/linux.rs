@@ -68,6 +68,19 @@ pub fn mount_overlay(
     Ok(())
 }
 
+/// Mounts a tmpfs at `target` (which must exist), its root with `mode`.
+pub fn mount_tmpfs(target: &Path, mode: u32) -> io::Result<()> {
+    let data = CString::new(format!("mode={mode:o}")).map_err(io::Error::other)?;
+    rustix::mount::mount(
+        "tmpfs",
+        target,
+        "tmpfs",
+        MountFlags::NOSUID | MountFlags::NODEV,
+        &*data,
+    )?;
+    Ok(())
+}
+
 /// Lazily unmounts `target`; not mounted is not an error.
 pub fn unmount(target: &Path) -> io::Result<()> {
     match rustix::mount::unmount(target, UnmountFlags::DETACH) {

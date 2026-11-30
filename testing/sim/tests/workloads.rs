@@ -66,7 +66,8 @@ impl Cluster {
 
     /// One round of every controller, then `check`; when the round did
     /// nothing, the clock jumps to the next requeue. Whether anything is
-    /// left to do.
+    /// left to do: a requeue within 10 minutes (the kubelet always has
+    /// one, to refresh projected tokens every ~48 min, ADR 0020).
     fn round(&mut self, check: &mut dyn FnMut(&mut Self)) -> bool {
         let r = self.m.step(&mut self.api, "c");
         check(self);
@@ -74,7 +75,7 @@ impl Cluster {
             return true;
         }
         let now = self.sim.env.clock.now().0;
-        match r.next_wake {
+        match r.next_wake.filter(|w| w.0 <= now + 600_000_000_000) {
             Some(w) => {
                 self.sim
                     .clock

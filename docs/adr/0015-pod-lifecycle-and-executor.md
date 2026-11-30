@@ -1,6 +1,7 @@
 # 0015: Pod lifecycle in the core, `WorkloadExecutor` as a non-blocking effect trait
 
 - Status: Accepted (signed off by the project owner, 2026-11-29)
+- Amended by: [ADR 0020](0020-config-volumes-and-env.md) (resolved env and volume files in the trait, `update_volume`)
 - Date: 2026-11-28
 
 ## Context

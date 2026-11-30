@@ -20,10 +20,14 @@
 //!   (`"web:readiness,web:postStart"`; kinds as in
 //!   [`HandlerKind::as_str`]).
 //!
+//! - Resolved volume files and containers (ADR 0020) are kept in a
+//!   [`SimRecord`], which DST reads to check that updates reach files.
+//!
 //! Every effect takes at least 1 ms, so a command is always followed by a
 //! [`WorkloadExecutor::next_change`] in the future.
 
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use kubemu_env::{Env, MonoTime};
@@ -31,7 +35,7 @@ use serde_json::Value;
 
 use super::executor::{
     ContainerRuntime, ContainerState, HandlerId, HandlerKind, HandlerOutcome, PodRuntime,
-    RuntimeState, SandboxState, WorkloadExecutor,
+    RuntimeState, SandboxState, VolumeFiles, Volumes, WorkloadExecutor,
 };
 
 /// The exit code of a run-to-completion pod's app containers (an
@@ -102,9 +106,29 @@ impl SimPod {
     }
 }
 
+/// What a [`SimExecutor`] was handed, by pod UID: the files of each live
+/// sandbox's resolved volumes, and the spec each container was last
+/// started with.
+#[derive(Clone, Debug, Default)]
+pub struct Recorded {
+    pub volumes: BTreeMap<String, Volumes>,
+    pub containers: BTreeMap<String, BTreeMap<String, Value>>,
+}
+
+/// A shared view of a [`SimExecutor`]'s [`Recorded`].
+#[derive(Clone, Debug, Default)]
+pub struct SimRecord(Arc<Mutex<Recorded>>);
+
+impl SimRecord {
+    pub fn lock(&self) -> MutexGuard<'_, Recorded> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
 #[derive(Debug)]
 pub struct SimExecutor {
     env: Env,
+    record: SimRecord,
     pods: BTreeMap<String, SimPod>,
     next_handler: HandlerId,
     handlers: Vec<(HandlerId, MonoTime, HandlerOutcome)>,
@@ -114,10 +138,16 @@ impl SimExecutor {
     pub fn new(env: Env) -> Self {
         Self {
             env,
+            record: SimRecord::default(),
             pods: BTreeMap::new(),
             next_handler: 0,
             handlers: Vec::new(),
         }
+    }
+
+    /// A handle on what this executor was handed.
+    pub fn record(&self) -> SimRecord {
+        self.record.clone()
     }
 
     fn now(&self) -> MonoTime {
@@ -131,13 +161,17 @@ impl SimExecutor {
 }
 
 impl WorkloadExecutor for SimExecutor {
-    fn create_sandbox(&mut self, pod: &Value, _ip: &str) {
+    fn create_sandbox(&mut self, pod: &Value, _ip: &str, volumes: &Volumes) {
         let Some(uid) = pod["metadata"]["uid"].as_str() else {
             return;
         };
         if self.pods.contains_key(uid) {
             return;
         }
+        self.record
+            .lock()
+            .volumes
+            .insert(uid.to_owned(), volumes.clone());
         let init = pod["spec"]["initContainers"]
             .as_array()
             .into_iter()
@@ -207,7 +241,20 @@ impl WorkloadExecutor for SimExecutor {
             exit,
         };
         if let Some(p) = self.pods.get_mut(pod_uid) {
-            p.containers.insert(name, c);
+            p.containers.insert(name.clone(), c);
+        }
+        let mut r = self.record.lock();
+        let cs = r.containers.entry(pod_uid.to_owned()).or_default();
+        cs.insert(name, container.clone());
+    }
+
+    fn update_volume(&mut self, pod_uid: &str, volume: &str, files: &VolumeFiles) {
+        if !self.pods.contains_key(pod_uid) {
+            return;
+        }
+        let mut r = self.record.lock();
+        if let Some(vs) = r.volumes.get_mut(pod_uid) {
+            vs.insert(volume.to_owned(), files.clone());
         }
     }
 
@@ -254,6 +301,9 @@ impl WorkloadExecutor for SimExecutor {
 
     fn remove_sandbox(&mut self, pod_uid: &str) {
         self.pods.remove(pod_uid);
+        let mut r = self.record.lock();
+        r.volumes.remove(pod_uid);
+        r.containers.remove(pod_uid);
     }
 
     fn observe(&mut self, now: MonoTime) -> RuntimeState {
