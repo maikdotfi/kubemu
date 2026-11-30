@@ -37,6 +37,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kubemu_api::object;
@@ -45,6 +46,7 @@ use kubemu_controllers::{Manager, stored};
 use kubemu_env::Rng;
 use kubemu_env_sim::SimEnv;
 use kubemu_faults::{Fault, FaultConfig, FaultSchedule};
+use kubemu_ingress::{Objects, Table, Target};
 use serde_json::{Value, json};
 
 pub const CLUSTERS: [&str; 3] = ["alpha", "beta", "gamma"];
@@ -89,14 +91,37 @@ fn volume_root(root: &str) -> String {
     format!("/kubemu-sim/volumes/{root}")
 }
 
-/// The controllers of `kubemu up`, for one cluster. A fork is a copy of
-/// its root cluster, nodes included, so its kubelet is the root's node.
-fn controllers(sim: &SimEnv, api: &Api, cluster: &str) -> Manager {
+/// The last routing table the ingress controller applied.
+type Applied = Arc<Mutex<Option<Table>>>;
+
+#[derive(Debug)]
+struct Recorder(Applied);
+
+impl kubemu_controllers::ingress::IngressDataplane for Recorder {
+    fn apply(&mut self, table: &Table) {
+        *self.0.lock().expect("recorder") = Some(table.clone());
+    }
+}
+
+/// What the ingress controller writes into owned Ingresses' status.
+const INGRESS_IP: &str = "127.0.0.1";
+
+/// The controllers of `kubemu up --ingress-port`, for one cluster. A fork
+/// is a copy of its root cluster, nodes included, so its kubelet is the
+/// root's node.
+fn controllers(sim: &SimEnv, api: &Api, cluster: &str) -> (Manager, Applied) {
     let root = cluster.split('.').next().unwrap_or(cluster);
     let pod_cidr = api.network(cluster).expect("cluster exists").pod_cidr;
     let mut cs = kubemu_controllers::standard(&sim.env, root, pod_cidr, &volume_root(root));
     cs.push(Box::new(kubemu_scheduler::Scheduler::new(sim.env.clone())));
-    Manager::new(cs)
+    let applied = Applied::default();
+    cs.push(Box::new(
+        kubemu_controllers::ingress::IngressController::new(
+            Box::new(Recorder(applied.clone())),
+            INGRESS_IP,
+        ),
+    ));
+    (Manager::new(cs), applied)
 }
 
 #[derive(Clone, Debug)]
@@ -331,9 +356,12 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
     let mut informers: BTreeMap<String, Informer> = BTreeMap::new();
     let mut pagers: BTreeMap<String, Pager> = BTreeMap::new();
     let mut managers: BTreeMap<String, Manager> = BTreeMap::new();
+    let mut tables: BTreeMap<String, Applied> = BTreeMap::new();
     for (i, c) in CLUSTERS.into_iter().enumerate() {
         sim.api.add_cluster_with(c, network(i as u8));
-        managers.insert(c.to_owned(), controllers(&simenv, &sim.api, c));
+        let (m, t) = controllers(&simenv, &sim.api, c);
+        managers.insert(c.to_owned(), m);
+        tables.insert(c.to_owned(), t);
         sim.call(
             c,
             HttpRequest::new("POST", "/api/v1/namespaces")
@@ -433,7 +461,9 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
                     relists: 0,
                 };
                 informers.insert(to.clone(), i);
-                managers.insert(to.clone(), controllers(&simenv, &sim.api, &to));
+                let (m, t) = controllers(&simenv, &sim.api, &to);
+                managers.insert(to.clone(), m);
+                tables.insert(to.clone(), t);
                 format!("fork -> {to}")
             }
             16..=17 => match pagers.remove(c) {
@@ -622,7 +652,8 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
             }
             34..=36 => deployment_client(&mut sim, c, ns),
             37..=38 => workload_client(&mut sim, c, ns),
-            39 => storage_client(&mut sim, c, ns),
+            39 if rng.chance(0.5) => storage_client(&mut sim, c, ns),
+            39 => ingress_client(&mut sim, c, ns),
             30..=33 => {
                 let m = managers.get_mut(c).expect("manager exists");
                 let i = rng.below(m.len() as u64) as usize;
@@ -641,6 +672,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         check_ips(&mut sim, c);
         check_pods(&mut sim, c);
         check_volumes(&mut sim, c);
+        check_ingress_table(&mut sim, c);
         for f in &faults.injected()[faults_before..] {
             let _ = writeln!(sim.trace, "{step} {f}");
         }
@@ -668,6 +700,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
             }
         }
         check_settled(&mut sim, c);
+        check_ingress_settled(&mut sim, c, &tables[c]);
     }
 
     // Invariant: after catching up without faults, every informer mirrors
@@ -932,6 +965,275 @@ fn storage_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
             }
             let (s, _) = sim.call(c, HttpRequest::new("DELETE", &one), &[200, 404]);
             format!("delete pv {name} -> {s}")
+        }
+    }
+}
+
+/// Ingress names and the hosts and paths they route.
+const INGRESSES: [&str; 3] = ["ing-0", "ing-1", "ing-2"];
+const INGRESS_HOSTS: [&str; 4] = ["a.test", "b.test", "*.test", ""];
+const INGRESS_PATHS: [&str; 5] = ["/", "/a", "/a/b", "/ab", "/b"];
+
+/// Creates, edits and deletes Ingresses (of kubemu's class, of none, or
+/// of an `nginx` class that comes and goes and is sometimes the
+/// default), routed to the sim's Services.
+fn ingress_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
+    let ings = format!("/apis/networking.k8s.io/v1/namespaces/{ns}/ingresses");
+    let classes = "/apis/networking.k8s.io/v1/ingressclasses";
+    let name = sim.pick(&INGRESSES);
+    match sim.rng.below(6) {
+        0..=2 => {
+            let path = |sim: &Sim<'_>| {
+                json!({"path": sim.pick(&INGRESS_PATHS),
+                       "pathType": sim.pick(&["Exact", "Prefix", "ImplementationSpecific"]),
+                       "backend": {"service": {"name": sim.pick(&SERVICES), "port": {"number": 80}}}})
+            };
+            let rules: Vec<Value> = (0..1 + sim.rng.below(3))
+                .map(|_| {
+                    let mut r = json!({"http": {"paths": (0..1 + sim.rng.below(2)).map(|_| path(sim)).collect::<Vec<_>>()}});
+                    let h = sim.pick(&INGRESS_HOSTS);
+                    if !h.is_empty() {
+                        r["host"] = json!(h);
+                    }
+                    r
+                })
+                .collect();
+            let mut spec = json!({"rules": rules});
+            if sim.rng.chance(0.3) {
+                spec["defaultBackend"] =
+                    json!({"service": {"name": sim.pick(&SERVICES), "port": {"number": 80}}});
+            }
+            match sim.rng.below(3) {
+                0 => spec["ingressClassName"] = json!("kubemu"),
+                1 => spec["ingressClassName"] = json!("nginx"),
+                _ => {}
+            }
+            let body = json!({"metadata": {"name": name}, "spec": spec});
+            let (s, _) = sim.call(c, HttpRequest::new("POST", &ings).json(&body), CREATE_OK);
+            format!("create ingress {ns}/{name} -> {s}")
+        }
+        3 => {
+            let req = HttpRequest::new("DELETE", &format!("{ings}/{name}"));
+            let (s, _) = sim.call(c, req, &[200, 404]);
+            format!("delete ingress {ns}/{name} -> {s}")
+        }
+        4 => {
+            let mut body = json!({"metadata": {"name": "nginx"},
+                "spec": {"controller": "k8s.io/ingress-nginx"}});
+            if sim.rng.chance(0.5) {
+                body["metadata"]["annotations"] =
+                    json!({kubemu_ingress::DEFAULT_CLASS_ANNOTATION: "true"});
+            }
+            let (s, _) = sim.call(
+                c,
+                HttpRequest::new("POST", classes).json(&body),
+                &[201, 409],
+            );
+            format!("create ingressclass nginx -> {s}")
+        }
+        _ => {
+            let req = HttpRequest::new("DELETE", &format!("{classes}/nginx"));
+            let (s, _) = sim.call(c, req, &[200, 404]);
+            format!("delete ingressclass nginx -> {s}")
+        }
+    }
+}
+
+fn store_list(sim: &Sim<'_>, c: &str, group: &str, plural: &str) -> Vec<Value> {
+    let Ok(cs) = sim.api.store().cluster(c) else {
+        return Vec::new();
+    };
+    let r = kubemu_controllers::res(group, plural);
+    cs.list(&object::storage_resource(r), None)
+        .0
+        .into_iter()
+        .map(|(_, o)| (*o.value).clone())
+        .collect()
+}
+
+/// The routing table of the stored objects, with what it was built from.
+fn ingress_objects(sim: &Sim<'_>, c: &str) -> [Vec<Value>; 5] {
+    [
+        store_list(sim, c, "networking.k8s.io", "ingresses"),
+        store_list(sim, c, "networking.k8s.io", "ingressclasses"),
+        store_list(sim, c, "", "services"),
+        store_list(sim, c, "discovery.k8s.io", "endpointslices"),
+        store_list(sim, c, "", "secrets"),
+    ]
+}
+
+fn build_table(o: &[Vec<Value>; 5]) -> Table {
+    Table::build(&Objects {
+        ingresses: o[0].iter().collect(),
+        classes: o[1].iter().collect(),
+        services: o[2].iter().collect(),
+        slices: o[3].iter().collect(),
+        secrets: o[4].iter().collect(),
+    })
+}
+
+/// Routing table invariants after every step (ADR 0022), checked against
+/// the stored objects without the table's own logic: every route comes
+/// from an Ingress kubemu owns (its class is kubemu's, or it names none
+/// and kubemu's is the only default) that has that host, path and type;
+/// of those Ingresses, the oldest wins; and a route's endpoints are
+/// exactly the ready addresses of its Service's slices.
+fn check_ingress_table(sim: &mut Sim<'_>, c: &str) {
+    let o = ingress_objects(sim, c);
+    let t = build_table(&o);
+    let [ings, classes, services, slices, _] = &o;
+    let ours: Vec<&str> = classes
+        .iter()
+        .filter(|k| k["spec"]["controller"] == kubemu_ingress::CONTROLLER)
+        .map(object::name)
+        .collect();
+    // The sim marks only `kubemu` and `nginx` default; with both, the
+    // newer wins, and a tie goes to the first name (`kubemu`).
+    let default_ts = |n: &str| {
+        classes
+            .iter()
+            .find(|k| {
+                object::name(k) == n
+                    && k["metadata"]["annotations"][kubemu_ingress::DEFAULT_CLASS_ANNOTATION]
+                        == "true"
+            })
+            .map(|k| k["metadata"]["creationTimestamp"].as_str().unwrap_or(""))
+    };
+    let classless_ours = match (default_ts("kubemu"), default_ts("nginx")) {
+        (Some(k), Some(n)) => k >= n,
+        (Some(_), None) => true,
+        _ => false,
+    };
+    let owned = |i: &Value| match i["spec"]["ingressClassName"].as_str() {
+        Some(n) => ours.contains(&n),
+        None => classless_ours,
+    };
+    let mut live: Vec<&Value> = ings
+        .iter()
+        .filter(|i| !object::is_deleting(i) && owned(i))
+        .collect();
+    let age = |i: &Value| {
+        (
+            i["metadata"]["creationTimestamp"]
+                .as_str()
+                .unwrap_or("")
+                .to_owned(),
+            object::namespace(i).to_owned(),
+            object::name(i).to_owned(),
+        )
+    };
+    live.sort_by_key(|i| age(i));
+    let mut bad = Vec::new();
+    let want_owned: std::collections::BTreeSet<(String, String)> = live
+        .iter()
+        .map(|i| (object::namespace(i).to_owned(), object::name(i).to_owned()))
+        .collect();
+    if t.owned != want_owned {
+        bad.push(format!("owns {:?}, want {want_owned:?}", t.owned));
+    }
+    for (host, rules) in &t.hosts {
+        for r in rules {
+            let ty = |p: &Value| {
+                if p["pathType"] == "Exact" {
+                    kubemu_ingress::PathType::Exact
+                } else {
+                    kubemu_ingress::PathType::Prefix
+                }
+            };
+            let first = live.iter().find(|i| {
+                i["spec"]["rules"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|rule| {
+                        rule["host"].as_str().unwrap_or("") == host
+                            && rule["http"]["paths"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .any(|p| {
+                                    p["path"].as_str() == Some(r.path.as_str())
+                                        && ty(p) == r.path_type
+                                })
+                    })
+            });
+            let want = first.map(|i| format!("{}/{}", object::namespace(i), object::name(i)));
+            if want.as_deref() != Some(r.backend.ingress.as_str()) {
+                bad.push(format!(
+                    "{host}{} ({:?}) routed by {}, want {want:?}",
+                    r.path, r.path_type, r.backend.ingress
+                ));
+            }
+            if let Target::Service { service, endpoints } = &r.backend.target {
+                let (ns, rest) = service.split_once('/').unwrap_or(("", ""));
+                let name = rest.split(':').next().unwrap_or("");
+                let mut want: Vec<String> = slices
+                    .iter()
+                    .filter(|s| {
+                        object::namespace(s) == ns
+                            && s["metadata"]["labels"]["kubernetes.io/service-name"] == name
+                    })
+                    .filter(|s| s["ports"][0]["port"].is_u64())
+                    .flat_map(|s| {
+                        let port = s["ports"][0]["port"].clone();
+                        s["endpoints"]
+                            .as_array()
+                            .cloned()
+                            .unwrap_or_default()
+                            .into_iter()
+                            .filter(|e| e["conditions"]["ready"] != false)
+                            .flat_map(move |e| {
+                                let port = port.clone();
+                                e["addresses"]
+                                    .as_array()
+                                    .cloned()
+                                    .unwrap_or_default()
+                                    .into_iter()
+                                    .map(move |a| format!("{}:{port}", a.as_str().unwrap_or("")))
+                            })
+                    })
+                    .collect();
+                want.sort();
+                want.dedup();
+                let mut have: Vec<String> = endpoints.iter().map(|e| e.to_string()).collect();
+                have.sort();
+                let exists = services
+                    .iter()
+                    .any(|s| object::namespace(s) == ns && object::name(s) == name);
+                if !exists || have != want {
+                    bad.push(format!("{service} routes to {have:?}, want {want:?}"));
+                }
+            }
+        }
+    }
+    for b in bad {
+        sim.violations
+            .push(format!("step {}: {c}: ingress: {b}", sim.step));
+    }
+}
+
+/// Once settled: the controller applied the table of the stored objects,
+/// owned Ingresses carry the listener's address and others none of ours.
+fn check_ingress_settled(sim: &mut Sim<'_>, c: &str, applied: &Applied) {
+    let o = ingress_objects(sim, c);
+    let want = build_table(&o);
+    let have = applied.lock().expect("recorder").clone();
+    if have.as_ref() != Some(&want) {
+        sim.violations.push(format!(
+            "{c}: ingress: applied table differs from the store's"
+        ));
+    }
+    for i in &o[0] {
+        let key = (object::namespace(i).to_owned(), object::name(i).to_owned());
+        let st = &i["status"]["loadBalancer"]["ingress"];
+        let ours = *st == json!([{"ip": INGRESS_IP}]);
+        if want.owned.contains(&key) != ours {
+            sim.violations.push(format!(
+                "{c}: ingress {}/{}: status {st} (owned: {})",
+                key.0,
+                key.1,
+                want.owned.contains(&key)
+            ));
         }
     }
 }

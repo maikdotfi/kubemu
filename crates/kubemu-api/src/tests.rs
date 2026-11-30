@@ -603,7 +603,7 @@ fn discovery_and_routing() {
     assert_eq!(t.get("/api/v1").1["groupVersion"], "v1");
     assert_eq!(t.get("/version").1["minor"], "37");
     assert_eq!(
-        t.get("/apis/networking.k8s.io/v1/namespaces/default/ingresses")
+        t.get("/apis/policy/v1/namespaces/default/poddisruptionbudgets")
             .0,
         404
     );
@@ -1301,5 +1301,66 @@ fn daemonset_template_generation() {
     assert_eq!(
         (tg(&d), &d["metadata"]["generation"]),
         (json!("2"), &json!(3))
+    );
+}
+
+#[test]
+fn ingresses() {
+    let mut t = T::new();
+    let base = "/apis/networking.k8s.io/v1/namespaces/default/ingresses";
+    let ing = |path: Value| {
+        json!({"apiVersion": "networking.k8s.io/v1", "kind": "Ingress", "metadata": {"name": "web"},
+               "spec": {"rules": [{"host": "web.example.com", "http": {"paths": [path]}}]}})
+    };
+    let backend = json!({"service": {"name": "web", "port": {"number": 80}}});
+
+    // Upstream's message for the most common mistake.
+    let (s, e) = t.post(base, ing(json!({"path": "/", "backend": backend})));
+    assert_eq!(s, 422, "{e}");
+    assert_eq!(
+        e["details"]["causes"],
+        json!([{"reason": "FieldValueRequired", "field": "spec.rules[0].http.paths[0].pathType",
+                "message": "Required value: pathType must be specified"}])
+    );
+
+    // DefaultIngressClass gives it the cluster's class; status is reset.
+    let mut body = ing(json!({"path": "/", "pathType": "Prefix", "backend": backend}));
+    body["status"] = json!({"loadBalancer": {"ingress": [{"ip": "10.0.0.9"}]}});
+    let (s, i) = t.post(base, body);
+    assert_eq!(s, 201, "{i}");
+    assert_eq!(
+        i["spec"]["ingressClassName"],
+        crate::networking::DEFAULT_CLASS
+    );
+    assert_eq!(i["status"], json!({"loadBalancer": {}}));
+    assert_eq!(i["metadata"]["generation"], 1);
+
+    // /status changes status only.
+    let mut st = i.clone();
+    st["spec"]["rules"][0]["host"] = json!("other.example.com");
+    st["status"] = json!({"loadBalancer": {"ingress": [{"ip": "10.0.0.9"}]}});
+    let (s, i) = t.put(&format!("{base}/web/status"), st);
+    assert_eq!(s, 200, "{i}");
+    assert_eq!(i["spec"]["rules"][0]["host"], "web.example.com");
+    assert_eq!(i["status"]["loadBalancer"]["ingress"][0]["ip"], "10.0.0.9");
+    assert_eq!(i["metadata"]["generation"], 1);
+}
+
+#[test]
+fn ingress_classes() {
+    let mut t = T::new();
+    let base = "/apis/networking.k8s.io/v1/ingressclasses";
+    let (s, c) = t.get(&format!("{base}/kubemu"));
+    assert_eq!(s, 200);
+    assert_eq!(c["spec"]["controller"], crate::networking::CONTROLLER);
+    let (s, e) = t.patch(
+        &format!("{base}/kubemu"),
+        "application/merge-patch+json",
+        json!({"spec": {"controller": "example.com/other"}}),
+    );
+    assert_eq!(s, 422, "{e}");
+    assert_eq!(
+        e["details"]["causes"][0]["message"],
+        "Invalid value: \"example.com/other\": field is immutable"
     );
 }

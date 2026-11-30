@@ -23,6 +23,7 @@ mod decode;
 mod discovery;
 mod http;
 mod meta;
+pub mod networking;
 pub mod object;
 mod read;
 mod scale;
@@ -150,9 +151,9 @@ impl Api {
     }
 
     /// Creates an empty cluster with the namespaces and the `kubernetes`
-    /// Service the apiserver creates at startup, and the default
-    /// StorageClass (ADR 0018). Returns `false` if it
-    /// already exists.
+    /// Service the apiserver creates at startup, the default
+    /// StorageClass (ADR 0018) and the default IngressClass. Returns
+    /// `false` if it already exists.
     pub fn add_cluster_with(&mut self, name: &str, net: ClusterNetwork) -> bool {
         if self.store.cluster(name).is_ok() {
             return false;
@@ -178,6 +179,8 @@ impl Api {
         self.create_system(name, svc, Some("default"), &body);
         let sc = resource("storage.k8s.io", "v1", "storageclasses").expect("served");
         self.create_system(name, sc, None, &storage::default_class());
+        let ic = resource("networking.k8s.io", "v1", "ingressclasses").expect("served");
+        self.create_system(name, ic, None, &networking::default_class());
         self.trace(format!(
             "cluster {name} created (pods {}, services {})",
             net.pod_cidr, net.service_cidr

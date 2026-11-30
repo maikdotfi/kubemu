@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 kubemu-env.workspace = true
+kubemu-ingress.workspace = true
 kubemu-env-sim.workspace = true
 kubemu-faults.workspace = true
 kubemu-api.workspace = true

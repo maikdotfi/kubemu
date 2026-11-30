@@ -1,7 +1,7 @@
 
 2.0
 
-KubernetesunversionedBÚ⁄Ó
+KubernetesunversionedBú◊Ó
 /api/‰·
 coreget available API versions*getCoreAPIVersions2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJl
 Q
@@ -7517,6 +7517,707 @@ J-+
 '#/parameters/sendInitialEvents-rLXlEK_kJ'%
 ##/parameters/shardSelector-Kgyki_3_J(&
 $#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKá
+/apis/networking.k8s.io/ÍÁ
+
+networkingget information of a group*getNetworkingAPIGroup2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJi
+N
+200G
+E
+OK?
+=
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.APIGroup
+
+401
+
+UnauthorizedRhttpsó
+/apis/networking.k8s.io/v1/˜Ù
+networking_v1get available resources*getNetworkingV1APIResources2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJp
+U
+200N
+L
+OKF
+D
+B#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.APIResourceList
+
+401
+
+UnauthorizedRhttpsÑ"
+)/apis/networking.k8s.io/v1/ingressclasses÷!œ
+networking_v1*list or watch objects of kind IngressClass*listNetworkingV1IngressClass2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JB" 
+#/parameters/continue-QfD61s0iB'%
+##/parameters/fieldSelector-xIcQKXFGB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCB
+#/parameters/watch-XNNPZGbKJe
+J
+200C
+A
+OK;
+9
+7#/definitions/io.k8s.api.networking.v1.IngressClassList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+j]
+x-kubernetes-group-version-kind:8group: networking.k8s.io
+kind: IngressClass
+version: v1
+"ü
+networking_v1create an IngressClass*createNetworkingV1IngressClass2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BI
+G
+Ebodybody *5
+3#/definitions/io.k8s.api.networking.v1.IngressClassBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J¸
+F
+200?
+=
+OK7
+5
+3#/definitions/io.k8s.api.networking.v1.IngressClass
+K
+201D
+B
+Created7
+5
+3#/definitions/io.k8s.api.networking.v1.IngressClass
+L
+202E
+C
+Accepted7
+5
+3#/definitions/io.k8s.api.networking.v1.IngressClass
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+j]
+x-kubernetes-group-version-kind:8group: networking.k8s.io
+kind: IngressClass
+version: v1
+*Ω
+
+networking_v1!delete collection of IngressClass*(deleteNetworkingV1CollectionIngressClass2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQB" 
+#/parameters/continue-QfD61s0iBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B'%
+##/parameters/fieldSelector-xIcQKXFGB,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCJg
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj*
+x-kubernetes-actiondeletecollection
+j]
+x-kubernetes-group-version-kind:8group: networking.k8s.io
+kind: IngressClass
+version: v1
+J 
+#/parameters/pretty-tJGM1-ngà+
+0/apis/networking.k8s.io/v1/ingressclasses/{name}”*ñ
+networking_v1read the specified IngressClass*readNetworkingV1IngressClass2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Ja
+F
+200?
+=
+OK7
+5
+3#/definitions/io.k8s.api.networking.v1.IngressClass
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+j]
+x-kubernetes-group-version-kind:8group: networking.k8s.io
+kind: IngressClass
+version: v1
+›
+networking_v1"replace the specified IngressClass*replaceNetworkingV1IngressClass2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BI
+G
+Ebodybody *5
+3#/definitions/io.k8s.api.networking.v1.IngressClassBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†JÆ
+F
+200?
+=
+OK7
+5
+3#/definitions/io.k8s.api.networking.v1.IngressClass
+K
+201D
+B
+Created7
+5
+3#/definitions/io.k8s.api.networking.v1.IngressClass
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+j]
+x-kubernetes-group-version-kind:8group: networking.k8s.io
+kind: IngressClass
+version: v1
+*Å
+networking_v1delete an IngressClass*deleteNetworkingV1IngressClass2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOJª
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+R
+202K
+I
+Accepted=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj 
+x-kubernetes-action	delete
+j]
+x-kubernetes-group-version-kind:8group: networking.k8s.io
+kind: IngressClass
+version: v1
+Bˆ
+networking_v1+partially update the specified IngressClass*patchNetworkingV1IngressClass2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJÆ
+F
+200?
+=
+OK7
+5
+3#/definitions/io.k8s.api.networking.v1.IngressClass
+K
+201D
+B
+Created7
+5
+3#/definitions/io.k8s.api.networking.v1.IngressClass
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+j]
+x-kubernetes-group-version-kind:8group: networking.k8s.io
+kind: IngressClass
+version: v1
+J9
+75"3pathname of the IngressClass"name*stringòJ 
+#/parameters/pretty-tJGM1-ngô
+$/apis/networking.k8s.io/v1/ingressesâ
+networking_v1%list or watch objects of kind Ingress*'listNetworkingV1IngressForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*J`
+E
+200>
+<
+OK6
+4
+2#/definitions/io.k8s.api.networking.v1.IngressList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jX
+x-kubernetes-group-version-kind53group: networking.k8s.io
+kind: Ingress
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKì"
+;/apis/networking.k8s.io/v1/namespaces/{namespace}/ingresses”!≈
+networking_v1%list or watch objects of kind Ingress*!listNetworkingV1NamespacedIngress2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JB" 
+#/parameters/continue-QfD61s0iB'%
+##/parameters/fieldSelector-xIcQKXFGB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCB
+#/parameters/watch-XNNPZGbKJ`
+E
+200>
+<
+OK6
+4
+2#/definitions/io.k8s.api.networking.v1.IngressList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jX
+x-kubernetes-group-version-kind53group: networking.k8s.io
+kind: Ingress
+version: v1
+"Ü
+networking_v1create an Ingress*#createNetworkingV1NamespacedIngress2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BD
+B
+@bodybody *0
+.#/definitions/io.k8s.api.networking.v1.IngressBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†JÌ
+A
+200:
+8
+OK2
+0
+.#/definitions/io.k8s.api.networking.v1.Ingress
+F
+201?
+=
+Created2
+0
+.#/definitions/io.k8s.api.networking.v1.Ingress
+G
+202@
+>
+Accepted2
+0
+.#/definitions/io.k8s.api.networking.v1.Ingress
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+jX
+x-kubernetes-group-version-kind53group: networking.k8s.io
+kind: Ingress
+version: v1
+*∏
+
+networking_v1delete collection of Ingress*-deleteNetworkingV1CollectionNamespacedIngress2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQB" 
+#/parameters/continue-QfD61s0iBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B'%
+##/parameters/fieldSelector-xIcQKXFGB,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCJg
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj*
+x-kubernetes-actiondeletecollection
+jX
+x-kubernetes-group-version-kind53group: networking.k8s.io
+kind: Ingress
+version: v1
+J#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngà+
+B/apis/networking.k8s.io/v1/namespaces/{namespace}/ingresses/{name}¡*å
+networking_v1read the specified Ingress*!readNetworkingV1NamespacedIngress2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*J\
+A
+200:
+8
+OK2
+0
+.#/definitions/io.k8s.api.networking.v1.Ingress
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jX
+x-kubernetes-group-version-kind53group: networking.k8s.io
+kind: Ingress
+version: v1
+…
+networking_v1replace the specified Ingress*$replaceNetworkingV1NamespacedIngress2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BD
+B
+@bodybody *0
+.#/definitions/io.k8s.api.networking.v1.IngressBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J§
+A
+200:
+8
+OK2
+0
+.#/definitions/io.k8s.api.networking.v1.Ingress
+F
+201?
+=
+Created2
+0
+.#/definitions/io.k8s.api.networking.v1.Ingress
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jX
+x-kubernetes-group-version-kind53group: networking.k8s.io
+kind: Ingress
+version: v1
+*¸
+networking_v1delete an Ingress*#deleteNetworkingV1NamespacedIngress2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOJª
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+R
+202K
+I
+Accepted=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj 
+x-kubernetes-action	delete
+jX
+x-kubernetes-group-version-kind53group: networking.k8s.io
+kind: Ingress
+version: v1
+BÁ
+networking_v1&partially update the specified Ingress*"patchNetworkingV1NamespacedIngress2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJ§
+A
+200:
+8
+OK2
+0
+.#/definitions/io.k8s.api.networking.v1.Ingress
+F
+201?
+=
+Created2
+0
+.#/definitions/io.k8s.api.networking.v1.Ingress
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jX
+x-kubernetes-group-version-kind53group: networking.k8s.io
+kind: Ingress
+version: v1
+J4
+20".pathname of the Ingress"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ng¿#
+I/apis/networking.k8s.io/v1/namespaces/{namespace}/ingresses/{name}/statusÚ"ú
+networking_v1$read status of the specified Ingress*'readNetworkingV1NamespacedIngressStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*J\
+A
+200:
+8
+OK2
+0
+.#/definitions/io.k8s.api.networking.v1.Ingress
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jX
+x-kubernetes-group-version-kind53group: networking.k8s.io
+kind: Ingress
+version: v1
+Ÿ
+networking_v1'replace status of the specified Ingress**replaceNetworkingV1NamespacedIngressStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BD
+B
+@bodybody *0
+.#/definitions/io.k8s.api.networking.v1.IngressBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J§
+A
+200:
+8
+OK2
+0
+.#/definitions/io.k8s.api.networking.v1.Ingress
+F
+201?
+=
+Created2
+0
+.#/definitions/io.k8s.api.networking.v1.Ingress
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jX
+x-kubernetes-group-version-kind53group: networking.k8s.io
+kind: Ingress
+version: v1
+B˜
+networking_v10partially update status of the specified Ingress*(patchNetworkingV1NamespacedIngressStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJ§
+A
+200:
+8
+OK2
+0
+.#/definitions/io.k8s.api.networking.v1.Ingress
+F
+201?
+=
+Created2
+0
+.#/definitions/io.k8s.api.networking.v1.Ingress
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jX
+x-kubernetes-group-version-kind53group: networking.k8s.io
+kind: Ingress
+version: v1
+J4
+20".pathname of the Ingress"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngÜ	
+//apis/networking.k8s.io/v1/watch/ingressclasses“Î
+networking_v1xwatch individual changes to a list of IngressClass. deprecated: use the 'watch' parameter with a list operation instead.*!watchNetworkingV1IngressClassList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+j]
+x-kubernetes-group-version-kind:8group: networking.k8s.io
+kind: IngressClass
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK¸	
+6/apis/networking.k8s.io/v1/watch/ingressclasses/{name}¡	ü
+networking_v1≥watch changes to an object of kind IngressClass. deprecated: use the 'watch' parameter with a list operation instead, filtered to a single item with the 'fieldSelector' parameter.*watchNetworkingV1IngressClass2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionwatch
+j]
+x-kubernetes-group-version-kind:8group: networking.k8s.io
+kind: IngressClass
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ9
+75"3pathname of the IngressClass"name*stringòJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKÇ	
+*/apis/networking.k8s.io/v1/watch/ingresses”Ï
+networking_v1swatch individual changes to a list of Ingress. deprecated: use the 'watch' parameter with a list operation instead.*,watchNetworkingV1IngressListForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jX
+x-kubernetes-group-version-kind53group: networking.k8s.io
+kind: Ingress
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK∏	
+A/apis/networking.k8s.io/v1/watch/namespaces/{namespace}/ingressesÚÊ
+networking_v1swatch individual changes to a list of Ingress. deprecated: use the 'watch' parameter with a list operation instead.*&watchNetworkingV1NamespacedIngressList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jX
+x-kubernetes-group-version-kind53group: networking.k8s.io
+kind: Ingress
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK©
+
+H/apis/networking.k8s.io/v1/watch/namespaces/{namespace}/ingresses/{name}‹	ö
+networking_v1Æwatch changes to an object of kind Ingress. deprecated: use the 'watch' parameter with a list operation instead, filtered to a single item with the 'fieldSelector' parameter.*"watchNetworkingV1NamespacedIngress2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionwatch
+jX
+x-kubernetes-group-version-kind53group: networking.k8s.io
+kind: Ingress
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ4
+20".pathname of the Ingress"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
 #/parameters/watch-XNNPZGbK˛
 /apis/storage.k8s.io/‰·
 storageget information of a group*getStorageAPIGroup2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJi
@@ -7817,7 +8518,7 @@ J-+
 '#/parameters/sendInitialEvents-rLXlEK_kJ'%
 ##/parameters/shardSelector-Kgyki_3_J(&
 $#/parameters/timeoutSeconds-yvYezaOCJ
-#/parameters/watch-XNNPZGbKJå⁄
+#/parameters/watch-XNNPZGbKJÍ·
 Ñ
 %io.k8s.api.apps.v1.ControllerRevision⁄"±ControllerRevision implements an immutable snapshot of state data. Clients are responsible for serializing and deserializing the objects that contain their internal state. Once a ControllerRevision has been successfully created, it can not be updated. The API Server will fail validation of all requests that attempt to mutate the Data field. ControllerRevisions may, however, be deleted. Note that, due to its use by both the DaemonSet and StatefulSet controllers for update and rollback, this object is beta. However, it may be subject to name and representation changes in future releases, and clients should not depend on its stability. It is primarily for internal use by controllers.ödata≤
 object ±
@@ -14243,6 +14944,288 @@ b
 :
 name2"%name represents the name of the zone.≤
 string
+°
+(io.k8s.api.networking.v1.HTTPIngressPathÙ"oHTTPIngressPath associates a path with a backend. Incoming urls matching the path are forwarded to the backend.öpathTypeöbackend≤
+object ﬂ
+
+ü
+backendì
+5#/definitions/io.k8s.api.networking.v1.IngressBackend"Zbackend defines the referenced service endpoint to which the traffic will be forwarded to.
+•
+pathú"épath is matched against the path of an incoming request. Currently it can contain characters disallowed from the conventional "path" part of a URL as defined by RFC 3986. Paths must begin with a '/' and must be present when using PathType with value "Exact" or "Prefix".≤
+string
+í
+pathTypeÖ"˜pathType determines the interpretation of the path matching. PathType can be one of the following values: * Exact: Matches the URL path exactly. * Prefix: Matches based on a URL path prefix split by '/'. Matching is
+  done on a path element by element basis. A path element refers is the
+  list of labels in the path split by the '/' separator. A request is a
+  match for path p if every p is an element-wise prefix of p of the
+  request path. Note that if the last element of the path is a substring
+  of the last element in request path, it is not a match (e.g. /foo/bar
+  matches /foo/bar/baz, but does not match /foo/barbaz).
+* ImplementationSpecific: Interpretation of the Path matching is up to
+  the IngressClass. Implementations can treat this as a separate PathType
+  or treat it identically to Prefix or Exact path types.
+Implementations are required to support all path types.≤
+string
+®
+-io.k8s.api.networking.v1.HTTPIngressRuleValueˆ"£HTTPIngressRuleValue is a list of http selectors pointing to backends. In the example: http://<host>/<path>?<searchpart> -> backend where where parts of the url correspond to RFC 3986, this resource will be used to match against everything after the last '/' and before the first '?' or '#'.öpaths≤
+object π
+∂
+paths¨"=paths is a collection of paths that map requests to backends.≤
+array∫:
+8
+6#/definitions/io.k8s.api.networking.v1.HTTPIngressPath˙#
+x-kubernetes-list-type	atomic
+
+¥
+ io.k8s.api.networking.v1.Ingressè"ÄIngress is a collection of rules that allow inbound connections to reach the endpoints defined by a backend. An Ingress can be configured to give services externally-reachable urls, load balance traffic, terminate SSL, offer name based virtual hosting etc.≤
+object ú
+
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+‡
+metadata”
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"ëmetadata is the standard object metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
+ÿ
+specœ
+2#/definitions/io.k8s.api.networking.v1.IngressSpec"òspec is the desired state of the Ingress. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status
+ﬁ
+status”
+4#/definitions/io.k8s.api.networking.v1.IngressStatus"östatus is the current state of the Ingress. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status˙^
+x-kubernetes-group-version-kind;9- group: networking.k8s.io
+  kind: Ingress
+  version: v1
+
+‰
+'io.k8s.api.networking.v1.IngressBackend∏"DIngressBackend describes all endpoints for a given service and port.≤
+object „
+±
+resource§
+:#/definitions/io.k8s.api.core.v1.TypedLocalObjectReference"Âresource is an ObjectRef to another Kubernetes resource in the namespace of the Ingress object. If resource is specified, a service.Name and service.Port must not be specified. This is a mutually exclusive setting with "Service".
+¨
+service†
+<#/definitions/io.k8s.api.networking.v1.IngressServiceBackend"`service references a service as a backend. This is a mutually exclusive setting with "Resource".
+⁄
+%io.k8s.api.networking.v1.IngressClass∞"ÛIngressClass represents the class of the Ingress, referenced by the Ingress Spec. The `ingressclass.kubernetes.io/is-default-class` annotation can be used to indicate that an IngressClass should be considered default. When a single IngressClass resource has this annotation set to true, new Ingress resources without a class specified will be assigned this default class.≤
+object ≈
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+‡
+metadata”
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"ëmetadata is the standard object metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
+‚
+specŸ
+7#/definitions/io.k8s.api.networking.v1.IngressClassSpec"ùspec is the desired state of the IngressClass. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status˙c
+x-kubernetes-group-version-kind@>- group: networking.k8s.io
+  kind: IngressClass
+  version: v1
+
+∫
+)io.k8s.api.networking.v1.IngressClassListå"3IngressClassList is a collection of IngressClasses.öitems≤
+object ÷
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+s
+itemsj"$items is the list of IngressClasses.≤
+array∫7
+5
+3#/definitions/io.k8s.api.networking.v1.IngressClass
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+b
+metadataV
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"Standard list metadata.˙g
+x-kubernetes-group-version-kindDB- group: networking.k8s.io
+  kind: IngressClassList
+  version: v1
+
+°
+8io.k8s.api.networking.v1.IngressClassParametersReference‰"}IngressClassParametersReference identifies an API object. This can be used to specify a cluster or namespace-scoped resource.ökindöname≤
+object »
+⁄
+apiGroupÕ"øapiGroup is the group for the resource being referenced. If APIGroup is not specified, the specified Kind must be in the core API group. For any other third-party types, APIGroup is required.≤
+string
+C
+kind;".kind is the type of resource being referenced.≤
+string
+C
+name;".name is the name of resource being referenced.≤
+string
+¬
+	namespace¥"¶namespace is the namespace of the resource being referenced. This field is required when scope is set to "Namespace" and must be unset when scope is set to "Cluster".≤
+string
+ô
+scopeè"Åscope represents if this refers to a cluster or namespace scoped resource. This may be set to "Cluster" (default) or "Namespace".≤
+string
+∞
+)io.k8s.api.networking.v1.IngressClassSpecÇ"DIngressClassSpec provides information about the class of an Ingress.≤
+object ≠
+¶
+
+controlleró"âcontroller refers to the name of the controller that should handle this class. This allows for different "flavors" that are controlled by the same controller. For example, you may have different parameters for the same implementing controller. This should be specified as a domain-prefixed path no more than 250 characters in length, e.g. "acme.io/ingress-controller". This field is immutable.≤
+string
+Å
+
+parametersÚ
+F#/definitions/io.k8s.api.networking.v1.IngressClassParametersReference"ßparameters is a link to a custom resource containing additional configuration for the controller. This is optional if the controller does not require extra parameters.
+á	
+$io.k8s.api.networking.v1.IngressListﬁ"'IngressList is a collection of Ingress.öitems≤
+object π
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+g
+items^"items is the list of Ingress.≤
+array∫2
+0
+.#/definitions/io.k8s.api.networking.v1.Ingress
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+–
+metadata√
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"ÉStandard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata˙b
+x-kubernetes-group-version-kind?=- group: networking.k8s.io
+  kind: IngressList
+  version: v1
+
+í
+3io.k8s.api.networking.v1.IngressLoadBalancerIngress⁄"RIngressLoadBalancerIngress represents the status of a load-balancer ingress point.≤
+object ˜
+]
+hostnameQ"Dhostname is set for load-balancer ingress points that are DNS based.≤
+string
+P
+ipJ"=ip is set for load-balancer ingress points that are IP based.≤
+string
+√
+portsπ"Hports provides information about the ports exposed by this LoadBalancer.≤
+array∫<
+:
+8#/definitions/io.k8s.api.networking.v1.IngressPortStatus˙#
+x-kubernetes-list-type	atomic
+
+÷
+2io.k8s.api.networking.v1.IngressLoadBalancerStatusü"CIngressLoadBalancerStatus represents the status of a load-balancer.≤
+object À
+»
+ingressº"Bingress is a list containing ingress points for the load-balancer.≤
+array∫E
+C
+A#/definitions/io.k8s.api.networking.v1.IngressLoadBalancerIngress˙#
+x-kubernetes-list-type	atomic
+
+≤
+*io.k8s.api.networking.v1.IngressPortStatusÉ"BIngressPortStatus represents the error condition of a service portöportöprotocol≤
+object û
+Ÿ
+errorœ"¡error is to record the problem with the service port The format of the error shall comply with the following rules: - built-in error values shall be specified in this file and those shall use
+  CamelCase names
+- cloud provider specific error values must have names that comply with the
+  format foo.example.com/CamelCase.≤
+string
+I
+portAint32",port is the port number of the ingress port.≤	
+integer
+u
+protocoli"\protocol is the protocol of the ingress port. The supported values are: "TCP", "UDP", "SCTP"≤
+string
+ü
+$io.k8s.api.networking.v1.IngressRuleˆ"ÏIngressRule represents the rules mapping the paths under a specified host to the related backend services. Incoming requests are first evaluated for a host match, then routed to the backend associated with the matching IngressRuleValue.≤
+object ¯
+‚
+
+hostŸ
+"À
+host is the fully qualified domain name of a network host, as defined by RFC 3986. Note the following deviations from the "host" part of the URI as defined in RFC 3986: 1. IPs are not allowed. Currently an IngressRuleValue can only apply to
+   the IP in the Spec of the parent Ingress.
+2. The `:` delimiter is not respected because ports are not allowed.
+	  Currently the port of an Ingress is implicitly :80 for http and
+	  :443 for https.
+Both these may change in the future. Incoming requests are matched against the host before the IngressRuleValue. If the host is unspecified, the Ingress routes all traffic based on the specified IngressRuleValue.
+
+host can be "precise" which is a domain name without the terminating dot of a network host (e.g. "foo.bar.com") or "wildcard", which is a domain name prefixed with a single wildcard label (e.g. "*.foo.com"). The wildcard character '*' must appear by itself as the first DNS label and matches only a single label. You cannot have a wildcard label by itself (e.g. Host == "*"). Requests will be matched against the Host field in the following way: 1. If host is precise, the request matches this rule if the http host header is equal to Host. 2. If host is a wildcard, then the request matches this rule if the http host header is to equal to the suffix (removing the first label) of the wildcard rule.≤
+string
+ê
+httpá
+;#/definitions/io.k8s.api.networking.v1.HTTPIngressRuleValue"Hhttp is a HTTP IngressRuleValue, which contains a list of http selectors
+¥
+.io.k8s.api.networking.v1.IngressServiceBackendÅ"CIngressServiceBackend references a Kubernetes Service as a Backend.öname≤
+object ¶
+x
+namep"cname is the referenced service. The service must exist in the same namespace as the Ingress object.≤
+string
+©
+port†
+9#/definitions/io.k8s.api.networking.v1.ServiceBackendPort"cport of the referenced service. A port name or port number is required for a IngressServiceBackend.
+á
+$io.k8s.api.networking.v1.IngressSpecﬁ";IngressSpec describes the Ingress the user wishes to exist.≤
+object í
+ﬂ
+defaultBackendÃ
+5#/definitions/io.k8s.api.networking.v1.IngressBackend"ídefaultBackend is the backend that should handle requests that don't match any rule. If Rules are not specified, DefaultBackend must be specified. If DefaultBackend is not set, the handling of requests that do not match any of the rules will be up to the Ingress controller.
+Î
+ingressClassName÷"»ingressClassName is the name of an IngressClass cluster resource. Ingress controller implementations use this field to know whether they should be serving this Ingress resource, by a transitive connection (controller -> IngressClass -> Ingress resource). Although the `kubernetes.io/ingress.class` annotation (simple constant name) was never formally defined, it was widely supported by Ingress controllers to create a direct binding between Ingress controller and Ingress resources. Newly created Ingress resources should prefer using the field. However, even though the annotation is officially deprecated, for backwards compatibility reasons, ingress controllers should still honor that annotation if present.≤
+string
+Ç
+rules¯"årules is a list of host rules used to configure the Ingress. If unspecified, or no rule matches, all traffic is sent to the default backend.≤
+array∫6
+4
+2#/definitions/io.k8s.api.networking.v1.IngressRule˙#
+x-kubernetes-list-type	atomic
+
+∫
+tls≤"«tls represents the TLS configuration. Currently the Ingress only supports a single TLS port, 443. If multiple members of this list specify different hosts, they will be multiplexed on the same port according to the hostname specified through the SNI TLS extension, if the ingress controller fulfilling the ingress supports SNI.≤
+array∫5
+3
+1#/definitions/io.k8s.api.networking.v1.IngressTLS˙#
+x-kubernetes-list-type	atomic
+
+ä
+&io.k8s.api.networking.v1.IngressStatusﬂ"8IngressStatus describe the current state of the Ingress.≤
+object ñ
+ì
+loadBalancerÇ
+@#/definitions/io.k8s.api.networking.v1.IngressLoadBalancerStatus">loadBalancer contains the current status of the load-balancer.
+∂
+#io.k8s.api.networking.v1.IngressTLSé"MIngressTLS describes the transport layer security associated with an ingress.≤
+object ∞
+ø
+hostsµ"Úhosts is a list of hosts included in the TLS certificate. The values in this list must match the name/s used in the tlsSecret. Defaults to the wildcard host setting for the loadbalancer controller fulfilling this Ingress, if left unspecified.≤
+array∫
+≤
+string˙#
+x-kubernetes-list-type	atomic
+
+Î
+
+secretName‹"ŒsecretName is the name of the secret used to terminate TLS traffic on port 443. Field is left optional to allow TLS routing based on SNI hostname alone. If the SNI host in a listener conflicts with the "Host" header field used by an IngressRule, the SNI host is used for termination and value of the "Host" header is used for routing.≤
+string
+ß
++io.k8s.api.networking.v1.ServiceBackendPort˜"8ServiceBackendPort is the service port being referenced.≤
+object â
+u
+namem"`name is the name of the port on the Service. This is a mutually exclusive setting with "Number".≤
+string
+è
+numberÑint32"onumber is the numerical port number (e.g. 80) on the Service. This is a mutually exclusive setting with "Name".≤	
+integer˙"
+x-kubernetes-map-type	atomic
+
 ÷
 1io.k8s.api.scheduling.v1alpha3.TopologyConstraint†"@TopologyConstraint defines a topology constraint for a PodGroup.ökey≤
 object …

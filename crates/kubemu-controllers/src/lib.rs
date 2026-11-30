@@ -38,6 +38,7 @@ pub mod daemonset;
 pub mod deployment;
 pub mod endpoints;
 pub mod gc;
+pub mod ingress;
 pub mod job;
 pub mod kubelet;
 pub mod namespace;

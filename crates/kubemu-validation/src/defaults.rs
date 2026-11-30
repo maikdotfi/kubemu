@@ -98,6 +98,8 @@ pub fn default(group: &str, kind: &str, obj: &mut Value) {
             default_ptr(m, "reclaimPolicy", json!("Delete"));
             default_ptr(m, "volumeBindingMode", json!("Immediate"));
         }
+        // Ingress has no defaulters.
+        ("networking.k8s.io", "IngressClass") => ingress_class(m),
         ("discovery.k8s.io", "EndpointSlice") => {
             for p in each(m, "ports") {
                 default_ptr(p, "name", json!(""));
@@ -190,6 +192,13 @@ fn stateful_set(m: &mut Obj) {
     pod_template(spec);
     for pvc in each(spec, "volumeClaimTemplates") {
         persistent_volume_claim(pvc);
+    }
+}
+
+/// `SetDefaults_IngressClass`: parameters are cluster-scoped unless said.
+fn ingress_class(ic: &mut Obj) {
+    if let Some(p) = obj(ic, "spec").and_then(|s| obj(s, "parameters")) {
+        default_ptr(p, "scope", json!("Cluster"));
     }
 }
 

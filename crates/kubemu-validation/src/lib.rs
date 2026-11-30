@@ -10,6 +10,7 @@ pub mod defaults;
 pub mod field;
 mod image;
 pub mod meta;
+pub mod networking;
 pub mod quantity;
 pub mod storage;
 pub mod validation;
@@ -17,4 +18,4 @@ mod workloads;
 
 pub use defaults::default;
 pub use field::Cause;
-pub use validation::{validate, validate_update};
+pub use validation::{validate, validate_status_update, validate_update};

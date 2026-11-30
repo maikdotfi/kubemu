@@ -33,7 +33,7 @@ fn usage() {
     }
 }
 
-const UP_USAGE: &str = "usage: kubemu up [--cluster NAME] [--host HOST] [--port PORT] [--kubeconfig FILE] [--seed N] [--watch-log EVENTS] [--pod-cidr CIDR] [--service-cidr CIDR] [--executor sim|real] [--state-dir DIR] [--volume-dir DIR]\n  --executor real runs pods as real containers (needs root, ADR 0004); state, images and logs live under --state-dir (default /var/lib/kubemu, not on overlayfs).\n  CIDRs default to 10.64.0.0/16 (pods) and 10.128.0.0/16 (Services); give clusters run side by side their own.\n  PersistentVolumes are provisioned as directories under DIR/<cluster> (default: <state-dir>/volumes with --executor real, else a fresh directory under the temp dir).";
+const UP_USAGE: &str = "usage: kubemu up [--cluster NAME] [--host HOST] [--port PORT] [--kubeconfig FILE] [--seed N] [--watch-log EVENTS] [--pod-cidr CIDR] [--service-cidr CIDR] [--executor sim|real] [--state-dir DIR] [--volume-dir DIR] [--ingress-port PORT]\n  --executor real runs pods as real containers (needs root, ADR 0004); state, images and logs live under --state-dir (default /var/lib/kubemu, not on overlayfs).\n  CIDRs default to 10.64.0.0/16 (pods) and 10.128.0.0/16 (Services); give clusters run side by side their own.\n  PersistentVolumes are provisioned as directories under DIR/<cluster> (default: <state-dir>/volumes with --executor real, else a fresh directory under the temp dir).\n  --ingress-port serves the built-in Ingress controller (IngressClass kubemu, the default) on HOST:PORT, HTTP and HTTPS on the one port; 0 picks a free port. Without it Ingresses are not served.";
 const KUBECONFIG_USAGE: &str =
     "usage: kubemu kubeconfig [--cluster NAME] [--host HOST] [--port PORT]";
 
@@ -54,6 +54,8 @@ struct Opts {
     state_dir: std::path::PathBuf,
     /// Where provisioned volumes live (ADR 0018), as `<dir>/<cluster>`.
     volume_dir: Option<std::path::PathBuf>,
+    /// The built-in ingress's host port (ADR 0022); `None`: no ingress.
+    ingress_port: Option<u16>,
 }
 
 fn parse_opts(args: &[String], allow_up: bool) -> Result<Opts, String> {
@@ -69,6 +71,7 @@ fn parse_opts(args: &[String], allow_up: bool) -> Result<Opts, String> {
         real: false,
         state_dir: "/var/lib/kubemu".into(),
         volume_dir: None,
+        ingress_port: None,
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -107,6 +110,13 @@ fn parse_opts(args: &[String], allow_up: bool) -> Result<Opts, String> {
             }
             "--state-dir" if allow_up => o.state_dir = val()?.into(),
             "--volume-dir" if allow_up => o.volume_dir = Some(val()?.into()),
+            "--ingress-port" if allow_up => {
+                o.ingress_port = Some(
+                    val()?
+                        .parse()
+                        .map_err(|_| "--ingress-port needs a number".to_owned())?,
+                )
+            }
             other => return Err(format!("unknown argument {other:?}")),
         }
     }
@@ -235,6 +245,39 @@ fn up(o: Opts) -> ExitCode {
             kubemu_controllers::network::ServiceProxyController::new(Box::new(d)),
         ));
     }
+    // The built-in ingress (ADR 0022): one port per cluster, under either
+    // executor; simulated pods are routed to but not dialled.
+    let mut ingress_addr = None;
+    if let Some(port) = o.ingress_port {
+        let l = match kubemu_env_real::net::bind_tcp(&format!("{}:{port}", o.host)) {
+            Ok(l) => l,
+            Err(e) => {
+                eprintln!(
+                    "kubemu up: cannot listen for ingress on {}:{port}: {e}",
+                    o.host
+                );
+                return ExitCode::FAILURE;
+            }
+        };
+        let addr = l.local_addr().expect("bound listener has an address");
+        let proxy = match kubemu_runtime::ingress::start(env.clone(), l, o.real, rt.handle()) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("kubemu up: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        // What Ingress status reports: a wildcard bind is reached on loopback.
+        let shown = if addr.ip().is_unspecified() {
+            "127.0.0.1".to_owned()
+        } else {
+            addr.ip().to_string()
+        };
+        controllers.push(Box::new(
+            kubemu_controllers::ingress::IngressController::new(Box::new(proxy), &shown),
+        ));
+        ingress_addr = Some(addr);
+    }
     let mut manager = kubemu_controllers::Manager::new(controllers);
     let mut api = kubemu_api::Api::with_log_capacity(env, o.watch_log);
     api.add_cluster_with(&o.cluster, net);
@@ -267,6 +310,16 @@ fn up(o: Opts) -> ExitCode {
     eprintln!(
         "kubemu: WARNING: plain HTTP and no authentication; every client is cluster-admin (ADR 0011)"
     );
+    if let Some(addr) = ingress_addr {
+        eprintln!(
+            "kubemu: ingress on {addr} (HTTP and HTTPS, IngressClass kubemu is the default; Ingresses of other classes are left to their controllers){}",
+            if o.real {
+                ""
+            } else {
+                "; pods are simulated, so routed requests answer 503 naming the backend they would reach"
+            }
+        );
+    }
     if o.real {
         eprintln!(
             "kubemu: real containers on node {}-node (state in {}); not supported yet, and failing a container with CreateContainerConfigError: env valueFrom/envFrom, volumes other than emptyDir and hostPath (Secrets, ConfigMaps, projected service account tokens), RuntimeDefault seccomp, shareProcessNamespace",

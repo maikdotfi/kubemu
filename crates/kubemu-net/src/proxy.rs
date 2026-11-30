@@ -73,8 +73,14 @@ pub fn cluster_ips(svc: &Value) -> Vec<Ipv4Addr> {
         .collect()
 }
 
-/// Ready addresses of the Service's slices for `port_name`/`protocol`.
-fn backends(svc: &Value, slices: &[&Value], port_name: &str, protocol: &str) -> Vec<SocketAddrV4> {
+/// Ready addresses of the Service's slices for `port_name`/`protocol`
+/// (also the ingress's backends, `kubemu-ingress`).
+pub fn backends(
+    svc: &Value,
+    slices: &[&Value],
+    port_name: &str,
+    protocol: &str,
+) -> Vec<SocketAddrV4> {
     let ns = str_of(&svc["metadata"], "namespace");
     let name = str_of(&svc["metadata"], "name");
     let mut out = BTreeSet::new();

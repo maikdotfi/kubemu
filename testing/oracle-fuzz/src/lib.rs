@@ -8,12 +8,14 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout};
 
+mod networking;
 mod proto;
 mod service;
 mod storage;
 mod validation;
 mod workloads;
 
+pub use networking::networking_case;
 pub use proto::{openapi_v2_pb, proto_case};
 pub use service::service_case;
 pub use storage::storage_case;

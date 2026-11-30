@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 use crate::decode::{FieldValidation, decode};
 use crate::http::{HttpRequest, HttpResponse, body_type};
 use crate::meta;
+use crate::networking;
 use crate::object::{self as o, key, meta_mut};
 use crate::read::Filter;
 use crate::services;
@@ -166,10 +167,33 @@ impl Api {
         Ok(())
     }
 
-    /// Metadata and per-kind validation (ADR 0013); `old` for updates.
-    fn validate(&self, r: &ResourceInfo, obj: &Value, old: Option<&Value>) -> ApiResult<()> {
+    /// `DefaultIngressClass` for creates.
+    fn admit_ingress(&self, ctx: &Ctx<'_>, obj: &mut Value) -> ApiResult<()> {
+        if (ctx.r.group, ctx.r.plural) == ("networking.k8s.io", "ingresses") {
+            let ic = kubemu_api_types::resource("networking.k8s.io", "v1", "ingressclasses")
+                .expect("served");
+            let (classes, _) = self
+                .cluster(ctx.cluster)?
+                .list(&o::storage_resource(ic), None);
+            networking::admit_ingress(obj, classes.iter().map(|(_, c)| c.value.as_ref()));
+        }
+        Ok(())
+    }
+
+    /// Metadata and per-kind validation (ADR 0013); `old` for updates,
+    /// `sub` the subresource updated.
+    fn validate(
+        &self,
+        r: &ResourceInfo,
+        obj: &Value,
+        old: Option<&Value>,
+        sub: Option<&str>,
+    ) -> ApiResult<()> {
         let causes = match old {
             None => kubemu_validation::validate(r, obj),
+            Some(old) if sub == Some("status") => {
+                kubemu_validation::validate_status_update(r, obj, old)
+            }
             Some(old) => kubemu_validation::validate_update(r, obj, old),
         };
         if causes.is_empty() {
@@ -361,6 +385,7 @@ impl Api {
         let name = o::name(&obj).to_owned();
         self.admit_namespace(ctx, &name)?;
         self.admit_storage(ctx, &mut obj)?;
+        self.admit_ingress(ctx, &mut obj)?;
         if is_service(r) {
             let (net, used) = self.service_ips(ctx)?;
             let rng = self.env.rng.clone();
@@ -368,7 +393,7 @@ impl Api {
         }
         strategy::prepare_for_create(r, &mut obj);
         strategy::stamp_phase_transition(r, &mut obj, None, &meta::now_rfc3339(&self.env));
-        self.validate(r, &obj, None)?;
+        self.validate(r, &obj, None, None)?;
         strategy::canonicalize(r, &mut obj);
         if ctx.dry_run()? {
             return Ok(with_warnings(HttpResponse::json(201, obj), warnings));
@@ -480,7 +505,7 @@ impl Api {
                 ));
             }
         }
-        self.validate(r, &obj, Some(&old))?;
+        self.validate(r, &obj, Some(&old), sub)?;
         strategy::canonicalize(r, &mut obj);
         if obj == *old {
             return Ok(with_warnings(HttpResponse::json(200, obj), warnings));

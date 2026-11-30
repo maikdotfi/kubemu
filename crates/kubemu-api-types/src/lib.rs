@@ -323,7 +323,16 @@ mod tests {
             deploy.subresource("scale").unwrap().verbs,
             ["get", "patch", "update"]
         );
-        assert!(resource("networking.k8s.io", "v1", "ingresses").is_none());
+        let ing = resource("networking.k8s.io", "v1", "ingresses").unwrap();
+        assert_eq!(ing.short_names, ["ing"]);
+        assert!(ing.subresource("status").is_some());
+        assert!(
+            !resource("networking.k8s.io", "v1", "ingressclasses")
+                .unwrap()
+                .namespaced
+        );
+        assert!(resource("networking.k8s.io", "v1", "networkpolicies").is_none());
+        assert!(resource("policy", "v1", "poddisruptionbudgets").is_none());
     }
 
     #[test]
@@ -375,8 +384,10 @@ mod tests {
         assert!(v2(
             "\"/apis/apps/v1/namespaces/{namespace}/deployments/{name}/scale\""
         ));
-        assert!(!v2("/apis/networking.k8s.io/v1"));
-        assert!(!v2("io.k8s.api.networking.v1.Ingress\""));
+        assert!(!v2("/apis/policy/v1"));
+        assert!(!v2("io.k8s.api.policy.v1.PodDisruptionBudget\""));
+        assert!(v2("io.k8s.api.networking.v1.Ingress\""));
+        assert!(!v2("io.k8s.api.networking.v1.NetworkPolicy\""));
         let paths: Vec<&str> = OPENAPI_V3.iter().map(|d| d.path).collect();
         assert_eq!(
             paths,
@@ -386,6 +397,7 @@ mod tests {
                 "apis/authorization.k8s.io/v1",
                 "apis/batch/v1",
                 "apis/discovery.k8s.io/v1",
+                "apis/networking.k8s.io/v1",
                 "apis/storage.k8s.io/v1"
             ]
         );

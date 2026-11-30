@@ -13,7 +13,9 @@
 # name and by cluster IP, a NodePort works from the host, startup removes a
 # dead kubemu's links but not a running one's; and nothing (mounts, pod
 # dirs, cgroups, links) is left after the pods are deleted and after
-# shutdown.
+# shutdown. Ingress (README §12.3 step 8, ADR 0022): a request through the
+# ingress host port reaches a real pod by host, by path, and over TLS
+# with the certificate from a Secret.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -36,7 +38,7 @@ stale=4194301
 while kill -0 $stale 2>/dev/null; do stale=$((stale - 1)); done
 ip link add "kmu$stale" type dummy
 "$KUBEMU" up --executor real --state-dir "$state" --port 0 --cluster real \
-  --kubeconfig "$KUBECONFIG" 2>"$log" &
+  --ingress-port 0 --kubeconfig "$KUBECONFIG" 2>"$log" &
 pid=$!
 cleanup() {
   kill -INT $pid 2>/dev/null || true
@@ -191,6 +193,57 @@ grep -q 'search default.svc.cluster.local svc.cluster.local cluster.local' <<<"$
 body=$(curl -fsS --max-time 5 http://127.0.0.1:30480/) || fail "NodePort 30480 from the host"
 [ "$body" = echo-says-hi ] || fail "NodePort body: $body"
 
+# The built-in ingress, from the host: by host, by path, and over TLS.
+iport=$(sed -n 's/^kubemu: ingress on [0-9.]*:\([0-9]*\).*/\1/p' "$log")
+[ -n "$iport" ] || fail "ingress port in the log"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=echo.test \
+  -addext subjectAltName=DNS:echo.test -keyout "$work/tls.key" -out "$work/tls.crt" 2>/dev/null
+k create secret tls echo-tls --cert "$work/tls.crt" --key "$work/tls.key" >/dev/null
+k apply -f - <<YAML
+apiVersion: v1
+kind: Pod
+metadata: {name: other, labels: {app: other}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+  - name: http
+    image: $IMAGE
+    command: ["sh", "-c", "mkdir -p /www/other && echo other-says-hi > /www/index.html && cp /www/index.html /www/other/ && exec httpd -f -p 8080 -h /www"]
+    ports: [{name: http, containerPort: 8080}]
+    readinessProbe: {httpGet: {path: /, port: http}, periodSeconds: 1}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: other}
+spec:
+  selector: {app: other}
+  ports: [{name: web, port: 80, targetPort: http}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: web}
+spec:
+  tls: [{hosts: [echo.test], secretName: echo-tls}]
+  rules:
+  - host: echo.test
+    http:
+      paths:
+      - {path: /, pathType: Prefix, backend: {service: {name: echo, port: {name: web}}}}
+      - {path: /other, pathType: Prefix, backend: {service: {name: other, port: {number: 80}}}}
+  - host: other.test
+    http:
+      paths:
+      - {path: /, pathType: Prefix, backend: {service: {name: other, port: {number: 80}}}}
+YAML
+wait_for 60 "other Ready" is other '{.status.conditions[?(@.type=="Ready")].status}' True
+ing_ok() { [ "$(curl -fsS --max-time 5 -H 'Host: other.test' "http://127.0.0.1:$iport/")" = other-says-hi ]; }
+wait_for 20 "the ingress to route other.test" ing_ok
+expect "$(curl -fsS --max-time 5 -H 'Host: echo.test' "http://127.0.0.1:$iport/")" echo-says-hi "ingress by host"
+expect "$(curl -fsS --max-time 5 -H 'Host: echo.test' "http://127.0.0.1:$iport/other/")" other-says-hi "ingress by path"
+expect "$(curl -fsS --max-time 5 --cacert "$work/tls.crt" --resolve "echo.test:$iport:127.0.0.1" "https://echo.test:$iport/")" echo-says-hi "ingress over TLS"
+expect "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -H 'Host: nope.test' "http://127.0.0.1:$iport/")" 404 "ingress without a rule"
+expect "$(k get ing web -o jsonpath='{.status.loadBalancer.ingress[0].ip}')" 127.0.0.1 "ingress status"
+
 # A second kubemu at the same time, with CIDRs of its own: its startup
 # sweep leaves the first's bridge alone, and it removes only its own.
 log2="$work/up2.log"
@@ -227,4 +280,4 @@ no_links() { ! ip -o link show | grep -q "kmu${pid}[: v@]"; }
 wait_for 10 "links kmu$pid* removed after shutdown" no_links
 zygote_gone() { ! pgrep -x kubemu-zygote; }
 wait_for 10 "the zygote to exit after shutdown" zygote_gone
-echo "real pod check passed: run to completion, exit codes, logs, probes, emptyDir, SIGKILL after grace, pod IPs, Service by DNS and cluster IP, NodePort, concurrent kubemus, cleanup"
+echo "real pod check passed: run to completion, exit codes, logs, probes, emptyDir, SIGKILL after grace, pod IPs, Service by DNS and cluster IP, NodePort, ingress by host, path and TLS, concurrent kubemus, cleanup"

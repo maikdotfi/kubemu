@@ -12,6 +12,7 @@ package main
 //	          (or BeforeUpdate) with the resource's registry strategy:
 //	          PrepareForCreate, strategy validation, object meta validation
 //	          and declarative validation, exactly as a create or update
+//	          (with the status strategy for a `/status` update)
 //	strategy  per-kind registry strategy answers kubemu guessed (README §12.2)
 //	proto     protobuf encoding of a typed object, and the JSON the
 //	          apiserver makes of it (ADR 0014)
@@ -53,6 +54,8 @@ import (
 	"k8s.io/kubernetes/pkg/registry/core/service"
 	"k8s.io/kubernetes/pkg/registry/core/serviceaccount"
 	"k8s.io/kubernetes/pkg/registry/discovery/endpointslice"
+	"k8s.io/kubernetes/pkg/registry/networking/ingress"
+	"k8s.io/kubernetes/pkg/registry/networking/ingressclass"
 	"k8s.io/kubernetes/pkg/registry/storage/storageclass"
 	kjson "sigs.k8s.io/json"
 
@@ -60,6 +63,7 @@ import (
 	_ "k8s.io/kubernetes/pkg/apis/batch/install"
 	_ "k8s.io/kubernetes/pkg/apis/core/install"
 	_ "k8s.io/kubernetes/pkg/apis/discovery/install"
+	_ "k8s.io/kubernetes/pkg/apis/networking/install"
 	_ "k8s.io/kubernetes/pkg/apis/storage/install"
 )
 
@@ -93,7 +97,15 @@ var strategies = map[string]struct {
 	"apps/StatefulSet":               {"statefulsets", statefulset.Strategy},
 	"batch/CronJob":                  {"cronjobs", cronjob.Strategy},
 	"batch/Job":                      {"jobs", job.Strategy},
+	"networking.k8s.io/Ingress":      {"ingresses", ingress.Strategy},
+	"networking.k8s.io/IngressClass": {"ingressclasses", ingressclass.Strategy},
 	"storage.k8s.io/StorageClass":    {"storageclasses", storageclass.Strategy},
+}
+
+// statusStrategies are the `/status` update strategies of the kinds the
+// fuzz sends status updates of.
+var statusStrategies = map[string]rest.RESTUpdateStrategy{
+	"networking.k8s.io/Ingress": ingress.StatusStrategy,
 }
 
 type quantityPayload struct {
@@ -139,6 +151,8 @@ type objectPayload struct {
 	Object json.RawMessage `json:"object"`
 	// Old is the stored object for an update; absent for a create.
 	Old json.RawMessage `json:"old,omitempty"`
+	// Subresource is "status" for a status update.
+	Subresource string `json:"subresource,omitempty"`
 }
 
 // protoRoundTrip answers the proto op (ADR 0014): the object as a typed
@@ -243,6 +257,7 @@ func validate(raw json.RawMessage) ([]byte, error) {
 		APIVersion:        gvk.Version,
 		Namespace:         m.GetNamespace(),
 		Resource:          st.plural,
+		Subresource:       p.Subresource,
 		Name:              m.GetName(),
 	})
 	if p.Old == nil {
@@ -255,7 +270,13 @@ func validate(raw json.RawMessage) ([]byte, error) {
 		if old, _, err = internal(p.Old); err != nil {
 			return nil, fmt.Errorf("old: %w", err)
 		}
-		err = rest.BeforeUpdate(s, ctx, obj, old)
+		var us rest.RESTUpdateStrategy = s
+		if p.Subresource == "status" {
+			if us, ok = statusStrategies[gvk.Group+"/"+gvk.Kind]; !ok {
+				return nil, fmt.Errorf("no status strategy for %s", gvk)
+			}
+		}
+		err = rest.BeforeUpdate(us, ctx, obj, old)
 	}
 	causes := []cause{}
 	if err != nil {

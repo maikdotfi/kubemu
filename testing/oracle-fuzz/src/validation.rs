@@ -201,6 +201,12 @@ const HOT: &[&str] = &[
     "labels",
     "reference",
     "pullPolicy",
+    "parameters",
+    "scope",
+    "rules",
+    "http",
+    "paths",
+    "backend",
 ];
 
 /// A well-typed value of `schema` (the oracle's typed decode must accept
@@ -296,6 +302,9 @@ pub(crate) fn stored_kind(g: &mut Gen) -> &'static kubemu_api_types::ResourceInf
         ("batch", "jobs"),
         ("batch", "jobs"),
         ("batch", "cronjobs"),
+        ("networking.k8s.io", "ingresses"),
+        ("networking.k8s.io", "ingressclasses"),
+        ("networking.k8s.io", "ingressclasses"),
     ]);
     kubemu_api_types::resource(group, "v1", plural).expect("served")
 }

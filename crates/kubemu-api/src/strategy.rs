@@ -40,7 +40,10 @@ pub fn returns_deleted_object(r: &ResourceInfo) -> bool {
 /// Whether `metadata.generation` is maintained: set to 1 on create, bumped
 /// when [`generation_changes`] says so.
 pub fn tracks_generation(r: &ResourceInfo) -> bool {
-    is(r, "", "pods") || is(r, "discovery.k8s.io", "endpointslices") || is_workload(r)
+    is(r, "", "pods")
+        || is(r, "discovery.k8s.io", "endpointslices")
+        || r.group == "networking.k8s.io"
+        || is_workload(r)
 }
 
 /// The `apps/v1` and `batch/v1` kinds with a spec and a status.
@@ -58,8 +61,8 @@ pub fn orphans_by_default(r: &ResourceInfo) -> bool {
 /// Where `apps/v1` keeps a DaemonSet's internal `spec.templateGeneration`.
 pub const DAEMONSET_TEMPLATE_GENERATION: &str = "deprecated.daemonset.template.generation";
 
-/// Whether an update bumps `metadata.generation`: the spec of a pod or a
-/// workload changed (or a Deployment's annotations, which it copies to its
+/// Whether an update bumps `metadata.generation`: the spec of a pod, a
+/// workload, an Ingress or an IngressClass changed (or a Deployment's annotations, which it copies to its
 /// ReplicaSets); an endpoint slice changed anywhere outside metadata, or
 /// in its labels.
 fn generation_changes(r: &ResourceInfo, new: &Value, old: &Value) -> bool {
@@ -68,7 +71,7 @@ fn generation_changes(r: &ResourceInfo, new: &Value, old: &Value) -> bool {
     {
         return true;
     }
-    if is(r, "", "pods") || is_workload(r) {
+    if is(r, "", "pods") || is_workload(r) || r.group == "networking.k8s.io" {
         return new.get("spec") != old.get("spec");
     }
     let strip = |v: &Value| {
@@ -114,7 +117,7 @@ pub fn prepare_for_create(r: &ResourceInfo, obj: &mut Value) {
             obj["spec"] = json!({"finalizers": ["kubernetes"]});
             obj["status"] = json!({"phase": "Active"});
         }
-        ("", "services") => {
+        ("", "services") | ("networking.k8s.io", "ingresses") => {
             obj["status"] = json!({"loadBalancer": {}});
         }
         // Upstream stores an empty status; its storage decoder defaults

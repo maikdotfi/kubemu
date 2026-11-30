@@ -13,7 +13,7 @@ work=$(mktemp -d)
 log="$work/up.log"
 export KUBECONFIG="$work/kubeconfig"
 target/debug/kubemu up --port 0 --cluster smoke --kubeconfig "$KUBECONFIG" \
-  --pod-cidr 10.201.0.0/24 --service-cidr 10.200.0.0/24 2>"$log" &
+  --pod-cidr 10.201.0.0/24 --service-cidr 10.200.0.0/24 --ingress-port 0 2>"$log" &
 pid=$!
 trap 'kill $pid 2>/dev/null || true; rm -rf "$work"' EXIT
 for _ in $(seq 100); do grep -q serving "$log" && break; sleep 0.1; done
@@ -115,6 +115,36 @@ expect "$(k get sc standard -o jsonpath='{.provisioner}')" "kubemu.dev/dir" "def
 printf 'apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata: {name: data}\nspec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}\n' | k -n smoke apply -f - >/dev/null
 k -n smoke wait --for=jsonpath='{.status.phase}'=Bound pvc/data --timeout=30s >/dev/null || fail "pvc binds"
 expect "$(k get pv "$(k -n smoke get pvc data -o jsonpath='{.spec.volumeName}')" -o jsonpath='{.spec.hostPath.type}/{.status.phase}')" "DirectoryOrCreate/Bound" "provisioned pv"
+# Built-in ingress (ADR 0022): pods are simulated, so a routed request
+# answers 503 naming its route; HTTP and HTTPS share the one port.
+iport=$(sed -n 's/^kubemu: ingress on [0-9.]*:\([0-9]*\).*/\1/p' "$log")
+[ -n "$iport" ] || fail "ingress port in the log"
+expect "$(k get ingressclass kubemu -o jsonpath='{.spec.controller}/{.metadata.annotations.ingressclass\.kubernetes\.io/is-default-class}')" "kubemu.dev/ingress/true" "default ingress class"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=web.smoke.test \
+  -addext subjectAltName=DNS:web.smoke.test -keyout "$work/tls.key" -out "$work/tls.crt" 2>/dev/null
+k -n smoke create secret tls web-tls --cert "$work/tls.crt" --key "$work/tls.key" >/dev/null
+cat <<'YAML' | k -n smoke apply -f - >/dev/null
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: web}
+spec:
+  defaultBackend: {service: {name: kubernetes-none, port: {number: 1}}}
+  tls: [{hosts: [web.smoke.test], secretName: web-tls}]
+  rules:
+  - host: web.smoke.test
+    http:
+      paths:
+      - {path: /app, pathType: Prefix, backend: {service: {name: web, port: {number: 8080}}}}
+YAML
+expect "$(k -n smoke get ing web -o jsonpath='{.spec.ingressClassName}')" "kubemu" "ingress class defaulted"
+k -n smoke wait --for=jsonpath='{.status.loadBalancer.ingress[0].ip}'=127.0.0.1 ing/web --timeout=30s >/dev/null || fail "ingress status"
+icurl() { curl -s -o /dev/null -w '%{http_code} %header{x-kubemu-backend}' "$@"; }
+expect "$(icurl -H 'Host: web.smoke.test' "http://127.0.0.1:$iport/app/x")" "503 smoke/web:8080" "ingress routes by host and path"
+expect "$(icurl -H 'Host: web.smoke.test' "http://127.0.0.1:$iport/other")" "503 " "ingress default backend (missing Service)"
+expect "$(icurl -H 'Host: elsewhere.test' "http://127.0.0.1:$iport/app")" "503 " "ingress default backend for other hosts"
+expect "$(icurl --cacert "$work/tls.crt" --resolve "web.smoke.test:$iport:127.0.0.1" "https://web.smoke.test:$iport/app")" "503 smoke/web:8080" "ingress TLS from the Secret"
+k -n smoke delete ing web >/dev/null
+expect "$(icurl "http://127.0.0.1:$iport/")" "404 " "no ingress, no route"
 # --validate=false: for create-only kinds kubectl's validation lists CRDs,
 # which kubemu does not serve yet (M3).
 expect "$(printf '%s' '{"apiVersion":"authorization.k8s.io/v1","kind":"SelfSubjectAccessReview","spec":{"resourceAttributes":{"verb":"create","resource":"pods"}}}' \

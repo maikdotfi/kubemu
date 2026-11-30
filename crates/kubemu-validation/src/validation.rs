@@ -11,7 +11,8 @@
 //! affinity, selector, external names, node ports on ClusterIP services,
 //! cluster IPs and IP families (on create, and that they do not change).
 //! For the `apps/v1` and `batch/v1` kinds, see `workloads`; for claims,
-//! volumes and storage classes, `storage`.
+//! volumes and storage classes, `storage`; for Ingresses and
+//! IngressClasses, `networking`.
 //! Everything else is listed in [`UNPORTED`] and accepted unchecked.
 
 use std::collections::BTreeSet;
@@ -99,6 +100,10 @@ pub const UNPORTED: &[(&str, &str)] = &[
     ),
     ("StorageClass", "allowedTopologies; parameter size limits"),
     (
+        "Ingress",
+        "warnings (deprecated class annotation, load balancer IPs)",
+    ),
+    (
         "*",
         "pod templates: the pod spec rules not ported for pods (see Pod)",
     ),
@@ -116,13 +121,29 @@ pub fn validate_update(r: &ResourceInfo, obj: &Value, old: &Value) -> Vec<Cause>
     validate_with(r, obj, Some(old))
 }
 
+/// Validates a `/status` update of `obj` replacing `old`. Kinds without
+/// a ported status validation get [`validate_update`].
+pub fn validate_status_update(r: &ResourceInfo, obj: &Value, old: &Value) -> Vec<Cause> {
+    match (r.group, r.kind) {
+        ("networking.k8s.io", "Ingress") => {
+            let mut c = Vec::new();
+            object_meta(r, obj, false, &mut c);
+            crate::networking::validate_status(obj, old, &mut c);
+            c
+        }
+        _ => validate_update(r, obj, old),
+    }
+}
+
 fn validate_with(r: &ResourceInfo, obj: &Value, old: Option<&Value>) -> Vec<Cause> {
     let mut c = Vec::new();
     // PVC, PV and StorageClass updates run the create validation again,
     // name included.
     let revalidates = matches!(
         (r.group, r.kind),
-        ("", "PersistentVolumeClaim" | "PersistentVolume") | ("storage.k8s.io", "StorageClass")
+        ("", "PersistentVolumeClaim" | "PersistentVolume")
+            | ("storage.k8s.io", "StorageClass")
+            | ("networking.k8s.io", _)
     );
     object_meta(r, obj, old.is_none() || revalidates, &mut c);
     let spec = obj.get("spec").and_then(Value::as_object);
@@ -138,6 +159,7 @@ fn validate_with(r: &ResourceInfo, obj: &Value, old: Option<&Value>) -> Vec<Caus
         | ("storage.k8s.io", kind @ "StorageClass") => {
             crate::storage::validate(kind, obj, old, &mut c)
         }
+        ("networking.k8s.io", kind) => crate::networking::validate(kind, obj, old, &mut c),
         _ => {}
     }
     c
@@ -201,7 +223,7 @@ fn port_num(value: i64, path: &str, c: &mut Vec<Cause>) {
 }
 
 /// `validation.IsValidPortName`.
-fn port_name_errors(name: &str) -> Vec<&'static str> {
+pub(crate) fn port_name_errors(name: &str) -> Vec<&'static str> {
     let mut e = Vec::new();
     if name.len() > 15 {
         e.push("must be no more than 15 characters");
@@ -535,7 +557,7 @@ pub fn is_headless(spec: &Map<String, Value>) -> bool {
 
 /// An IPv4 address as Go's `netutils.ParseIPSloppy` reads it: leading
 /// zeros allowed in each octet.
-fn sloppy_ipv4(s: &str) -> bool {
+pub(crate) fn sloppy_ipv4(s: &str) -> bool {
     let parts: Vec<&str> = s.split('.').collect();
     parts.len() == 4
         && parts.iter().all(|p| {
@@ -549,7 +571,7 @@ fn sloppy_ipv4(s: &str) -> bool {
 
 /// `IsValidIPForLegacyField` with strict validation (on by default since
 /// 1.36): IPs a stored object already had pass unchecked.
-fn legacy_ip(path: &str, value: &str, existing: &[&str], c: &mut Vec<Cause>) -> bool {
+pub(crate) fn legacy_ip(path: &str, value: &str, existing: &[&str], c: &mut Vec<Cause>) -> bool {
     if existing.contains(&value) {
         return true;
     }

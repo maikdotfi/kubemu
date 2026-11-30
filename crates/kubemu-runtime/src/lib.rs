@@ -24,6 +24,7 @@
 //!   `grpc` fails as unsupported.
 //! - **Services and DNS**: [`network`] (ADR 0003).
 
+pub mod ingress;
 pub mod network;
 pub mod spec;
 pub mod worker;

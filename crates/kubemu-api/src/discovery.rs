@@ -283,10 +283,11 @@ mod tests {
                 "authorization.k8s.io",
                 "batch",
                 "discovery.k8s.io",
+                "networking.k8s.io",
                 "storage.k8s.io"
             ]
         );
-        assert!(api_group("networking.k8s.io").is_err());
+        assert!(api_group("policy").is_err());
         assert!(api_resource_list("apps", "v2").is_err());
     }
 
@@ -324,7 +325,7 @@ mod tests {
         assert!(url.starts_with("/openapi/v3/api/v1?hash="));
         assert!(openapi_v3(Some("api/v1")).unwrap().value().unwrap()["components"].is_object());
         assert!(openapi_v3(Some("apis/apps/v1")).is_ok());
-        assert!(openapi_v3(Some("apis/networking.k8s.io/v1")).is_err());
+        assert!(openapi_v3(Some("apis/policy/v1")).is_err());
         assert_eq!(version()["minor"], "37");
     }
 }
