@@ -151,7 +151,7 @@ YAML
 # kubemu
 cargo build -q -p kubemu-cli
 kubemu_kc="$work/kubemu.kubeconfig"
-target/debug/kubemu up --port 0 --cluster kind-diff --kubeconfig "$kubemu_kc" 2>"$work/up.log" &
+target/debug/kubemu up --executor sim --port 0 --cluster kind-diff --kubeconfig "$kubemu_kc" 2>"$work/up.log" &
 kpid=$!
 cleanup+=("kill $kpid")
 for _ in $(seq 100); do grep -q serving "$work/up.log" && break; sleep 0.1; done

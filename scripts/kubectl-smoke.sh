@@ -13,7 +13,7 @@ cargo build -q -p kubemu-cli
 work=$(mktemp -d)
 log="$work/up.log"
 export KUBECONFIG="$work/kubeconfig"
-target/debug/kubemu up --port 0 --cluster smoke --kubeconfig "$KUBECONFIG" \
+target/debug/kubemu up --executor sim --port 0 --cluster smoke --kubeconfig "$KUBECONFIG" \
   --pod-cidr 10.201.0.0/24 --service-cidr 10.200.0.0/24 --ingress-port 0 2>"$log" &
 pid=$!
 trap 'compat_finish $?; kill $pid 2>/dev/null || true; rm -rf "$work"' EXIT

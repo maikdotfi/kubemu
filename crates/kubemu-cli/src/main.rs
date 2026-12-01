@@ -4,9 +4,8 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 const COMMANDS: &[(&str, &str, &str)] = &[
-    ("up", "serve one cluster until interrupted", "M1"),
-    ("down", "stop clusters and clean up", "M1"),
-    ("kubeconfig", "print a kubeconfig for a cluster", "M1"),
+    ("up", "serve one cluster until interrupted", ""),
+    ("kubeconfig", "print a kubeconfig for a cluster", ""),
     (
         "snapshot",
         "save | fork | export | import cluster snapshots",
@@ -29,11 +28,17 @@ fn usage() {
     println!("usage: kubemu <command>\n\ncommands:");
     println!("  version      print version");
     for (name, help, milestone) in COMMANDS {
-        println!("  {name:<12} {help} [{milestone}]");
+        match *milestone {
+            "" => println!("  {name:<12} {help}"),
+            m => println!("  {name:<12} {help} [planned for {m}]"),
+        }
     }
+    println!(
+        "\nStop a cluster with Ctrl-C in its `kubemu up`. `kubemu <command> --help` explains a command; docs/quickstart.md gets a web app running."
+    );
 }
 
-const UP_USAGE: &str = "usage: kubemu up [--cluster NAME] [--host HOST] [--port PORT] [--kubeconfig FILE] [--seed N] [--watch-log EVENTS] [--pod-cidr CIDR] [--service-cidr CIDR] [--executor sim|real] [--state-dir DIR] [--volume-dir DIR] [--ingress-port PORT]\n  --executor real runs pods as real containers (needs root, ADR 0004); state, images and logs live under --state-dir (default /var/lib/kubemu, not on overlayfs).\n  CIDRs default to 10.64.0.0/16 (pods) and 10.128.0.0/16 (Services); give clusters run side by side their own.\n  PersistentVolumes are provisioned as directories under DIR/<cluster> (default: <state-dir>/volumes with --executor real, else a fresh directory under the temp dir).\n  --ingress-port serves the built-in Ingress controller (IngressClass kubemu, the default) on HOST:PORT, HTTP and HTTPS on the one port; 0 picks a free port. Without it Ingresses are not served.";
+const UP_USAGE: &str = "usage: kubemu up [--cluster NAME] [--host HOST] [--port PORT] [--kubeconfig FILE] [--seed N] [--watch-log EVENTS] [--pod-cidr CIDR] [--service-cidr CIDR] [--executor sim|real] [--state-dir DIR] [--volume-dir DIR] [--ingress-port PORT]\n  --executor real runs pods as real containers (needs root, ADR 0004); sim only models them (no containers run). The default is real as root, else sim. State, images and logs live under --state-dir (default /var/lib/kubemu, not on overlayfs); the cluster's objects are in memory only, so a restart starts an empty cluster.\n  CIDRs default to 10.64.0.0/16 (pods) and 10.128.0.0/16 (Services); give clusters run side by side their own.\n  PersistentVolumes are provisioned as directories under DIR/<cluster> (default: <state-dir>/volumes with --executor real, else a fresh directory under the temp dir).\n  --ingress-port serves the built-in Ingress controller (IngressClass kubemu, the default) on HOST:PORT, HTTP and HTTPS on the one port; 0 picks a free port. Without it Ingresses are not served.";
 const KUBECONFIG_USAGE: &str =
     "usage: kubemu kubeconfig [--cluster NAME] [--host HOST] [--port PORT]";
 
@@ -49,8 +54,9 @@ struct Opts {
     watch_log: usize,
     pod_cidr: Option<kubemu_api::Cidr>,
     service_cidr: Option<kubemu_api::Cidr>,
-    /// Real containers (ADR 0016, 0017) instead of simulated pods.
-    real: bool,
+    /// Real containers (ADR 0016, 0017) instead of simulated pods;
+    /// `None`: real as root, else simulated.
+    real: Option<bool>,
     state_dir: std::path::PathBuf,
     /// Where provisioned volumes live (ADR 0018), as `<dir>/<cluster>`.
     volume_dir: Option<std::path::PathBuf>,
@@ -68,7 +74,7 @@ fn parse_opts(args: &[String], allow_up: bool) -> Result<Opts, String> {
         watch_log: kubemu_api::LOG_CAPACITY,
         pod_cidr: None,
         service_cidr: None,
-        real: false,
+        real: None,
         state_dir: "/var/lib/kubemu".into(),
         volume_dir: None,
         ingress_port: None,
@@ -103,8 +109,8 @@ fn parse_opts(args: &[String], allow_up: bool) -> Result<Opts, String> {
             "--service-cidr" if allow_up => o.service_cidr = Some(val()?.parse()?),
             "--executor" if allow_up => {
                 o.real = match val()?.as_str() {
-                    "sim" => false,
-                    "real" => true,
+                    "sim" => Some(false),
+                    "real" => Some(true),
                     v => return Err(format!("--executor is sim or real, not {v:?}")),
                 }
             }
@@ -134,6 +140,7 @@ fn network(o: &Opts) -> Result<kubemu_api::ClusterNetwork, String> {
 
 /// `kubemu up`: one cluster, served until Ctrl-C.
 fn up(o: Opts) -> ExitCode {
+    let real = o.real.unwrap_or_else(kubemu_env_real::process::is_root);
     let net = match network(&o) {
         Ok(n) => n,
         Err(e) => {
@@ -147,9 +154,14 @@ fn up(o: Opts) -> ExitCode {
         state_dir: o.state_dir.clone(),
         cluster: o.cluster.clone(),
     };
-    let zygote = if o.real {
+    let zygote = if real {
         if let Err(e) = kubemu_runtime::check_host(&runtime_cfg) {
-            eprintln!("kubemu up: {e}");
+            let hint = if o.real.is_none() {
+                " (the real executor is the default as root; --executor sim simulates pods instead)"
+            } else {
+                ""
+            };
+            eprintln!("kubemu up: {e}{hint}");
             return ExitCode::FAILURE;
         }
         match kubemu_runtime::sweep(&runtime_cfg) {
@@ -190,7 +202,7 @@ fn up(o: Opts) -> ExitCode {
         .volume_dir
         .clone()
         .unwrap_or_else(|| {
-            if o.real {
+            if real {
                 o.state_dir.join("volumes")
             } else {
                 kubemu_env_real::fs::temp_dir()
@@ -258,7 +270,7 @@ fn up(o: Opts) -> ExitCode {
     controllers.push(Box::new(kubemu_scheduler::Scheduler::new(env.clone())));
     // Only real pods create volume directories; removing those no
     // PersistentVolume references is the shell's (ADR 0018).
-    if o.real {
+    if real {
         controllers.push(Box::new(
             kubemu_controllers::volume::VolumeSweepController::new(Box::new(
                 kubemu_runtime::volumes::DirSweeper::new(volume_root.clone()),
@@ -285,7 +297,7 @@ fn up(o: Opts) -> ExitCode {
             }
         };
         let addr = l.local_addr().expect("bound listener has an address");
-        let proxy = match kubemu_runtime::ingress::start(env.clone(), l, o.real, rt.handle()) {
+        let proxy = match kubemu_runtime::ingress::start(env.clone(), l, real, rt.handle()) {
             Ok(p) => p,
             Err(e) => {
                 eprintln!("kubemu up: {e}");
@@ -338,14 +350,14 @@ fn up(o: Opts) -> ExitCode {
     if let Some(addr) = ingress_addr {
         eprintln!(
             "kubemu: ingress on {addr} (HTTP and HTTPS, IngressClass kubemu is the default; Ingresses of other classes are left to their controllers){}",
-            if o.real {
+            if real {
                 ""
             } else {
                 "; pods are simulated, so routed requests answer 503 naming the backend they would reach"
             }
         );
     }
-    if o.real {
+    if real {
         eprintln!(
             "kubemu: real containers on node {}-node (state in {}); not supported yet, and failing a container with CreateContainerConfigError: volumes other than emptyDir, hostPath, PersistentVolumeClaims, Secrets, ConfigMaps, downward API and projected, subPathExpr, RuntimeDefault seccomp, shareProcessNamespace",
             o.cluster,
@@ -365,7 +377,7 @@ fn up(o: Opts) -> ExitCode {
     }
     eprintln!(
         "kubemu: pod streams: kubectl logs, exec, attach and port-forward over WebSocket and SPDY; no TTYs (exec -t, attach -t) yet (ADR 0021){}",
-        if o.real {
+        if real {
             ""
         } else {
             "; under the sim executor they are synthetic: logs are lifecycle lines, exec runs a few builtins (echo, cat, true, false, hostname, sh -c 'exit N'), attach and port-forward echo"
@@ -393,6 +405,14 @@ fn up(o: Opts) -> ExitCode {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
+        Some(cmd) if args[1..].iter().any(|a| a == "-h" || a == "--help") => {
+            match cmd {
+                "up" => println!("{UP_USAGE}"),
+                "kubeconfig" => println!("{KUBECONFIG_USAGE}"),
+                _ => usage(),
+            }
+            ExitCode::SUCCESS
+        }
         Some("up") => match parse_opts(&args[1..], true) {
             Ok(o) => up(o),
             Err(e) => {
@@ -419,12 +439,18 @@ fn main() -> ExitCode {
             println!("kubemu {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
+        Some("down") => {
+            eprintln!(
+                "kubemu down: no such command; stop a cluster with Ctrl-C in its `kubemu up`, which cleans up after itself"
+            );
+            ExitCode::from(2)
+        }
         Some(cmd) => match COMMANDS.iter().find(|(name, ..)| *name == cmd) {
-            Some((_, _, milestone)) => {
+            Some((_, _, milestone)) if !milestone.is_empty() => {
                 eprintln!("kubemu {cmd}: not implemented yet (planned for {milestone})");
                 ExitCode::from(64)
             }
-            None => {
+            _ => {
                 eprintln!("kubemu: unknown command {cmd:?}\n");
                 usage();
                 ExitCode::from(2)

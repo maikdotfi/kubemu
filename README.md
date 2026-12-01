@@ -4,6 +4,8 @@
 
 > **Status: M0–M2 are done.** The T0 and T1 resources are served, and the reference chart (PostgREST, Postgres with a PVC, an Ingress) installs with Helm under `kubemu up --executor real` and serves traffic through the ingress in CI, within the §4.4 budgets. Next is M3, starting with server-side apply: Helm 4's default `helm install` and `kubectl apply --server-side` fail without it. Turso is deprioritised until after M5 (§12). Known gaps are in §12.1, open action items in §12.2.
 
+**Using it:** [`docs/quickstart.md`](docs/quickstart.md) goes from nothing to `curl`ing a web app through an Ingress.
+
 **Developing**
 ```sh
 mise install            # Go (oracle), kubectl, helm, kind. Rust comes from rust-toolchain.toml via rustup.

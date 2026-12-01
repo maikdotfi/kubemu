@@ -115,9 +115,19 @@ fn empty_cluster(env: &Env, kubemu: &Path, runs: usize) -> Result<Vec<Metric>, S
     let mut rss = Vec::new();
     for _ in 0..runs {
         let start = env.clock.now();
-        let mut child =
-            process::spawn_stderr_piped(kubemu, &["up", "--port", "0", "--cluster", "bench"])
-                .map_err(|e| format!("cannot start {}: {e}", kubemu.display()))?;
+        let mut child = process::spawn_stderr_piped(
+            kubemu,
+            &[
+                "up",
+                "--executor",
+                "sim",
+                "--port",
+                "0",
+                "--cluster",
+                "bench",
+            ],
+        )
+        .map_err(|e| format!("cannot start {}: {e}", kubemu.display()))?;
         // Held until the kill: a closed pipe would fail kubemu's later writes.
         let mut stderr = child.stderr.take().map(BufReader::new);
         let measured = wait_ready(stderr.as_mut()).map(|_| {
