@@ -66,6 +66,8 @@ warm_cargo() {
   cargo clippy --workspace --all-targets --locked -q
 }
 
+# `ip`, which the real-pods and privileged checks run.
+step "iproute2" bash -c 'command -v ip >/dev/null || sudo apt-get install -y -q iproute2'
 step "rustup" install_rustup
 step "rust toolchain" install_rust_toolchain
 step "mise" install_mise
