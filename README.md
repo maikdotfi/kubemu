@@ -2,7 +2,7 @@
 
 > **kubemu** (pronounced *kube emu*) is a single Rust binary that emulates enough of Kubernetes to deploy and test real workloads (app, database, ingress, operators) across multiple clusters, in CI or locally. It uses a fraction of the resources of kind/k3s, and seeded fault injection is a first-class feature.
 
-> **Status: M0–M2 are done.** The T0 and T1 resources are served, and the reference chart (PostgREST, Postgres with a PVC, an Ingress) installs with Helm under `kubemu up --executor real` and serves traffic through the ingress in CI, within the §4.4 budgets. Next is M3, which needs ADR 0006 (Turso boundary) signed off first (§14). Known gaps are in §12.1, open action items in §12.2.
+> **Status: M0–M2 are done.** The T0 and T1 resources are served, and the reference chart (PostgREST, Postgres with a PVC, an Ingress) installs with Helm under `kubemu up --executor real` and serves traffic through the ingress in CI, within the §4.4 budgets. Next is M3, starting with server-side apply: Helm 4's default `helm install` and `kubectl apply --server-side` fail without it. Turso is deprioritised until after M5 (§12). Known gaps are in §12.1, open action items in §12.2.
 
 **Developing**
 ```sh
@@ -265,9 +265,10 @@ M0 (skeleton), M1 (API core, T0) and M2 (real workloads, T1) are done. What they
 
 | Milestone | Scope | Exit criteria |
 |---|---|---|
-| **M3: Turso + operators (T2)** | Turso Postgres + SQLite, `Database` CRD, image substitution, CRDs, SSA, webhooks | Reference app on Turso; cert-manager + CloudNativePG corpus green; SSA fuzz green |
+| **M3: Server-side apply + operators (T2)** | SSA with managed fields first, then CRDs, webhooks | Reference chart installs with Helm 4's defaults (no `--server-side=false`); `kubectl apply --server-side` works; cert-manager + CloudNativePG corpus green; SSA fuzz green |
 | **M4: Snapshots + faults (L1)** | Snapshot/fork, `FaultSchedule`, all injection points, replay, reports | Scenario fork < budget; fault replay identical across runs; example BDD suite with chaos |
 | **M5: Multi-cluster + T3** | Cross-cluster networking/partitions, RBAC, NetworkPolicy, StorageClass | Multi-cluster failover example; RBAC conformance subset |
+| **Turso (deprioritised, after M5)** | Turso Postgres + SQLite, `Database` CRD, image substitution | Reference app on Turso |
 | **M6: Public alpha** | Docs, GitHub Action, helpers, published compatibility dashboard | External users run it in CI |
 | **Research tracks** | L2 workload determinism, lazy pulling, object-storage-backed snapshots and volumes | Spikes with ADRs |
 
@@ -326,9 +327,9 @@ Each is a deliberate deferral unless it says otherwise.
 From the 2026-11-28 project review. Remove them here as they land.
 
 - [ ] **Flaky bench RSS gate.** RSS is now gated by budget only and reported against the baseline (after `d1e6969` hit 5.445 MiB on CI against a 4.109 baseline from another machine). Done when 10 runs in a row on `main` pass the bench job.
-- [ ] **Default CIDRs collide across processes.** `ClusterNetwork::default_for(n)` counts clusters per process, so every `kubemu up` gives its first cluster `10.64.0.0/16` and `10.128.0.0/16`, and a second one with the defaults fails at startup with a hint to pass `--pod-cidr`/`--service-cidr`. Bridge names and cleanup are already per PID. Make default CIDRs unique per host.
+- [ ] **Default CIDRs collide across processes.** `ClusterNetwork::default_for(n)` counts clusters per process, so every `kubemu up` gives its first cluster `10.64.0.0/16` and `10.128.0.0/16`, and a second one with the defaults fails at startup with a hint to pass `--pod-cidr`/`--service-cidr`. Bridge names and cleanup are already per PID. Make default CIDRs unique per host. (#22)
 - [ ] **Forks share their parent's CIDRs** and IPs (`Api::fork_cluster`). With bridges on the host (forks in M4) the same subnet sits on two bridges. Decide whether each cluster's bridge and proxy live in their own netns or forks re-address, as an ADR 0003 amendment.
-- [ ] **ADRs:** 0006 (Turso boundary) before M3; 0009 (license and naming) before M6 (§14).
+- [ ] **ADRs:** 0006 (Turso boundary) before the Turso milestone; 0009 (license and naming) before M6 (§14).
 
 ## 13. Risks and mitigations
 
@@ -349,7 +350,7 @@ ADRs live in [`docs/adr/`](docs/adr/); the accepted ones there cover M0–M2. Th
 
 | # | Decision | Status | Needed by |
 |---|---|---|---|
-| [0006](docs/adr/0006-turso-boundary.md) | Turso integration boundary: in-process API, connection model, how substitution is declared | Proposed, not written | M3 |
+| [0006](docs/adr/0006-turso-boundary.md) | Turso integration boundary: in-process API, connection model, how substitution is declared | Proposed, not written | Turso (after M5) |
 | [0009](docs/adr/0009-license-and-naming.md) | License and naming (check that "kubemu" is free on crates.io and GitHub) | Proposed, not written | M6 |
 ---
 
