@@ -94,6 +94,10 @@ pub struct ContainerRuntime {
     pub id: String,
     pub attempt: u32,
     pub state: ContainerState,
+    /// The image it runs, as the kubelet's `imageID` reports it
+    /// (`<registry>/<repository>@<digest>`); empty until the image is
+    /// present, and always under the sim, which pulls nothing.
+    pub image_id: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

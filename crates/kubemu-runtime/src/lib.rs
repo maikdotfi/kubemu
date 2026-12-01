@@ -199,6 +199,8 @@ struct Ctr {
     attempt: u32,
     state: ContainerState,
     pidfd: Option<Arc<OwnedFd>>,
+    /// `imageID`, once the image is present.
+    image_id: String,
     /// Image pull and start still in flight.
     creating: bool,
     /// A stop that arrived while creating.
@@ -482,6 +484,12 @@ impl Inner {
                 return self.set_waiting(&uid, &name, attempt, "ErrImagePull", e.to_string());
             }
         };
+        if let Some(c) = ctr(&mut self.lock(), &uid, &name, attempt) {
+            // What the kubelet reports: the reference's repository at the
+            // digest it resolved to.
+            let r = &img.reference;
+            c.image_id = format!("{}/{}@{}", r.registry, r.repository, img.repo_digest);
+        }
         let tlog = cdir.join("termination-log");
         let _ = fs::write(&tlog, b"");
         let paths = spec::Paths {
@@ -1036,6 +1044,7 @@ impl WorkloadExecutor for RealExecutor {
                     message: String::new(),
                 },
                 pidfd: None,
+                image_id: String::new(),
                 creating: true,
                 stop: None,
                 stopping: false,
@@ -1158,6 +1167,7 @@ impl WorkloadExecutor for RealExecutor {
                             id: c.id.clone(),
                             attempt: c.attempt,
                             state: c.state.clone(),
+                            image_id: c.image_id.clone(),
                         };
                         (n.clone(), rt)
                     })

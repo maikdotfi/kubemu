@@ -1075,7 +1075,7 @@ impl Kubelet {
             let mut v = json!({
                 "name": name,
                 "image": c["image"],
-                "imageID": "",
+                "imageID": rt.map_or("", |rt| rt.image_id.as_str()),
                 "ready": ready,
                 "started": running && (ctr.started || (init && !sidecar)),
                 "restartCount": ctr.restart_count(),

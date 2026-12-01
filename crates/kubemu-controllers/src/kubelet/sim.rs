@@ -390,6 +390,7 @@ impl WorkloadExecutor for SimExecutor {
                             id: c.id.clone(),
                             attempt: c.attempt,
                             state: c.state(now),
+                            image_id: String::new(),
                         };
                         (n.clone(), rt)
                     })

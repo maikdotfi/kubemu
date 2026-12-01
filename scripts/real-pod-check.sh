@@ -194,6 +194,8 @@ YAML
 wait_for 120 "once Running and Ready" is once '{.status.phase}/{.status.containerStatuses[0].ready}' Running/true
 wait_for 30 "once Succeeded" is once '{.status.phase}' Succeeded
 expect "$(jp once '{.status.containerStatuses[0].state.terminated.exitCode}')" 0 "once exit code"
+image_id=$(jp once '{.status.containerStatuses[0].imageID}')
+grep -Eqx 'ghcr\.io/containerd/busybox@sha256:[0-9a-f]{64}' <<<"$image_id" || fail "once imageID: $image_id"
 logs=$(cat "$state"/clusters/real/logs/default_once_*/main/0.log)
 grep -Eq '^[0-9T:.-]+Z stdout F hello from once$' <<<"$logs" || fail "stdout in the CRI log: $logs"
 grep -Eq '^[0-9T:.-]+Z stderr F bye$' <<<"$logs" || fail "stderr in the CRI log: $logs"
