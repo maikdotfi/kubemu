@@ -430,7 +430,7 @@ fn remove(dir: &Path, root: &Path, ids: &Value, cgroup: &Path) {
 }
 
 /// Removes a cgroup tree bottom-up (its processes are gone).
-fn remove_cgroups(dir: &Path) {
+pub(crate) fn remove_cgroups(dir: &Path) {
     let Ok(names) = fs::read_dir_names(dir) else {
         return;
     };

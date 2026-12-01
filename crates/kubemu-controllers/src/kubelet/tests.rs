@@ -607,3 +607,78 @@ fn config_refs_gate_containers_and_updates_reach_files() {
         json!([{"name": "K", "value": "v1"}])
     );
 }
+
+#[test]
+fn pull_secrets_gate_private_images_and_failed_pulls_back_off() {
+    let mut n = Node::new(5, "10.244.0.0/24");
+    n.run(S);
+    let image = format!("{SIM_PRIVATE_REGISTRY}/app:1");
+    let spec = json!({"containers": [{"name": "c", "image": image}],
+        "imagePullSecrets": [{"name": "gone"}, {"name": "opaque"}, {"name": "pull"}]});
+    // An Opaque Secret with the right key does not count, as upstream.
+    let cfg = |host: &str| {
+        kubemu_api::base64::encode(
+            format!(r#"{{"auths":{{"https://{host}/v1/":{{"auth":"YTpi"}}}}}}"#).as_bytes(),
+        )
+    };
+    let secret = |name: &str, ty: &str, data: String| json!({"metadata": {"name": name}, "type": ty, "data": {".dockerconfigjson": data}});
+    let post = |n: &mut Node, s: Value| {
+        let r = HttpRequest::new("POST", "/api/v1/namespaces/default/secrets").json(&s);
+        assert_eq!(n.api.handle("c", &r).status(), 201);
+    };
+    post(
+        &mut n,
+        secret("opaque", "Opaque", cfg(SIM_PRIVATE_REGISTRY)),
+    );
+    n.create("p", spec, json!({}));
+    let mut seen = Vec::new();
+    n.run_with(15 * S, |n| {
+        let p = n.pod("p");
+        let w = &cs(&p, "containerStatuses", "c")["state"]["waiting"];
+        if let Some(r) = w["reason"].as_str()
+            && seen.last().is_none_or(|(l, _)| l != r)
+        {
+            seen.push((r.to_owned(), n.secs()));
+        }
+    });
+    let reasons: Vec<&str> = seen.iter().map(|(r, _)| r.as_str()).collect();
+    // ErrImagePull, back-off, the retry 10 s later fails again.
+    assert_eq!(
+        reasons[..5],
+        [
+            "ContainerCreating",
+            "ErrImagePull",
+            "ImagePullBackOff",
+            "ContainerCreating",
+            "ErrImagePull"
+        ],
+        "{seen:?}"
+    );
+    let retry = seen[3].1 - seen[1].1;
+    assert!((10.0..11.0).contains(&retry), "{seen:?}");
+    let p = n.pod("p");
+    assert_eq!(cs(&p, "containerStatuses", "c")["restartCount"], 0);
+
+    // A secret for another registry does not help; one for this does,
+    // at the next retry (20 s after the second failure).
+    post(
+        &mut n,
+        secret("pull", "kubernetes.io/dockerconfigjson", cfg("ghcr.io")),
+    );
+    n.run(25 * S);
+    assert_eq!(n.pod("p")["status"]["phase"], "Pending");
+    let r = HttpRequest::new("DELETE", "/api/v1/namespaces/default/secrets/pull");
+    assert_eq!(n.api.handle("c", &r).status(), 200);
+    post(
+        &mut n,
+        secret(
+            "pull",
+            "kubernetes.io/dockerconfigjson",
+            cfg(SIM_PRIVATE_REGISTRY),
+        ),
+    );
+    n.run(80 * S);
+    let p = n.pod("p");
+    assert_eq!(p["status"]["phase"], "Running", "{}", p["status"]);
+    assert_eq!(cs(&p, "containerStatuses", "c")["restartCount"], 0);
+}

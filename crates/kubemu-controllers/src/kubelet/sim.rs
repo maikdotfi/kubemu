@@ -20,6 +20,10 @@
 //!   (`"web:readiness,web:postStart"`; kinds as in
 //!   [`HandlerKind::as_str`]).
 //!
+//! - Images on [`SIM_PRIVATE_REGISTRY`] need a pull secret: a start
+//!   whose pull secrets have no entry for that host waits with
+//!   `ErrImagePull` after 1 ms (starting the attempt again retries). Other
+//!   images always pull.
 //! - Resolved volume files and containers (ADR 0020) are kept in a
 //!   [`SimRecord`], which DST reads to check that updates reach files.
 //!
@@ -47,6 +51,25 @@ pub const SIM_EXIT_PREFIX: &str = "kubemu.dev/sim-exit.";
 pub const SIM_IGNORE_SIGTERM: &str = "kubemu.dev/sim-ignore-sigterm";
 /// Handlers that fail, as `<container>:<kind>`, comma-separated.
 pub const SIM_FAIL_HANDLERS: &str = "kubemu.dev/sim-fail-handlers";
+/// The registry whose images pull only with a pull secret for it.
+pub const SIM_PRIVATE_REGISTRY: &str = "private.kubemu.test";
+
+/// Whether a Docker config (`.dockerconfigjson`, or `.dockercfg` without
+/// the `auths` wrapper) has an entry for `host`, its keys read as URLs or
+/// hosts as the real executor does.
+pub fn docker_config_has(config: &[u8], host: &str) -> bool {
+    let Ok(v) = serde_json::from_slice::<Value>(config) else {
+        return false;
+    };
+    let auths = v.get("auths").unwrap_or(&v);
+    auths.as_object().into_iter().flatten().any(|(k, _)| {
+        let k = k
+            .strip_prefix("https://")
+            .or_else(|| k.strip_prefix("http://"))
+            .unwrap_or(k);
+        k.split('/').next() == Some(host)
+    })
+}
 
 const TICK: Duration = Duration::from_millis(1);
 
@@ -61,13 +84,16 @@ struct SimContainer {
     running_at: MonoTime,
     /// When it exits, with code and reason.
     exit: Option<(MonoTime, i64)>,
+    /// Its image pull fails (at `running_at`) with this message.
+    pull_error: Option<String>,
 }
 
 impl SimContainer {
     fn state(&self, now: MonoTime) -> ContainerState {
         match self.exit {
             Some((at, code)) if now >= at => ContainerState::Exited {
-                started_at: (at >= self.running_at).then_some(self.running_at),
+                started_at: (at >= self.running_at && self.pull_error.is_none())
+                    .then_some(self.running_at),
                 finished_at: at,
                 exit_code: code,
                 reason: if code == 0 { "Completed" } else { "Error" }.to_owned(),
@@ -75,6 +101,10 @@ impl SimContainer {
             _ if now < self.running_at => ContainerState::Waiting {
                 reason: "ContainerCreating".into(),
                 message: String::new(),
+            },
+            _ if self.pull_error.is_some() => ContainerState::Waiting {
+                reason: "ErrImagePull".into(),
+                message: self.pull_error.clone().unwrap_or_default(),
             },
             _ => ContainerState::Running {
                 started_at: self.running_at,
@@ -196,17 +226,52 @@ impl WorkloadExecutor for SimExecutor {
         self.pods.insert(uid.to_owned(), p);
     }
 
-    fn start_container(&mut self, pod_uid: &str, container: &Value, attempt: u32) {
+    fn start_container(
+        &mut self,
+        pod_uid: &str,
+        container: &Value,
+        attempt: u32,
+        pull_secrets: &[Vec<u8>],
+    ) {
         let now = self.now();
         let name = container["name"].as_str().unwrap_or("").to_owned();
         let Some(p) = self.pods.get(pod_uid) else {
             return;
         };
+        let retry = |c: &SimContainer| {
+            c.attempt == attempt
+                && c.exit.is_none()
+                && c.pull_error.is_some()
+                && now >= c.running_at
+        };
         if now < p.ready_at
             || p.containers
                 .get(&name)
-                .is_some_and(|c| c.attempt >= attempt)
+                .is_some_and(|c| c.attempt >= attempt && !retry(c))
         {
+            return;
+        }
+        let image = container["image"].as_str().unwrap_or("");
+        let private = image
+            .strip_prefix(SIM_PRIVATE_REGISTRY)
+            .is_some_and(|rest| rest.starts_with('/'));
+        if private
+            && !pull_secrets
+                .iter()
+                .any(|c| docker_config_has(c, SIM_PRIVATE_REGISTRY))
+        {
+            let c = SimContainer {
+                id: format!("{}-{name}-{attempt}", &pod_uid[..pod_uid.len().min(8)]),
+                attempt,
+                running_at: after(now, TICK),
+                exit: None,
+                pull_error: Some(format!(
+                    "failed to pull image {image:?}: {SIM_PRIVATE_REGISTRY}: unauthorized"
+                )),
+            };
+            if let Some(p) = self.pods.get_mut(pod_uid) {
+                p.containers.insert(name, c);
+            }
             return;
         }
         let is_init = p.init.contains(&name);
@@ -239,6 +304,7 @@ impl WorkloadExecutor for SimExecutor {
             attempt,
             running_at,
             exit,
+            pull_error: None,
         };
         if let Some(p) = self.pods.get_mut(pod_uid) {
             p.containers.insert(name.clone(), c);

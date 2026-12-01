@@ -71,7 +71,8 @@ use executor::{
     SandboxState, Volumes, WorkloadExecutor,
 };
 pub use sim::{
-    SIM_EXIT_CODE, SIM_EXIT_PREFIX, SIM_FAIL_HANDLERS, SIM_IGNORE_SIGTERM, SimExecutor, SimRecord,
+    SIM_EXIT_CODE, SIM_EXIT_PREFIX, SIM_FAIL_HANDLERS, SIM_IGNORE_SIGTERM, SIM_PRIVATE_REGISTRY,
+    SimExecutor, SimRecord,
 };
 
 /// A node's IP (its `InternalIP`, pods' `hostIP`): the first host of its
@@ -173,6 +174,11 @@ struct Ctr {
     killing: bool,
     /// Why the next attempt cannot be created (`CreateContainerConfigError`).
     config_error: Option<String>,
+    /// Upstream's image pull back-off for this container's image.
+    pull_backoff: Option<Backoff>,
+    /// The current attempt's pull failed: when the kubelet saw it, when
+    /// it retries, and the error (`ImagePullBackOff`).
+    pull_wait: Option<(MonoTime, MonoTime, String)>,
 }
 
 impl Ctr {
@@ -284,6 +290,8 @@ struct Round<'a> {
     /// The current pod's containers with env and arguments resolved, or
     /// why not (ADR 0020).
     resolved: BTreeMap<String, Result<Value, String>>,
+    /// The current pod's image pull secrets' Docker configs.
+    pull_secrets: Vec<Vec<u8>>,
 }
 
 impl Round<'_> {
@@ -291,19 +299,28 @@ impl Round<'_> {
         self.wake = Some(self.wake.map_or(t, |w| w.min(t)));
     }
 
-    /// Starts the next attempt of `c`, remembering how the last one ended.
-    fn start(&mut self, uid: &str, c: &Value, ctr: &mut Ctr, last: Option<&ContainerRuntime>) {
+    /// `c` with env and arguments resolved, or `None` with
+    /// `ctr.config_error` set and a retry in a second, as the kubelet's
+    /// pod worker does.
+    fn spec(&mut self, c: &Value, ctr: &mut Ctr) -> Option<Value> {
         let spec = match self.resolved.get(c["name"].as_str().unwrap_or("")) {
             Some(Ok(v)) => v.clone(),
             Some(Err(e)) => {
-                // Retried every second, as the kubelet's pod worker does.
                 ctr.config_error = Some(e.clone());
                 self.wake_at(after(self.now, Duration::from_secs(1)));
-                return;
+                return None;
             }
             None => c.clone(),
         };
         ctr.config_error = None;
+        Some(spec)
+    }
+
+    /// Starts the next attempt of `c`, remembering how the last one ended.
+    fn start(&mut self, uid: &str, c: &Value, ctr: &mut Ctr, last: Option<&ContainerRuntime>) {
+        let Some(spec) = self.spec(c, ctr) else {
+            return;
+        };
         if let Some(rt) = last.filter(|rt| rt.attempt == ctr.attempt && ctr.attempt > 0) {
             ctr.last_terminated = json!({"terminated": self.terminated(&rt.state, &rt.id)});
         }
@@ -314,7 +331,55 @@ impl Round<'_> {
         ctr.post_start = Hook::Pending;
         ctr.probes = [Probe::default(); 3];
         ctr.killing = false;
-        self.exec.start_container(uid, &spec, ctr.attempt);
+        ctr.pull_wait = None;
+        self.exec
+            .start_container(uid, &spec, ctr.attempt, &self.pull_secrets);
+    }
+
+    /// Retries the current attempt of `c` if its image pull failed, once
+    /// upstream's image back-off (10 s doubling to 5 min, per container
+    /// here, per image and pod upstream) has passed.
+    fn retry_pull(&mut self, uid: &str, c: &Value, ctr: &mut Ctr, rt: &ContainerRuntime) {
+        let ContainerState::Waiting { reason, message } = &rt.state else {
+            return;
+        };
+        if reason != "ErrImagePull" {
+            return;
+        }
+        let until = match &ctr.pull_wait {
+            Some((seen, until, _)) => {
+                // The round after the failure shows the back-off.
+                let shown = after(*seen, Duration::from_secs(1));
+                if self.now < shown {
+                    self.wake_at(shown);
+                }
+                *until
+            }
+            None => {
+                let live = ctr
+                    .pull_backoff
+                    .filter(|b| self.now.saturating_since(b.last_update) <= 2 * BACKOFF_MAX);
+                let delay = live.map_or(BACKOFF_INITIAL, |b| (2 * b.delay).min(BACKOFF_MAX));
+                ctr.pull_backoff = Some(Backoff {
+                    delay,
+                    last_update: self.now,
+                });
+                let until = after(self.now, delay);
+                ctr.pull_wait = Some((self.now, until, message.clone()));
+                self.wake_at(after(self.now, Duration::from_secs(1)));
+                until
+            }
+        };
+        if self.now < until {
+            self.wake_at(until);
+            return;
+        }
+        let Some(spec) = self.spec(c, ctr) else {
+            return;
+        };
+        ctr.pull_wait = None;
+        self.exec
+            .start_container(uid, &spec, ctr.attempt, &self.pull_secrets);
     }
 
     fn kill(&mut self, uid: &str, name: &str, ctr: &mut Ctr, grace: Duration) {
@@ -740,7 +805,12 @@ fn run_containers(r: &mut Round<'_>, state: &mut PodState, pod: &Value, prt: &Po
             let rt = current(prt, name, ctr);
             match rt.map(|rt| &rt.state) {
                 None if ctr.attempt == 0 => r.start(uid, c, ctr, None),
-                None | Some(ContainerState::Waiting { .. }) => {}
+                None => {}
+                Some(ContainerState::Waiting { .. }) => {
+                    if let Some(rt) = rt {
+                        r.retry_pull(uid, c, ctr, rt);
+                    }
+                }
                 Some(ContainerState::Running { started_at }) => {
                     if is_sidecar(c) {
                         manage_running(r, uid, c, ctr, *started_at, pod_grace);
@@ -776,7 +846,13 @@ fn run_containers(r: &mut Round<'_>, state: &mut PodState, pod: &Value, prt: &Po
                 r.start(uid, c, ctr, None);
                 finished = false;
             }
-            None | Some(ContainerState::Waiting { .. }) => finished = false,
+            None => finished = false,
+            Some(ContainerState::Waiting { .. }) => {
+                if let Some(rt) = rt {
+                    r.retry_pull(uid, c, ctr, rt);
+                }
+                finished = false;
+            }
             Some(ContainerState::Running { started_at }) => {
                 manage_running(r, uid, c, ctr, *started_at, pod_grace);
                 finished = false;
@@ -814,7 +890,12 @@ fn run_containers(r: &mut Round<'_>, state: &mut PodState, pod: &Value, prt: &Po
                     restart(r, uid, c, ctr, rt);
                 }
             }
-            None | Some(ContainerState::Waiting { .. }) => {}
+            Some(ContainerState::Waiting { .. }) => {
+                if let Some(rt) = rt {
+                    r.retry_pull(uid, c, ctr, rt);
+                }
+            }
+            None => {}
         }
     }
 }
@@ -963,7 +1044,19 @@ impl Kubelet {
                     };
                     (waiting("CreateContainerConfigError", msg), last)
                 }
-                (_, Some(rt)) => (r.state(&rt.state, &rt.id), ctr.last_terminated.clone()),
+                (_, Some(rt)) => match &ctr.pull_wait {
+                    // The failure shows as `ErrImagePull` once, then as
+                    // back-off until the retry.
+                    Some((seen, _, err)) if r.now > *seen => {
+                        let msg =
+                            format!("Back-off pulling image {}: ErrImagePull: {err}", c["image"]);
+                        (
+                            waiting("ImagePullBackOff", &msg),
+                            ctr.last_terminated.clone(),
+                        )
+                    }
+                    _ => (r.state(&rt.state, &rt.id), ctr.last_terminated.clone()),
+                },
                 (_, None) => {
                     let reason = if initialized || (init && ctr.attempt > 0) {
                         "ContainerCreating"
@@ -1242,8 +1335,10 @@ impl Kubelet {
                             (name, config::resolve_container(&cx, c))
                         })
                         .collect();
+                    r.pull_secrets = config::pull_secrets(&cx);
                     run_containers(r, state, pod, prt);
                     r.resolved.clear();
+                    r.pull_secrets.clear();
                 }
             }
         }
@@ -1384,6 +1479,7 @@ impl Controller for Kubelet {
             wake: None,
             pod_cidr: node_cidr,
             resolved: BTreeMap::new(),
+            pull_secrets: Vec::new(),
         };
         let alloc = allocatable();
         for p in mine {

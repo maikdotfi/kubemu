@@ -201,7 +201,8 @@ impl Api {
     }
 
     /// ServiceAccount admission for pod creates: the ServiceAccount must
-    /// exist, and unless automounting is off, every container mounts a
+    /// exist, a pod without `imagePullSecrets` gets the ServiceAccount's,
+    /// and unless automounting is off, every container mounts a
     /// `kube-api-access-*` projected volume (ADR 0020). Upstream waits up
     /// to a second or two for a missing `default` ServiceAccount, which its
     /// controller is about to create; kubemu cannot wait inside a request,
@@ -228,6 +229,17 @@ impl Api {
                     ctx.ns()
                 ),
             ));
+        }
+        // A pod without pull secrets gets its ServiceAccount's.
+        let has_pull_secrets = obj["spec"]["imagePullSecrets"]
+            .as_array()
+            .is_some_and(|a| !a.is_empty());
+        if let Some(refs) = sa.as_ref().and_then(|sa| sa["imagePullSecrets"].as_array())
+            && !refs.is_empty()
+            && !has_pull_secrets
+        {
+            let refs: Vec<Value> = refs.iter().map(|r| json!({"name": r["name"]})).collect();
+            obj["spec"]["imagePullSecrets"] = json!(refs);
         }
         let automount = obj["spec"]["automountServiceAccountToken"]
             .as_bool()

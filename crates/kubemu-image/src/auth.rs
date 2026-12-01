@@ -159,6 +159,20 @@ pub fn credentials_from_docker_config(
     }))
 }
 
+/// The credentials for `image`'s registry in `configs` (the Docker
+/// configs of a pod's pull secrets, in order), as the kubelet's keyring
+/// lookup: every match, to be tried in turn; none means an anonymous pull.
+/// A config that cannot be read fails the pull, as upstream's
+/// `MakeDockerKeyring`.
+pub fn pull_credentials(image: &str, configs: &[Vec<u8>]) -> Result<Vec<Credentials>, String> {
+    let registry = crate::Reference::parse(image)?.registry;
+    let mut out = Vec::new();
+    for c in configs {
+        out.extend(credentials_from_docker_config(c, &registry)?);
+    }
+    Ok(out)
+}
+
 fn config_host(key: &str) -> &str {
     let k = key
         .strip_prefix("https://")
@@ -305,6 +319,25 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!((q.username.as_str(), q.password.as_str()), ("a", "b"));
+    }
+
+    #[test]
+    fn pull_credentials_in_order() {
+        let a = br#"{"auths":{"ghcr.io":{"username":"a","password":"1"}}}"#.to_vec();
+        let b = br#"{"auths":{"docker.io":{"username":"b","password":"2"}}}"#.to_vec();
+        let c = br#"{"ghcr.io":{"username":"c","password":"3"}}"#.to_vec();
+        let names = |image, cfgs: &[Vec<u8>]| -> Vec<String> {
+            pull_credentials(image, cfgs)
+                .unwrap()
+                .into_iter()
+                .map(|c| c.username)
+                .collect()
+        };
+        let all = [a.clone(), b.clone(), c.clone()];
+        assert_eq!(names("ghcr.io/x/y:1", &all), ["a", "c"]);
+        assert_eq!(names("busybox", &all), ["b"]);
+        assert!(names("quay.io/x", &all).is_empty());
+        assert!(pull_credentials("ghcr.io/x", &[b"nope".to_vec()]).is_err());
     }
 
     #[test]

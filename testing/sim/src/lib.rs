@@ -725,6 +725,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         let m = managers.get_mut(c).expect("manager exists");
         // Settle, change every ConfigMap the pods mount (ADR 0020: the
         // update must reach their files), then settle again.
+        create_pull_secrets(&mut sim, c);
         for round in 0..2 {
             if round == 1 {
                 touch_configmaps(&mut sim, c);
@@ -1390,6 +1391,62 @@ fn release_holds(sim: &mut Sim<'_>, c: &str) {
     }
 }
 
+/// Creates `pull-0` (credentials for the sim's private registry) and
+/// `pull-1` (for another registry) in every namespace: failed pulls must be
+/// retried and pick them up.
+fn create_pull_secrets(sim: &mut Sim<'_>, c: &str) {
+    let cfg = |host: &str| {
+        let json = format!(r#"{{"auths":{{"{host}":{{"auth":"a3ViZW11Omt1YmVtdQ=="}}}}}}"#);
+        kubemu_api::base64::encode(json.as_bytes())
+    };
+    let hosts = [kubemu_controllers::kubelet::SIM_PRIVATE_REGISTRY, "ghcr.io"];
+    for ns in NAMESPACES {
+        for (name, host) in PULL_SECRETS.iter().zip(hosts) {
+            let body = json!({"metadata": {"name": name},
+                "type": "kubernetes.io/dockerconfigjson",
+                "data": {".dockerconfigjson": cfg(host)}});
+            let p = format!("/api/v1/namespaces/{ns}/secrets");
+            sim.call(c, HttpRequest::new("POST", &p).json(&body), CREATE_OK);
+        }
+    }
+}
+
+/// Whether pod `p` waits for its private image because its pull secret has no
+/// credentials for the private registry (missing, or for another one): a
+/// pod whose secret has them must have been retried and run.
+fn pull_error_explained(sim: &mut Sim<'_>, c: &str, p: &Value) -> bool {
+    // (Mid-retry it may be `ContainerCreating` as well as `ErrImagePull`
+    // or `ImagePullBackOff`.)
+    let registry = kubemu_controllers::kubelet::SIM_PRIVATE_REGISTRY;
+    let w = &p["status"]["containerStatuses"][0]["state"]["waiting"];
+    if w.is_null()
+        || !p["spec"]["containers"][0]["image"]
+            .as_str()
+            .is_some_and(|i| i.starts_with(registry))
+    {
+        return false;
+    }
+    let Some(secret) = p["spec"]["imagePullSecrets"][0]["name"].as_str() else {
+        return false;
+    };
+    let path = format!(
+        "/api/v1/namespaces/{}/secrets/{secret}",
+        object::namespace(p)
+    );
+    let (s, obj) = sim.call(c, HttpRequest::new("GET", &path), &[200, 404]);
+    let has = s == 200
+        && obj["data"][".dockerconfigjson"]
+            .as_str()
+            .and_then(kubemu_api::base64::decode)
+            .is_some_and(|cfg| {
+                kubemu_controllers::kubelet::sim::docker_config_has(
+                    &cfg,
+                    kubemu_controllers::kubelet::SIM_PRIVATE_REGISTRY,
+                )
+            });
+    !has
+}
+
 /// Gives every live `cm-*` ConfigMap a new `v`.
 fn touch_configmaps(sim: &mut Sim<'_>, c: &str) {
     let (_, l) = sim.call(c, HttpRequest::new("GET", CMS), &[200]);
@@ -1519,7 +1576,14 @@ fn check_placement(sim: &mut Sim<'_>, c: &str) {
     sim.violations.extend(bad);
 }
 
-/// A bare pod's spec and annotations: plain, with init containers and a
+/// Pull secrets of private-registry pods: `pull-0` holds credentials for
+/// the sim's private registry, `pull-1` for another one, `pull-2` never
+/// exists. None exists before clients stop, so those pods wait in
+/// `ImagePullBackOff` until then.
+const PULL_SECRETS: [&str; 3] = ["pull-0", "pull-1", "pull-2"];
+
+/// A bare pod's spec and annotations: plain (maybe from the sim's private
+/// registry, with a pull secret), with init containers and a
 /// sidecar, with a readiness probe (failing half the time), crash-looping,
 /// or with a short grace period, a `preStop` hook and maybe a container
 /// that ignores SIGTERM.
@@ -1530,7 +1594,13 @@ fn pod_spec(sim: &Sim<'_>) -> (Value, Value) {
     ]});
     let mut ann = json!({});
     match sim.rng.below(6) {
-        0 => {}
+        0 => {
+            if let Some(secret) = PULL_SECRETS.get(sim.rng.below(4) as usize) {
+                let registry = kubemu_controllers::kubelet::SIM_PRIVATE_REGISTRY;
+                spec["containers"][0]["image"] = json!(format!("{registry}/app:1"));
+                spec["imagePullSecrets"] = json!([{"name": secret}]);
+            }
+        }
         5 => {
             // ADR 0020: env and files from the sim's ConfigMaps, which
             // clients update and delete; files must follow updates.
@@ -1796,6 +1866,7 @@ fn check_settled(sim: &mut Sim<'_>, c: &str) {
         if *plural == "pods"
             && (v["spec"]["nodeName"].is_null() || (v["status"]["phase"] != "Running" && !finished))
             && !config_error_explained(sim, c, v)
+            && !pull_error_explained(sim, c, v)
         {
             bad.push(format!("{what} not running: {}", v["status"]));
         }

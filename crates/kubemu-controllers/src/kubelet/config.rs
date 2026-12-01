@@ -110,6 +110,34 @@ fn source(cx: &PodContext<'_>, plural: &str, name: &str, binary: bool) -> Option
     Some(out)
 }
 
+/// The Docker configs of the pod's `imagePullSecrets`, in order, as
+/// upstream's `getPullSecretsForPod` and `MakeDockerKeyring`: a Secret
+/// that does not exist is skipped (upstream logs a warning and pulls
+/// without it), and one counts only with its type's key
+/// (`kubernetes.io/dockerconfigjson` and `.dockerconfigjson`,
+/// `kubernetes.io/dockercfg` and `.dockercfg`). The ServiceAccount's
+/// secrets reach `imagePullSecrets` at admission, as upstream.
+pub fn pull_secrets(cx: &PodContext<'_>) -> Vec<Vec<u8>> {
+    let refs = cx.pod["spec"]["imagePullSecrets"].as_array();
+    refs.into_iter()
+        .flatten()
+        .filter_map(|r| r["name"].as_str().filter(|n| !n.is_empty()))
+        .filter_map(|name| {
+            let obj = cx
+                .view
+                .get(res("", "secrets"), object::namespace(cx.pod), name)?;
+            let key = match obj["type"].as_str()? {
+                "kubernetes.io/dockerconfigjson" => ".dockerconfigjson",
+                "kubernetes.io/dockercfg" => ".dockercfg",
+                _ => return None,
+            };
+            obj["data"][key]
+                .as_str()
+                .and_then(kubemu_api::base64::decode)
+        })
+        .collect()
+}
+
 /// `configmap "x" not found` / `secret "x" not found`, as the kubelet's
 /// object managers say it.
 fn not_found(plural: &str, name: &str) -> String {

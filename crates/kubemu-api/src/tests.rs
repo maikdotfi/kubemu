@@ -1611,3 +1611,32 @@ fn table_output() {
     );
     assert!(next[0]["object"]["columnDefinitions"].is_null());
 }
+
+#[test]
+fn pods_get_their_service_accounts_pull_secrets() {
+    let mut t = T::new();
+    let sa = json!({"metadata": {"name": "puller"},
+        "imagePullSecrets": [{"name": "a"}, {"name": "b"}]});
+    assert_eq!(
+        t.post("/api/v1/namespaces/default/serviceaccounts", sa).0,
+        201
+    );
+    let pods = "/api/v1/namespaces/default/pods";
+    let pod = |name: &str, extra: Value| {
+        let mut p = json!({"metadata": {"name": name}, "spec": {"serviceAccountName": "puller",
+            "containers": [{"name": "c", "image": "i"}]}});
+        if !extra.is_null() {
+            p["spec"]["imagePullSecrets"] = extra;
+        }
+        p
+    };
+    let (s, p) = t.post(pods, pod("p", Value::Null));
+    assert_eq!(s, 201);
+    assert_eq!(
+        p["spec"]["imagePullSecrets"],
+        json!([{"name": "a"}, {"name": "b"}])
+    );
+    // The pod's own win, without merging.
+    let (_, q) = t.post(pods, pod("q", json!([{"name": "own"}])));
+    assert_eq!(q["spec"]["imagePullSecrets"], json!([{"name": "own"}]));
+}

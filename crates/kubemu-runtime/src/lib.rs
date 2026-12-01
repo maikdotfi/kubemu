@@ -66,7 +66,7 @@ pub struct Config {
 }
 
 impl Config {
-    fn cluster_dir(&self) -> PathBuf {
+    pub fn cluster_dir(&self) -> PathBuf {
         self.state_dir.join("clusters").join(&self.cluster)
     }
     pub fn pods_dir(&self) -> PathBuf {
@@ -114,6 +114,69 @@ pub fn check_host(cfg: &Config) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// Removes what killed kubemu processes left (README §12.3 step 5,
+/// follow-up (d)), as `network::sweep` does for links: the cgroups
+/// `kubemu-<pid>` whose PID is this process's (reused) or not a running
+/// kubemu process, after SIGKILLing what still runs in them; and this
+/// cluster directory's pod dirs (unmounting what is mounted under them)
+/// and libcontainer state, unless the kubemu that owns the directory still
+/// runs, which is an error: two processes cannot share one. Then marks
+/// the directory as this process's. The zygote's close request cleans up
+/// after a normal exit, or after the main process alone was killed; this
+/// covers both being killed. Call before the zygote starts. Returns what
+/// it removed.
+pub fn sweep(cfg: &Config) -> Result<Vec<String>, String> {
+    let own = std::process::id();
+    let stale = |pid: u32| pid == own || !kubemu_env_real::netlink::is_kubemu_process(pid);
+    let mut removed = Vec::new();
+    let root = Path::new(CGROUP_ROOT);
+    for name in fs::read_dir_names(root).unwrap_or_default() {
+        let name = name.to_string_lossy();
+        let Some(pid) = name.strip_prefix("kubemu-").and_then(|p| p.parse().ok()) else {
+            continue;
+        };
+        if !stale(pid) {
+            continue;
+        }
+        let dir = root.join(&*name);
+        if !linux::kill_cgroup_tree(&dir, Duration::from_secs(5)) {
+            return Err(format!(
+                "cannot kill the processes left in {}",
+                dir.display()
+            ));
+        }
+        worker::remove_cgroups(&dir);
+        removed.push(format!("cgroup {name}"));
+    }
+    let owner_file = cfg.cluster_dir().join("owner");
+    let owner = fs::read(&owner_file)
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok()?.trim().parse::<u32>().ok());
+    if let Some(pid) = owner.filter(|p| !stale(*p)) {
+        return Err(format!(
+            "{} belongs to a running kubemu (pid {pid}); pass another --cluster or --state-dir",
+            cfg.cluster_dir().display()
+        ));
+    }
+    let pods = cfg.pods_dir();
+    // Best effort, as the zygote's close: a zygote that outlived its main
+    // process may be removing the same files.
+    for m in linux::mounts_under(&pods) {
+        let _ = linux::unmount(&m);
+    }
+    for (what, dir) in [("pod", pods), ("container", cfg.containers_dir())] {
+        for n in fs::read_dir_names(&dir).unwrap_or_default() {
+            if fs::remove_dir_all(&dir.join(&n)).is_ok() {
+                removed.push(format!("{what} {}", n.to_string_lossy()));
+            }
+        }
+    }
+    fs::create_dir_all(&cfg.cluster_dir())
+        .and_then(|()| fs::write(&owner_file, own.to_string().as_bytes()))
+        .map_err(|e| format!("cannot write {}: {e}", owner_file.display()))?;
+    Ok(removed)
 }
 
 /// Forks the zygote (ADR 0016). Call before any thread starts.
@@ -370,7 +433,8 @@ impl Inner {
         self.changed.notify_one();
     }
 
-    /// Pulls, mounts and starts attempt `attempt` of container `c`.
+    /// Pulls (with `pull_secrets`' credentials for the image's registry),
+    /// mounts and starts attempt `attempt` of container `c`.
     async fn start(
         self: Arc<Self>,
         uid: String,
@@ -378,6 +442,7 @@ impl Inner {
         attempt: u32,
         id: String,
         prev: Option<String>,
+        pull_secrets: Vec<Vec<u8>>,
     ) {
         let name = c["name"].as_str().unwrap_or("").to_owned();
         let Some(pod) = self.lock().pods.get(&uid).map(|p| p.pod.clone()) else {
@@ -398,7 +463,7 @@ impl Inner {
         let me = Arc::clone(&self);
         let dir = cdir.clone();
         let pulled = tokio::task::spawn_blocking(move || {
-            let img = me.store.ensure(&image, policy, None)?;
+            let img = pull(&me.store, &image, policy, &pull_secrets)?;
             let rootfs = me.store.rootfs(&img, &dir)?;
             Ok::<_, kubemu_image::Error>((img, rootfs))
         })
@@ -672,6 +737,34 @@ impl Inner {
     }
 }
 
+/// Makes `image` present with the pull secrets' credentials for its
+/// registry, trying each in turn as the kubelet does (the last error
+/// wins), or anonymously when none matches.
+fn pull(
+    store: &OverlayStore,
+    image: &str,
+    policy: PullPolicy,
+    secrets: &[Vec<u8>],
+) -> Result<kubemu_image::Image, kubemu_image::Error> {
+    let creds = match kubemu_image::auth::pull_credentials(image, secrets) {
+        Ok(c) => c,
+        // An invalid name is reported by `ensure` as such.
+        Err(_) if kubemu_image::Reference::parse(image).is_err() => Vec::new(),
+        Err(e) => return Err(kubemu_image::Error::Pull(e)),
+    };
+    let mut last = None;
+    for c in &creds {
+        match store.ensure(image, policy, Some(c)) {
+            Ok(img) => return Ok(img),
+            Err(e) => last = Some(e),
+        }
+    }
+    match last {
+        Some(e) => Err(e),
+        None => store.ensure(image, policy, None),
+    }
+}
+
 fn never_started(now: MonoTime) -> ContainerState {
     ContainerState::Exited {
         started_at: None,
@@ -901,7 +994,13 @@ impl WorkloadExecutor for RealExecutor {
         });
     }
 
-    fn start_container(&mut self, pod_uid: &str, container: &Value, attempt: u32) {
+    fn start_container(
+        &mut self,
+        pod_uid: &str,
+        container: &Value,
+        attempt: u32,
+        pull_secrets: &[Vec<u8>],
+    ) {
         let name = container["name"].as_str().unwrap_or("").to_owned();
         let id = format!("{pod_uid}-{name}-{attempt}");
         let prev = {
@@ -913,13 +1012,22 @@ impl WorkloadExecutor for RealExecutor {
             else {
                 return;
             };
+            // A failed pull of this attempt is retried; nothing else.
+            let retry = |c: &Ctr| {
+                c.attempt == attempt
+                    && !c.creating
+                    && c.stop.is_none()
+                    && matches!(&c.state, ContainerState::Waiting { reason, .. } if reason == "ErrImagePull")
+            };
             if p.containers
                 .get(&name)
-                .is_some_and(|c| c.attempt >= attempt)
+                .is_some_and(|c| c.attempt >= attempt && !retry(c))
             {
                 return;
             }
-            p.ids.push(id.clone());
+            if !p.ids.contains(&id) {
+                p.ids.push(id.clone());
+            }
             let c = Ctr {
                 id: id.clone(),
                 attempt,
@@ -933,11 +1041,20 @@ impl WorkloadExecutor for RealExecutor {
                 stopping: false,
                 attach: None,
             };
-            p.containers.insert(name, c).map(|old| old.id)
+            p.containers
+                .insert(name, c)
+                .map(|old| old.id)
+                .filter(|old| *old != id)
         };
         let inner = Arc::clone(&self.inner);
-        self.rt
-            .spawn(inner.start(pod_uid.to_owned(), container.clone(), attempt, id, prev));
+        self.rt.spawn(inner.start(
+            pod_uid.to_owned(),
+            container.clone(),
+            attempt,
+            id,
+            prev,
+            pull_secrets.to_vec(),
+        ));
     }
 
     fn update_volume(&mut self, pod_uid: &str, volume: &str, files: &VolumeFiles) {

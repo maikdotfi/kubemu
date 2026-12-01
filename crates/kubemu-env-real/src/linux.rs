@@ -221,6 +221,40 @@ pub fn waitpid(pid: i32) -> io::Result<i32> {
     }
 }
 
+/// SIGKILLs every thread in the cgroup tree at `dir` (by `cgroup.threads`,
+/// which threaded cgroups have too, unlike `cgroup.kill`) until it is
+/// empty or `timeout` passed. Returns whether it is empty.
+pub fn kill_cgroup_tree(dir: &Path, timeout: Duration) -> bool {
+    fn tids(dir: &Path, out: &mut Vec<i32>) {
+        let threads = std::fs::read_to_string(dir.join("cgroup.threads")).unwrap_or_default();
+        out.extend(threads.lines().filter_map(|l| l.trim().parse::<i32>().ok()));
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                tids(&e.path(), out);
+            }
+        }
+    }
+    let step = Duration::from_millis(20);
+    let mut waited = Duration::ZERO;
+    loop {
+        let mut v = Vec::new();
+        tids(dir, &mut v);
+        if v.is_empty() {
+            return true;
+        }
+        if waited >= timeout {
+            return false;
+        }
+        for tid in v {
+            if let Some(pid) = rustix::process::Pid::from_raw(tid) {
+                let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+            }
+        }
+        std::thread::sleep(step);
+        waited += step;
+    }
+}
+
 /// Removes an empty directory (a cgroup).
 pub fn remove_dir(path: &Path) -> io::Result<()> {
     std::fs::remove_dir(path)

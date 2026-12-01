@@ -17,9 +17,13 @@
 # and `kubectl create token` (ADR 0020); pod networking (README §12.3 step 6, ADR
 # 0003): two pods reach each other by IP, a pod reaches a Service by DNS
 # name and by cluster IP, a NodePort works from the host, startup removes a
-# dead kubemu's links but not a running one's; and nothing (mounts, pod
-# dirs, cgroups, links) is left after the pods are deleted and after
-# shutdown. Ingress (README §12.3 step 8, ADR 0022): a request through the
+# dead kubemu's links but not a running one's; a pod pulling from a local
+# registry that needs Basic auth waits in ImagePullBackOff while its
+# imagePullSecret is missing and runs once it exists; a kubemu killed with
+# SIGKILL together with its zygote leaves a running container, pod dirs,
+# mounts and its cgroup, which the next start in its state dir removes
+# while a running kubemu's stay; and nothing (mounts, pod dirs, cgroups,
+# links) is left after the pods are deleted and after shutdown. Ingress (README §12.3 step 8, ADR 0022): a request through the
 # ingress host port reaches a real pod by host, by path, and over TLS
 # with the certificate from a Secret.
 set -euo pipefail
@@ -47,13 +51,20 @@ ip link add "kmu$stale" type dummy
 "$KUBEMU" up --executor real --state-dir "$state" --port 0 --cluster real \
   --ingress-port 0 --kubeconfig "$KUBECONFIG" 2>"$log" &
 pid=$!
+# This run's zygote, by PID: other kubemus on the host (a concurrent
+# reference-app check) have zygotes of their own.
+zygote_of() {
+  for _ in $(seq 40); do pgrep -x kubemu-zygote -P "$1" && return; sleep 0.05; done
+}
+zpid=$(zygote_of $pid)
 cleanup() {
   kill -INT $pid 2>/dev/null || true
   wait $pid 2>/dev/null || true
   # The zygote cleans up after the main process exits.
-  for _ in $(seq 40); do pgrep -x kubemu-zygote >/dev/null || break; sleep 0.25; done
+  for _ in $(seq 40); do [ -d "/proc/$zpid" ] || break; sleep 0.25; done
   ip link del "kmu$stale" 2>/dev/null || true
-  [ -n "${pid2:-}" ] && kill -INT "$pid2" 2>/dev/null || true
+  for p in ${pid2:-} ${pid4:-}; do kill -INT "$p" 2>/dev/null || true; done
+  [ -n "${rpid:-}" ] && kill "$rpid" 2>/dev/null || true
   rm -rf "$work"
 }
 trap 'compat_finish $?; cleanup' EXIT
@@ -424,6 +435,78 @@ wait_for 10 "the second bridge removed" gone2
 ip link show "$bridge" >/dev/null || fail "$bridge removed with the second kubemu"
 pid2=
 
+compat_scenario real-image-pull-secrets
+# A registry on loopback that needs Basic auth, serving busybox's manifest
+# from the store: the pull fails while the pod's imagePullSecret is
+# missing, and is retried with it once it exists.
+ref=$(grep -l '"manifest"' "$state"/images/refs/* | grep busybox | head -n1)
+digest=$(sed -n 's/.*"manifest":"\([^"]*\)".*/\1/p' "$ref")
+python3 scripts/basic-auth-registry.py "$state/images/blobs/sha256" "$digest" kubemu:s3cret "$work/registry.port" &
+rpid=$!
+wait_for 10 "the registry" test -s "$work/registry.port"
+registry=127.0.0.1:$(cat "$work/registry.port")
+k apply -f - <<YAML >/dev/null
+apiVersion: v1
+kind: Pod
+metadata: {name: private}
+spec:
+  imagePullSecrets: [{name: regcred}]
+  containers:
+  - {name: c, image: $registry/private/busybox:1.36, imagePullPolicy: Always, command: [sleep, "3600"]}
+YAML
+pull_failed() {
+  [[ $(jp private '{.status.containerStatuses[0].state.waiting.reason}') =~ ^(ErrImagePull|ImagePullBackOff)$ ]]
+}
+wait_for 30 "private to fail its pull without a secret" pull_failed
+jp private '{.status.containerStatuses[0].state.waiting.message}' | grep -q credentials ||
+  fail "pull error without credentials: $(jp private '{.status.containerStatuses[0].state.waiting.message}')"
+k create secret docker-registry regcred --docker-server="$registry" \
+  --docker-username=kubemu --docker-password=s3cret >/dev/null
+wait_for 60 "private Running with its pull secret" is private '{.status.phase}' Running
+k delete pod private --grace-period=1 --wait=true --timeout=30s >/dev/null
+kill $rpid; rpid=
+
+compat_scenario real-killed-kubemu-sweep
+# A kubemu and its zygote killed with SIGKILL leave a running container,
+# its pod dir, mounts and cgroup; the next kubemu in that state dir
+# removes them, and leaves the running first kubemu's cgroup alone.
+state3="$work/state3"
+up3() {
+  "$KUBEMU" up --executor real --state-dir "$state3" --port 0 --cluster killed \
+    --pod-cidr 10.92.0.0/16 --service-cidr 10.93.0.0/16 --kubeconfig "$work/kubeconfig3" 2>"$1" &
+}
+up3 "$work/up3.log"
+pid3=$!
+for _ in $(seq 100); do grep -q serving "$work/up3.log" && break; sleep 0.1; done
+grep -q serving "$work/up3.log" || { cat "$work/up3.log"; fail "the third kubemu did not start"; }
+zpid3=$(zygote_of $pid3)
+k3() { KUBECONFIG="$work/kubeconfig3" k "$@"; }
+k3 run doomed --image=$IMAGE --restart=Never -- sleep 3600 >/dev/null
+doomed_running() { [ "$(k3 get pod doomed -o jsonpath='{.status.phase}')" = Running ]; }
+wait_for 60 "doomed Running" doomed_running
+kill -KILL $pid3 $zpid3
+wait $pid3 2>/dev/null || true
+cg3=/sys/fs/cgroup/kubemu-$pid3
+ctr3=$(find "$cg3" -name cgroup.threads -exec cat {} + | head -n1)
+[ -n "$ctr3" ] && kill -0 "$ctr3" || fail "no container left running in $cg3 after SIGKILL"
+[ -n "$(ls "$state3/clusters/killed/pods")" ] || fail "no pod dir left after SIGKILL"
+grep -q " $state3/" /proc/self/mountinfo || fail "no mount left under $state3 after SIGKILL"
+up3 "$work/up4.log"
+pid4=$!
+for _ in $(seq 100); do grep -q serving "$work/up4.log" && break; sleep 0.1; done
+grep -q serving "$work/up4.log" || { cat "$work/up4.log"; fail "kubemu did not start after a killed one"; }
+grep -q "removed leftovers of killed kubemu processes: .*cgroup kubemu-$pid3" "$work/up4.log" ||
+  { cat "$work/up4.log"; fail "startup did not report the killed kubemu's leftovers"; }
+[ ! -d "$cg3" ] || fail "$cg3 left after the next start"
+! kill -0 "$ctr3" 2>/dev/null || fail "container process $ctr3 still runs"
+[ -z "$(ls "$state3/clusters/killed/pods")" ] || fail "pod dirs left after the next start"
+! grep -q " $state3/clusters/killed/pods" /proc/self/mountinfo || fail "mounts left under $state3"
+! ip -o link show | grep -q "kmu${pid3}[: v@]" || fail "links kmu$pid3* left"
+[ -d "/sys/fs/cgroup/kubemu-$pid" ] || fail "the sweep removed the running kubemu's cgroup"
+k get pod echo >/dev/null || fail "the first kubemu stopped answering"
+kill -INT $pid4; wait $pid4 || true
+pid4=
+
 compat_scenario real-pod-termination
 # stubborn ignores SIGTERM: the delete ends with SIGKILL after the 3 s grace.
 start=$(date +%s)
@@ -443,6 +526,6 @@ wait $pid || true
 [ -z "$(ls -d /sys/fs/cgroup/kubemu-$pid 2>/dev/null)" ] || fail "cgroup kubemu-$pid left"
 no_links() { ! ip -o link show | grep -q "kmu${pid}[: v@]"; }
 wait_for 10 "links kmu$pid* removed after shutdown" no_links
-zygote_gone() { ! pgrep -x kubemu-zygote; }
+zygote_gone() { [ ! -d "/proc/$zpid" ]; }
 wait_for 10 "the zygote to exit after shutdown" zygote_gone
-echo "real pod check passed: run to completion, exit codes, logs, kubectl logs/exec/attach/port-forward, probes, emptyDir, config env and volumes with updates, tokens, SIGKILL after grace, pod IPs, Service by DNS and cluster IP, NodePort, ingress by host, path and TLS, concurrent kubemus, cleanup"
+echo "real pod check passed: run to completion, exit codes, logs, kubectl logs/exec/attach/port-forward, probes, emptyDir, config env and volumes with updates, tokens, SIGKILL after grace, pod IPs, Service by DNS and cluster IP, NodePort, ingress by host, path and TLS, image pull secrets, concurrent kubemus, a SIGKILLed kubemu swept, cleanup"

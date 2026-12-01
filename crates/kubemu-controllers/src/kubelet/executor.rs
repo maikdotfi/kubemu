@@ -16,6 +16,13 @@
 //! executor writes the files as upstream's atomic writer does and expands
 //! nothing.
 //!
+//! Image pull secrets are resolved by the kubelet too: `start_container`
+//! gets the Docker configs of the pod's `imagePullSecrets` that exist and
+//! have the right type, in order; the executor picks the credentials for
+//! the image's registry (all matches are tried in turn, none means an
+//! anonymous pull). A pull that failed is retried by starting the same
+//! attempt again (the kubelet's `ImagePullBackOff`).
+//!
 //! Implementations: [`super::sim::SimExecutor`] (DST and `kubemu up`'s
 //! default) and `kubemu-runtime`'s real executor (ADR 0017).
 
@@ -142,8 +149,17 @@ pub trait WorkloadExecutor: Send + fmt::Debug {
     /// atomic step for containers that mount it (not through `subPath`).
     fn update_volume(&mut self, pod_uid: &str, volume: &str, files: &VolumeFiles);
     /// Starts attempt `attempt` (from 1) of `container` (its spec, with
-    /// env and arguments resolved) in the pod's sandbox.
-    fn start_container(&mut self, pod_uid: &str, container: &Value, attempt: u32);
+    /// env and arguments resolved) in the pod's sandbox, pulling its image
+    /// with `pull_secrets` (Docker config JSON, `.dockerconfigjson` or
+    /// `.dockercfg`). Starting an attempt again whose state is `Waiting`
+    /// with `ErrImagePull` retries the pull.
+    fn start_container(
+        &mut self,
+        pod_uid: &str,
+        container: &Value,
+        attempt: u32,
+        pull_secrets: &[Vec<u8>],
+    );
     /// Asks the container to stop (SIGTERM), killing it after `grace`.
     fn stop_container(&mut self, pod_uid: &str, name: &str, grace: Duration);
     /// Runs a probe or lifecycle handler (`exec`, `httpGet`, `tcpSocket`,

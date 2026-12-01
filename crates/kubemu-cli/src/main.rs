@@ -152,6 +152,17 @@ fn up(o: Opts) -> ExitCode {
             eprintln!("kubemu up: {e}");
             return ExitCode::FAILURE;
         }
+        match kubemu_runtime::sweep(&runtime_cfg) {
+            Ok(removed) if !removed.is_empty() => eprintln!(
+                "kubemu: removed leftovers of killed kubemu processes: {}",
+                removed.join(", ")
+            ),
+            Ok(_) => {}
+            Err(e) => {
+                eprintln!("kubemu up: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
         match kubemu_runtime::start_zygote(&runtime_cfg) {
             Ok(z) => Some(z),
             Err(e) => {

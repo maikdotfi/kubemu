@@ -316,6 +316,30 @@
       "baseline": {"type": "real-pods", "ref": "host links"}
     },
     {
+      "id": "real-image-pull-secrets",
+      "title": "imagePullSecrets authenticate pulls from a registry needing Basic auth; a missing one is retried",
+      "kinds": ["Pod", "Secret"],
+      "verbs": ["create"],
+      "executor": "real",
+      "requires": ["root"],
+      "support": "supported",
+      "test": "scripts/real-pod-check.sh",
+      "run": "mise run real-pods",
+      "baseline": {"type": "real-pods", "ref": "kubelet ErrImagePull and ImagePullBackOff"}
+    },
+    {
+      "id": "real-killed-kubemu-sweep",
+      "title": "Starting kubemu removes a SIGKILLed kubemu's containers, pod dirs, mounts and cgroups",
+      "kinds": [],
+      "verbs": [],
+      "executor": "real",
+      "requires": ["root"],
+      "support": "supported",
+      "test": "scripts/real-pod-check.sh",
+      "run": "mise run real-pods",
+      "baseline": {"type": "real-pods", "ref": "host cgroups and mounts"}
+    },
+    {
       "id": "real-pod-termination",
       "title": "A container ignoring SIGTERM is killed after its grace period; deleted pods and shutdown leave no mounts, directories, cgroups or links",
       "kinds": ["Pod"],
