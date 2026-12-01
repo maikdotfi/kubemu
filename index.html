@@ -198,7 +198,7 @@
             <span class="chip">Real containers</span>
             <h3>Does the process recover?</h3>
             <p>The rootful Linux smoke test exercises real process exit codes, HTTP and TCP probes inside a pod, a shared <code>emptyDir</code>, and SIGKILL after a grace period. Application-level assertions through a Service or Ingress still need M2 networking and routing.</p>
-            <p class="source"><a href="scripts/real-pod-check.sh">Real pod check</a><a href="README.md#123-m2-work-plan">M2 work plan</a></p>
+            <p class="source"><a href="scripts/real-pod-check.sh">Real pod check</a><a href="README.md#121-known-gaps">Known gaps</a></p>
           </article>
         </div>
         <details>
@@ -228,7 +228,7 @@ expect "$(k -n smoke get svc web -o jsonpath='{.spec.clusterIP}')" "$svcip" "re-
             <li><strong>Assert and replay</strong><small>Check rollout and whether a request succeeds after recovery. Keep the seed and fault trace for a failure.</small></li>
           </ol>
           <p class="caption">The app + Postgres + Ingress reference chart is the M2 exit test. Snapshot-backed isolation and scripted fault replay are M4 work. Keep app-level assertions in the test suite.</p>
-          <p class="source"><a href="README.md#12-milestones">Milestones</a><a href="README.md#124-review-findings-2026-11-28-at-m2-step-1">Open reference-chart work</a></p>
+          <p class="source"><a href="README.md#12-milestones">Milestones</a><a href="README.md#121-known-gaps">Known gaps</a></p>
         </figure>
       </section>
 
@@ -341,7 +341,7 @@ seed=88 trace=c7a9a377b6d2cb85 lines=1394 faults=8 forks=3 relists=7
         <p class="source">Recorded on Linux at the revision covered by this guide. Changes to simulation behavior can change the trace hash.</p>
         <p class="source"><a href="testing/sim/regressions.txt">StatefulSet regression seed</a></p>
         <p class="callout"><strong>Replay boundary.</strong> Current DST replays simulated control-plane behavior. The separate client-go harness uses seeded faults over real HTTP, where request interleavings can vary. M4 targets replay of a fault schedule against real workloads. Application timing, random input, and thread ordering can still vary across those runs.</p>
-        <p class="source"><a href="README.md#122-known-gaps-after-m1">HTTP informer replay gap</a><a href="README.md#32-the-determinism-ladder-for-workloads">Workload determinism scope</a></p>
+        <p class="source"><a href="README.md#121-known-gaps">HTTP informer replay gap</a><a href="README.md#32-the-determinism-ladder-for-workloads">Workload determinism scope</a></p>
       </section>
 
       <section id="forks" aria-labelledby="forks-title">
@@ -359,7 +359,7 @@ seed=88 trace=c7a9a377b6d2cb85 lines=1394 faults=8 forks=3 relists=7
           <p class="source"><a href="docs/adr/0002-store-snapshots-and-watch-cache.md">Store fork ADR</a><a href="README.md#43-snapshot-and-fork">Snapshot design</a></p>
         </figure>
         <p><strong>Today’s isolation boundary is the object store.</strong> Real PVs record absolute host paths, so forks still refer to the same directories. They also inherit the same CIDRs. Separate writable data and safe network isolation are prerequisites for parallel full-stack fork tests.</p>
-        <p class="source"><a href="docs/adr/0018-dir-backed-volumes.md">PVC ADR</a><a href="README.md#124-review-findings-2026-11-28-at-m2-step-1">Fork networking gap</a></p>
+        <p class="source"><a href="docs/adr/0018-dir-backed-volumes.md">PVC ADR</a><a href="README.md#122-open-action-items">Fork networking gap</a></p>
         <details>
           <summary>Code · The store fork</summary>
           <p><code>ClusterStore::clone</code> shares persistent structures, so the cost of cloning cluster state stays constant as the object count grows. The cluster-name map still registers a new entry.</p>
@@ -386,7 +386,7 @@ Ok(self.clusters.entry(to).or_insert(forked))</code></pre>
             </tbody>
           </table>
         </div>
-        <p class="source"><a href="README.md#5-kubernetes-api-scope-compatibility-tiers">API tiers</a><a href="README.md#123-m2-work-plan">M2 implementation status</a><a href="crates/kubemu-scheduler/src/lib.rs">Scheduler behavior</a><a href="docs/adr/0011-api-server-shell.md">HTTP API boundary</a><a href="docs/adr/0006-turso-boundary.md">Open Turso ADR</a></p>
+        <p class="source"><a href="README.md#5-kubernetes-api-scope-compatibility-tiers">API tiers</a><a href="README.md#121-known-gaps">Known gaps</a><a href="crates/kubemu-scheduler/src/lib.rs">Scheduler behavior</a><a href="docs/adr/0011-api-server-shell.md">HTTP API boundary</a><a href="docs/adr/0006-turso-boundary.md">Open Turso ADR</a></p>
 
         <div class="grid three">
           <article class="card">
@@ -437,7 +437,7 @@ Ok(self.clusters.entry(to).or_insert(forked))</code></pre>
           <p class="caption">The README targets a fork under 50 ms, a warm reference app reaching Ready in under 3 seconds, and 10 reference-app clusters running on a 4-vCPU / 8-GB runner. Compare the same app behavior on both systems. Once available, time snapshot creation, data restore, and app readiness separately.</p>
         </figure>
         <p>A fast smoke test, a seeded DST sweep, a Go-oracle comparison, and a kind run answer different questions. The smoke test checks client and controller integration, DST explores ordering and invariants, Go-oracle fuzzing compares selected semantics with upstream code, and a kind run exercises the real Kubernetes stack. Whole-response and watch-trace comparison against kind is still open.</p>
-        <p class="source"><a href="testing/README.md">Test harnesses</a><a href=".github/workflows/ci.yml">CI jobs</a><a href="README.md#124-review-findings-2026-11-28-at-m2-step-1">Open trace comparison</a></p>
+        <p class="source"><a href="testing/README.md">Test harnesses</a><a href=".github/workflows/ci.yml">CI jobs</a><a href="README.md#121-known-gaps">Open trace comparison</a></p>
       </section>
 
       <footer>Source walkthrough based on <code>fa4c31e</code>. <a href="#top">Back to top</a></footer>
