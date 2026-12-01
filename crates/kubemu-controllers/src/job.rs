@@ -41,7 +41,9 @@
 //!
 //! Not implemented: `podFailurePolicy`, `successPolicy`,
 //! `backoffLimitPerIndex`/`maxFailedIndexes` (`status.failedIndexes`),
-//! `managedBy`, Workload/PodGroup scheduling, events and metrics.
+//! `managedBy`, Workload/PodGroup scheduling, metrics, and events other
+//! than `SuccessfulCreate`, `Completed` and the failure reason
+//! (`BackoffLimitExceeded`, `DeadlineExceeded`).
 //! `podReplacementPolicy: Failed` is honoured (terminating pods are not
 //! replaced until they are gone).
 
@@ -52,11 +54,14 @@ use kubemu_api::object;
 use kubemu_env::{Env, MonoTime};
 use serde_json::{Value, json};
 
+use crate::events::{CREATED_NAME, Event, NORMAL, WARNING};
 use crate::workload::{
     claim, controlled_by, controller_of, controller_ref, deletion_order, earliest, is_active,
     is_ready, is_terminal, pod_from_template, pods_prefix, wall_secs, with_status,
 };
 use crate::{Action, Controller, View, res};
+
+const COMPONENT: &str = "job-controller";
 
 /// `batch.JobTrackingFinalizer`.
 pub const JOB_TRACKING_FINALIZER: &str = "batch.kubernetes.io/job-tracking";
@@ -480,6 +485,7 @@ impl JobController {
                 (!s.is_empty()).then(|| json!(s))
             });
         }
+        let mut finished_event = None;
         if let Some(f) = finished.take() {
             let final_type = match f["type"].as_str() {
                 Some("FailureTarget") => {
@@ -508,8 +514,17 @@ impl JobController {
                 }
                 _ => "Failed",
             };
-            // `enactJobFinished`.
+            // `enactJobFinished`, and `recordJobFinished` once the
+            // status is written.
             if !reached_max && unc_s.is_empty() && unc_f.is_empty() && ctx.terminating == 0 {
+                if !is_finished(job) {
+                    finished_event = Some(if final_type == "Complete" {
+                        Event::about(COMPONENT, job, NORMAL, "Completed", "Job completed")
+                    } else {
+                        let (reason, msg) = (str_of(&f, "reason"), str_of(&f, "message"));
+                        Event::about(COMPONENT, job, WARNING, reason, msg)
+                    });
+                }
                 ensure_condition(
                     &mut conds,
                     final_type,
@@ -544,7 +559,11 @@ impl JobController {
             (!conds.is_empty()).then(|| json!(conds)),
         );
         if let Some(updated) = with_status(job, status) {
-            actions.push(Action::update(jobs_r, &updated, Some("status")));
+            let a = Action::update(jobs_r, &updated, Some("status"));
+            actions.push(match finished_event {
+                Some(ev) => a.then(ev),
+                None => a,
+            });
         }
         wake
     }
@@ -641,7 +660,9 @@ impl JobController {
                     controller_ref(job, jobs_r),
                 ),
             };
-            actions.push(Action::create(res("", "pods"), ns, &pod));
+            let msg = format!("Created pod: {CREATED_NAME}");
+            let ev = Event::about(COMPONENT, job, NORMAL, "SuccessfulCreate", msg);
+            actions.push(Action::create(res("", "pods"), ns, &pod).then(ev));
         }
         ctx.active += diff;
         None
@@ -1250,6 +1271,28 @@ mod tests {
         // Backoff 10s then 20s between the three pods.
         let took = c.sim.env.clock.now().saturating_since(start);
         assert!(took >= Duration::from_secs(30), "{took:?}");
+        let r = HttpRequest::new(
+            "GET",
+            "/api/v1/namespaces/default/events?fieldSelector=involvedObject.kind=Job",
+        );
+        let v = c.api.handle("c", &r).response().value().unwrap();
+        let rows: Vec<(String, String, String)> = v["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| {
+                let s = |k: &str| e[k].as_str().unwrap().to_owned();
+                (s("type"), s("reason"), s("message"))
+            })
+            .collect();
+        let created = rows.iter().filter(|r| r.1 == "SuccessfulCreate").count();
+        assert_eq!(created, 3, "{rows:?}");
+        let failed = (
+            "Warning".to_owned(),
+            "BackoffLimitExceeded".to_owned(),
+            "Job has reached the specified backoff limit".to_owned(),
+        );
+        assert_eq!(rows.iter().filter(|r| **r == failed).count(), 1, "{rows:?}");
     }
 
     #[test]

@@ -1,7 +1,8 @@
 //! The ReplicaSet controller (upstream `pkg/controller/replicaset`): keeps
 //! `spec.replicas` active pods for each ReplicaSet, adopting orphans it
 //! selects and releasing pods it no longer selects, and reports their
-//! counts in its status.
+//! counts in its status. Events: `SuccessfulCreate` and `SuccessfulDelete`
+//! per pod (upstream `RealPodControl`).
 //!
 //! Upstream batches creates in slow-start waves and remembers what it
 //! asked for ("expectations") until its informer catches up. Here every
@@ -12,12 +13,15 @@ use kubemu_api::object;
 use kubemu_env::{Env, MonoTime};
 use serde_json::{Value, json};
 
+use crate::events::{CREATED_NAME, Event, NORMAL};
 use crate::workload::{
     available_at, claim, controller_ref, deletion_order, earliest, is_active, is_available,
     is_ready, labels_of, pod_from_template, pods_prefix, replicas, selector_matches, wall_secs,
     with_status,
 };
 use crate::{Action, Controller, View, res};
+
+const COMPONENT: &str = "replicaset-controller";
 
 #[derive(Debug)]
 pub struct ReplicaSetController {
@@ -71,12 +75,16 @@ impl Controller for ReplicaSetController {
                             &prefix,
                             controller_ref(rs, rs_r),
                         );
-                        actions.push(Action::create(pods_r, ns, &pod));
+                        let msg = format!("Created pod: {CREATED_NAME}");
+                        let ev = Event::about(COMPONENT, rs, NORMAL, "SuccessfulCreate", msg);
+                        actions.push(Action::create(pods_r, ns, &pod).then(ev));
                     }
                 } else if have > want {
                     active.sort_by(|a, b| deletion_order(a, b));
                     for p in active.drain(..(have - want) as usize) {
-                        actions.push(Action::delete(pods_r, p, "Background", None));
+                        let msg = format!("Deleted pod: {}", object::name(p));
+                        let ev = Event::about(COMPONENT, rs, NORMAL, "SuccessfulDelete", msg);
+                        actions.push(Action::delete(pods_r, p, "Background", None).then(ev));
                     }
                 }
             }

@@ -682,3 +682,151 @@ fn pull_secrets_gate_private_images_and_failed_pulls_back_off() {
     assert_eq!(p["status"]["phase"], "Running", "{}", p["status"]);
     assert_eq!(cs(&p, "containerStatuses", "c")["restartCount"], 0);
 }
+
+/// The pod's Events in store order: (reason, count, message), and their
+/// names.
+fn events_of(n: &mut Node, pod: &str) -> (Vec<(String, i64, String)>, Vec<String>) {
+    let p = format!("/api/v1/namespaces/default/events?fieldSelector=involvedObject.name={pod}");
+    let list = n.api.handle("c", &HttpRequest::new("GET", &p)).response();
+    let items = list.value().unwrap()["items"].as_array().cloned().unwrap();
+    let mut items: Vec<Value> = items;
+    items.sort_by_key(|e| {
+        e["metadata"]["resourceVersion"]
+            .as_str()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap()
+    });
+    let rows = items
+        .iter()
+        .map(|e| {
+            let r = e["reason"].as_str().unwrap().to_owned();
+            (
+                r,
+                e["count"].as_i64().unwrap(),
+                e["message"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    let names = items.iter().map(|e| object::name(e).to_owned()).collect();
+    (rows, names)
+}
+
+/// The kubelet's Events, with upstream's reasons and messages, counted
+/// up on one object per (reason, message) instead of flooding the store,
+/// and the same for the same seed (ADR 0023).
+#[test]
+fn kubelet_events_aggregate_and_repeat_per_seed() {
+    let run = || {
+        let mut n = Node::new(21, "10.244.0.0/24");
+        let spec = json!({"containers": [{"name": "c", "image": "i"}]});
+        n.create("crash", spec, json!({"kubemu.dev/sim-exit.c": "1"}));
+        let image = format!("{SIM_PRIVATE_REGISTRY}/app:1");
+        n.create(
+            "pull",
+            json!({"containers": [{"name": "c", "image": image}]}),
+            json!({}),
+        );
+        let probe =
+            json!({"exec": {"command": ["true"]}, "periodSeconds": 2, "failureThreshold": 2});
+        let spec = json!({"containers": [{"name": "c", "image": "i", "livenessProbe": probe}]});
+        n.create("dead", spec, json!({SIM_FAIL_HANDLERS: "c:liveness"}));
+        n.run(Duration::from_secs(600));
+        n.delete("dead");
+        n.run(5 * S);
+        (
+            events_of(&mut n, "crash"),
+            events_of(&mut n, "pull"),
+            n.get("dead").is_none(),
+        )
+    };
+    let (crash, pull, dead_gone) = run();
+    assert!(dead_gone);
+    let count = |rows: &[(String, i64, String)], reason: &str, msg: &str| {
+        rows.iter()
+            .filter(|(r, _, m)| r == reason && m.starts_with(msg))
+            .map(|(_, c, _)| *c)
+            .collect::<Vec<_>>()
+    };
+
+    let rows = &crash.0;
+    let backoff = count(
+        rows,
+        "BackOff",
+        "Back-off restarting failed container c in pod crash_default(",
+    );
+    // Restarts at 0, 10, 20, 40, 80, 160, 300 s of back-off: one object,
+    // one count per wait.
+    assert_eq!(backoff.len(), 1, "{rows:?}");
+    assert!(backoff[0] >= 5, "{rows:?}");
+    let started = count(rows, "Started", "Container started");
+    assert_eq!(started.len(), 1);
+    assert!(started[0] >= 6, "{rows:?}");
+    assert_eq!(count(rows, "Created", "Container created"), started);
+    assert_eq!(
+        count(
+            rows,
+            "Pulled",
+            "Container image \"i\" already present on machine"
+        ),
+        started
+    );
+    assert!(
+        rows.len() <= 4,
+        "a crash loop is a handful of objects: {rows:?}"
+    );
+
+    let rows = &pull.0;
+    let image = format!("{SIM_PRIVATE_REGISTRY}/app:1");
+    let failures = count(rows, "Failed", &format!("Failed to pull image {image:?}: "));
+    assert_eq!(failures.len(), 1, "{rows:?}");
+    assert!(failures[0] >= 3, "{rows:?}");
+    assert_eq!(
+        count(rows, "Pulling", &format!("Pulling image {image:?}")),
+        failures
+    );
+    assert_eq!(count(rows, "Failed", "Error: ErrImagePull"), failures);
+    assert_eq!(
+        count(
+            rows,
+            "BackOff",
+            &format!("Back-off pulling image {image:?}")
+        )
+        .len(),
+        1
+    );
+    assert_eq!(count(rows, "Failed", "Error: ImagePullBackOff").len(), 1);
+
+    // Same seed, same Events, names included.
+    assert_eq!(run().0, crash);
+}
+
+#[test]
+fn probe_and_kill_events() {
+    let mut n = Node::new(22, "10.244.0.0/24");
+    let probe = json!({"exec": {"command": ["true"]}, "periodSeconds": 2, "failureThreshold": 2});
+    let spec = json!({"containers": [{"name": "c", "image": "i", "livenessProbe": probe}]});
+    n.create(
+        "dead",
+        spec.clone(),
+        json!({SIM_FAIL_HANDLERS: "c:liveness"}),
+    );
+    n.create("live", spec, json!({}));
+    n.run(8 * S);
+    n.delete("live");
+    n.run(5 * S);
+    let has = |rows: &[(String, i64, String)], reason: &str, msg: &str| {
+        rows.iter()
+            .any(|(r, _, m)| r == reason && m.starts_with(msg))
+    };
+    let (rows, _) = events_of(&mut n, "dead");
+    assert!(
+        has(&rows, "Unhealthy", "Liveness probe failed: "),
+        "{rows:?}"
+    );
+    let killed = "Container c failed liveness probe, will be restarted";
+    assert!(has(&rows, "Killing", killed), "{rows:?}");
+    let (rows, _) = events_of(&mut n, "live");
+    assert!(has(&rows, "Killing", "Stopping container c"), "{rows:?}");
+    assert!(!has(&rows, "Unhealthy", ""), "{rows:?}");
+}

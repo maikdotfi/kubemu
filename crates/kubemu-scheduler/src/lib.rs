@@ -11,17 +11,40 @@
 //! A pod whose PersistentVolumeClaims are missing, deleting or unbound
 //! waits, as upstream's VolumeBinding plugin makes it.
 //!
+//! Events (ADR 0023) as upstream's `tools/events` recorder writes them:
+//! `Scheduled` on a successful binding, `FailedScheduling` whenever the
+//! `PodScheduled` condition's message changes (upstream also repeats it on
+//! each retry, which only counts up the event's series).
+//!
 //! Not yet: preferred node affinity, pod (anti-)affinity, topology spread,
 //! preemption.
 
 use std::collections::BTreeMap;
 
 use kubemu_api::object;
+use kubemu_controllers::events::{self, Event, NORMAL, Source, WARNING};
 use kubemu_controllers::{Action, Controller, View, res};
 use kubemu_env::{Env, MonoTime};
 use serde_json::{Value, json};
 
 pub const NAME: &str = "default-scheduler";
+
+/// An event about `pod` (upstream's reporting instance is
+/// `default-scheduler-<hostname>`).
+fn event(
+    pod: &Value,
+    type_: &'static str,
+    reason: &str,
+    action: &'static str,
+    msg: String,
+) -> Event {
+    let source = Source::Series {
+        controller: NAME,
+        instance: format!("{NAME}-kubemu"),
+        action,
+    };
+    Event::new(source, events::reference(pod), type_, reason, msg)
+}
 
 #[derive(Debug)]
 pub struct Scheduler {
@@ -152,6 +175,8 @@ impl Controller for Scheduler {
                     }));
                     p["status"]["conditions"] = json!(conds);
                     actions.push(Action::update(pods, &p, Some("status")));
+                    let ev = event(pod, WARNING, "FailedScheduling", "Scheduling", msg);
+                    actions.push(Action::Event(ev));
                 }
                 continue;
             }
@@ -172,7 +197,9 @@ impl Controller for Scheduler {
                 "metadata": {"name": name, "namespace": ns},
                 "target": {"apiVersion": "v1", "kind": "Node", "name": node},
             });
-            actions.push(Action::post(pods, ns, name, "binding", &binding));
+            let msg = format!("Successfully assigned {ns}/{name} to {node}");
+            let ev = event(pod, NORMAL, "Scheduled", "Binding", msg);
+            actions.push(Action::post(pods, ns, name, "binding", &binding).then(ev));
         }
         actions
     }
@@ -257,6 +284,42 @@ mod tests {
         );
         assert!(get(&mut api, "other")["spec"]["nodeName"].is_null());
         assert_eq!(m.step(&mut api, "c").requests, 0, "quiet once settled");
+
+        // Events (ADR 0023), with the scheduler's events.k8s.io shape.
+        let r = HttpRequest::new("GET", "/api/v1/namespaces/default/events");
+        let v = api.handle("c", &r).response().value().unwrap();
+        let ev = |pod: &str| -> Vec<Value> {
+            v["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|e| e["involvedObject"]["name"] == pod)
+                .cloned()
+                .collect()
+        };
+        let ok = ev("ok");
+        let node = get(&mut api, "ok")["spec"]["nodeName"].clone();
+        assert_eq!(ok.len(), 1, "{ok:?}");
+        assert_eq!(ok[0]["reason"], "Scheduled");
+        assert_eq!(ok[0]["action"], "Binding");
+        assert_eq!(ok[0]["reportingComponent"], NAME);
+        assert_eq!(
+            ok[0]["message"],
+            format!(
+                "Successfully assigned default/ok to {}",
+                node.as_str().unwrap()
+            )
+        );
+        assert!(ok[0]["eventTime"].as_str().unwrap().ends_with('Z'));
+        let picky = ev("picky");
+        assert_eq!(picky.len(), 1, "{picky:?}");
+        assert_eq!(picky[0]["type"], "Warning");
+        assert_eq!(picky[0]["reason"], "FailedScheduling");
+        assert_eq!(
+            picky[0]["message"],
+            "0/2 nodes are available: 2 node(s) didn't match Pod's node affinity/selector."
+        );
+        assert!(ev("other").is_empty());
     }
 
     #[test]

@@ -26,4 +26,5 @@ The decisions in README §14 are written here first. Copy `0000-template.md`, ta
 | [0020](0020-config-volumes-and-env.md) | Config volumes and env: resolved in the kubelet core, files written by the executor (amends 0015's trait) | Accepted |
 | [0021](0021-streaming.md) | Streaming: requests resolved in the core, protocols in the shell, a shell-side `PodStreams` trait | Accepted |
 | [0022](0022-ingress-proxy-and-tls.md) | Ingress: routing in the core, a hyper and rustls shell on one host port per cluster (amends 0001's crate list) | Accepted |
+| [0023](0023-events.md) | Events: emitted as controller actions, correlated by one recorder per cluster in the `Manager` | Accepted |
 | [0024](0024-local-image-load.md) | Loading local images without a registry: `kubemu image load`, OCI layouts and `docker save` archives, from a path or stdin | Accepted |

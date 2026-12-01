@@ -37,6 +37,9 @@
 //! - [`network::ServiceProxyController`]: the Service proxy's and cluster
 //!   DNS's plan, for a `Dataplane` (real pods only, ADR 0003).
 //!
+//! Controllers also return [`Action::Event`]s; the [`Manager`] correlates
+//! and writes them through an [`events::Recorder`] per cluster (ADR 0023).
+//!
 //! The scheduler lives in `kubemu-scheduler`.
 
 pub mod bootstrap;
@@ -44,6 +47,7 @@ pub mod cronjob;
 pub mod daemonset;
 pub mod deployment;
 pub mod endpoints;
+pub mod events;
 pub mod gc;
 pub mod ingress;
 pub mod job;
@@ -74,6 +78,12 @@ pub enum Action {
     Request(HttpRequest),
     /// Reconcile again at this time even if nothing changes.
     RequeueAt(MonoTime),
+    /// An Event, for the cluster's [`events::Recorder`] (ADR 0023).
+    Event(events::Event),
+    /// A request, and an Event recorded once it succeeds, with
+    /// [`events::CREATED_NAME`] in its message replaced by the name of the
+    /// object the request returned.
+    RequestThen(HttpRequest, events::Event),
 }
 
 impl Action {
@@ -104,6 +114,14 @@ impl Action {
             opts["gracePeriodSeconds"] = json!(g);
         }
         Self::Request(HttpRequest::new("DELETE", &p).json(&opts))
+    }
+
+    /// `self`'s request, with `event` recorded once it succeeds.
+    pub fn then(self, event: events::Event) -> Self {
+        match self {
+            Self::Request(r) => Self::RequestThen(r, event),
+            other => other,
+        }
     }
 }
 
@@ -214,13 +232,24 @@ pub fn standard_with(
 /// What one round did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Round {
-    /// Requests sent (successful or not).
+    /// Requests sent (successful or not), Event writes not counted.
     pub requests: usize,
     /// Requests that changed something (2xx other than no-ops are not
-    /// told apart; non-2xx are excluded).
+    /// told apart; non-2xx are excluded). Event writes are not counted,
+    /// so a back-off loop's Events do not keep [`Manager::settle`] busy.
     pub succeeded: usize,
     /// The earliest requeue any controller asked for.
     pub next_wake: Option<MonoTime>,
+}
+
+impl Round {
+    /// Counts a request with `status`; whether it succeeded.
+    fn count(&mut self, status: u16) -> bool {
+        self.requests += 1;
+        let ok = (200..300).contains(&status);
+        self.succeeded += usize::from(ok);
+        ok
+    }
 }
 
 /// Runs controllers against one cluster and carries out their actions.
@@ -228,12 +257,18 @@ pub struct Round {
 pub struct Manager {
     controllers: Vec<Box<dyn Controller>>,
     wake: Vec<Option<MonoTime>>,
+    /// Event correlators by cluster (ADR 0023).
+    recorders: std::collections::BTreeMap<String, events::Recorder>,
 }
 
 impl Manager {
     pub fn new(controllers: Vec<Box<dyn Controller>>) -> Self {
         let wake = vec![None; controllers.len()];
-        Self { controllers, wake }
+        Self {
+            controllers,
+            wake,
+            recorders: std::collections::BTreeMap::new(),
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -257,20 +292,29 @@ impl Manager {
         };
         let mut round = Round::default();
         self.wake[i] = None;
+        let mut events = Vec::new();
         for a in actions {
             match a {
                 Action::Request(req) => {
-                    round.requests += 1;
-                    let status = api.handle(cluster, &req).status();
-                    if (200..300).contains(&status) {
-                        round.succeeded += 1;
+                    round.count(api.handle(cluster, &req).status());
+                }
+                Action::RequestThen(req, mut ev) => {
+                    let reply = api.handle(cluster, &req);
+                    if round.count(reply.status()) {
+                        if ev.message.contains(events::CREATED_NAME) {
+                            let v = reply.response().value().unwrap_or_default();
+                            ev.message = ev.message.replace(events::CREATED_NAME, object::name(&v));
+                        }
+                        events.push(ev);
                     }
                 }
+                Action::Event(ev) => events.push(ev),
                 Action::RequeueAt(t) => {
                     self.wake[i] = Some(self.wake[i].map_or(t, |w| w.min(t)));
                 }
             }
         }
+        self.record(api, cluster, &events);
         round.next_wake = self.next_wake();
         round
     }
@@ -302,7 +346,36 @@ impl Manager {
     }
 
     pub fn next_wake(&self) -> Option<MonoTime> {
-        self.wake.iter().flatten().min().copied()
+        let recorders = self
+            .recorders
+            .values()
+            .filter_map(events::Recorder::next_wake);
+        self.wake.iter().flatten().copied().chain(recorders).min()
+    }
+
+    /// Correlates `evs` and writes what the recorder asks for, plus the
+    /// series writes that are due (ADR 0023). Failures are dropped, as
+    /// upstream drops events the server rejects.
+    fn record(&mut self, api: &mut Api, cluster: &str, evs: &[events::Event]) {
+        let now = api.env().clock.now();
+        let wall = api.env().clock.wall();
+        let rec = self.recorders.entry(cluster.to_owned()).or_default();
+        let mut writes = rec.tick(now);
+        writes.extend(evs.iter().filter_map(|e| rec.record(e, now, wall)));
+        for w in writes {
+            let mut reply = api.handle(cluster, &w.request);
+            if reply.status() == 404
+                && let Some(c) = &w.create
+            {
+                reply = api.handle(cluster, c);
+            }
+            if w.update_state
+                && (200..300).contains(&reply.status())
+                && let Some(v) = reply.response().value()
+            {
+                rec.recorded(&v);
+            }
+        }
     }
 }
 

@@ -285,7 +285,7 @@ Each is a deliberate deferral unless it says otherwise.
 - Protobuf request bodies only: no protobuf or CBOR responses, no protobuf objects embedded in `RawExtension`, and refused bodies get a `Status` but no compatibility report entry.
 - Go's typed round trip is not emulated: fields Go drops as omitempty zero values (`hostNetwork: false`, `limits: {}`) stay in kubemu's JSON, and quantities sent as JSON floats in exponent form (`1e3`) canonicalize from serde_json's float text.
 - Still guessed: DELETE response shapes, deletecollection's response. Server-side Tables are fuzzed against Go's printers but not compared with a kind cluster.
-- No Events, from any controller or the kubelet.
+- Events (ADR 0023) come from the kubelet, scheduler, Deployment, ReplicaSet and Job controllers only, and stay until their namespace is deleted (no 1 h TTL). No events.k8s.io/v1. A successful pull shows as `Pulled ... already present on machine` (the executor does not report downloads), and `FailedScheduling` repeats only when its message changes. The recorder's correlation state is per process, so a fork or restart starts new event series.
 
 **Validation and defaulting** (partial by design, ADR 0013)
 - Metadata for every kind plus the mistakes people trip over in pods, Services, workloads, Ingresses and storage. Everything else is accepted unchecked and listed in `kubemu_validation::validation::UNPORTED` (notably Job template immutability, and whether a well-formed CronJob `timeZone` exists). Update validation of kinds other than pods mostly reuses the create rules.

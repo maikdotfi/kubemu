@@ -48,9 +48,17 @@
 //! (`restartCount` carries on, `lastState` says `Unknown`), and are
 //! started again; init containers of an initialized pod are not rerun.
 //!
+//! - **Events** (ADR 0023), with upstream's reasons and messages:
+//!   `Pulled` (as `already present on machine`: the executor does not say
+//!   whether it downloaded), and for a failed pull `Pulling`, `Failed`
+//!   with the error, `BackOff` and `Failed` (`ImagePullBackOff`) once per
+//!   back-off; `Created` and `Started` per attempt, `Failed` for
+//!   `CreateContainerConfigError`, `BackOff` once per crash-loop wait,
+//!   `Unhealthy` per failed probe, `FailedPostStartHook`, and `Killing`.
+//!
 //! Not modelled: ephemeral containers, in-place resize, pod-level
 //! resources, `restartPolicyRules`, image pull policies (the executor's
-//! business), and Events.
+//! business).
 
 pub mod config;
 pub mod executor;
@@ -64,6 +72,7 @@ use kubemu_api::{Cidr, object, token};
 use kubemu_env::{Env, MonoTime};
 use serde_json::{Value, json};
 
+use crate::events::{self, Event, NORMAL, WARNING};
 use crate::{Action, Controller, View, res};
 use config::{PodContext, TokenSource};
 use executor::{
@@ -179,6 +188,12 @@ struct Ctr {
     /// The current attempt's pull failed: when the kubelet saw it, when
     /// it retries, and the error (`ImagePullBackOff`).
     pull_wait: Option<(MonoTime, MonoTime, String)>,
+    /// The current pull back-off's events were emitted.
+    pull_backoff_reported: bool,
+    /// The last attempt whose `Created`/`Started` were emitted.
+    started_reported: u32,
+    /// The last attempt whose crash-loop `BackOff` was emitted.
+    crash_reported: u32,
 }
 
 impl Ctr {
@@ -195,6 +210,8 @@ impl Ctr {
 struct Termination {
     deadline: MonoTime,
     pre_stop: BTreeMap<String, Hook>,
+    /// Containers whose `Killing` was emitted.
+    stopping: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -278,9 +295,13 @@ pub struct Kubelet {
     handlers: BTreeMap<HandlerId, HandlerRef>,
 }
 
-/// Commands to the executor and wake-ups, for one round.
+/// Commands to the executor, wake-ups and Events, for one round.
 struct Round<'a> {
     env: &'a Env,
+    node: &'a str,
+    /// The pod being synced, for event references.
+    pod: &'a Value,
+    events: Vec<Event>,
     exec: &'a mut dyn WorkloadExecutor,
     handlers: &'a mut BTreeMap<HandlerId, HandlerRef>,
     now: MonoTime,
@@ -299,14 +320,36 @@ impl Round<'_> {
         self.wake = Some(self.wake.map_or(t, |w| w.min(t)));
     }
 
+    /// An Event about container `c` of the current pod.
+    fn event(&mut self, c: &str, type_: &'static str, reason: &str, message: String) {
+        let source = events::Source::Record {
+            component: "kubelet",
+            host: self.node.to_owned(),
+        };
+        let involved = events::container_reference(self.pod, c);
+        self.events
+            .push(Event::new(source, involved, type_, reason, message));
+    }
+
+    /// `format.Pod`: `name_namespace(uid)`.
+    fn pod_id(&self) -> String {
+        let p = self.pod;
+        let uid = object::uid(p).unwrap_or("");
+        format!("{}_{}({uid})", object::name(p), object::namespace(p))
+    }
+
     /// `c` with env and arguments resolved, or `None` with
     /// `ctr.config_error` set and a retry in a second, as the kubelet's
     /// pod worker does.
     fn spec(&mut self, c: &Value, ctr: &mut Ctr) -> Option<Value> {
-        let spec = match self.resolved.get(c["name"].as_str().unwrap_or("")) {
-            Some(Ok(v)) => v.clone(),
+        let name = c["name"].as_str().unwrap_or("");
+        let spec = match self.resolved.get(name).cloned() {
+            Some(Ok(v)) => v,
             Some(Err(e)) => {
-                ctr.config_error = Some(e.clone());
+                if ctr.config_error.as_ref() != Some(&e) {
+                    self.event(name, WARNING, "Failed", format!("Error: {e}"));
+                }
+                ctr.config_error = Some(e);
                 self.wake_at(after(self.now, Duration::from_secs(1)));
                 return None;
             }
@@ -346,12 +389,20 @@ impl Round<'_> {
         if reason != "ErrImagePull" {
             return;
         }
+        let name = c["name"].as_str().unwrap_or("").to_owned();
+        let image = c["image"].as_str().unwrap_or("").to_owned();
         let until = match &ctr.pull_wait {
             Some((seen, until, _)) => {
                 // The round after the failure shows the back-off.
                 let shown = after(*seen, Duration::from_secs(1));
                 if self.now < shown {
                     self.wake_at(shown);
+                } else if !ctr.pull_backoff_reported && self.now < *until {
+                    ctr.pull_backoff_reported = true;
+                    let msg = format!("Back-off pulling image {image:?}");
+                    self.event(&name, NORMAL, "BackOff", msg);
+                    let msg = "Error: ImagePullBackOff".to_owned();
+                    self.event(&name, WARNING, "Failed", msg);
                 }
                 *until
             }
@@ -366,6 +417,12 @@ impl Round<'_> {
                 });
                 let until = after(self.now, delay);
                 ctr.pull_wait = Some((self.now, until, message.clone()));
+                ctr.pull_backoff_reported = false;
+                self.event(&name, NORMAL, "Pulling", format!("Pulling image {image:?}"));
+                let msg = format!("Failed to pull image {image:?}: {message}");
+                self.event(&name, WARNING, "Failed", msg);
+                let msg = "Error: ErrImagePull".to_owned();
+                self.event(&name, WARNING, "Failed", msg);
                 self.wake_at(after(self.now, Duration::from_secs(1)));
                 until
             }
@@ -382,8 +439,10 @@ impl Round<'_> {
             .start_container(uid, &spec, ctr.attempt, &self.pull_secrets);
     }
 
-    fn kill(&mut self, uid: &str, name: &str, ctr: &mut Ctr, grace: Duration) {
+    /// Stops `name` because `why` (`Killing`'s message).
+    fn kill(&mut self, uid: &str, name: &str, ctr: &mut Ctr, grace: Duration, why: String) {
         if !ctr.killing {
+            self.event(name, NORMAL, "Killing", why);
             ctr.killing = true;
             ctr.ready = false;
             self.exec.stop_container(uid, name, grace);
@@ -688,6 +747,15 @@ fn restart(r: &mut Round<'_>, uid: &str, c: &Value, ctr: &mut Ctr, rt: &Containe
     {
         ctr.crash_wait = Some(b.delay);
         r.wake_at(after(finished_at, b.delay));
+        if ctr.crash_reported != ctr.attempt {
+            ctr.crash_reported = ctr.attempt;
+            let name = c["name"].as_str().unwrap_or("");
+            let msg = format!(
+                "Back-off restarting failed container {name} in pod {}",
+                r.pod_id()
+            );
+            r.event(name, WARNING, "BackOff", msg);
+        }
         return;
     }
     let delay = live.map_or(BACKOFF_INITIAL, |b| (2 * b.delay).min(BACKOFF_MAX));
@@ -748,7 +816,15 @@ fn manage_running(
         }
         Hook::Running(_) | Hook::Until(_) => return,
         Hook::Done(false) => {
-            r.kill(uid, name, ctr, pod_grace);
+            if !ctr.killing {
+                r.event(
+                    name,
+                    WARNING,
+                    "FailedPostStartHook",
+                    "PostStartHook failed".into(),
+                );
+            }
+            r.kill(uid, name, ctr, pod_grace, "FailedPostStartHook".into());
             return;
         }
         Hook::Done(true) => {}
@@ -757,12 +833,21 @@ fn manage_running(
         return;
     }
     let probe_grace = |p: &Value| secs(&p["terminationGracePeriodSeconds"], pod_grace.as_secs());
+    let restarts = is_sidecar(c) || r.pod["spec"]["restartPolicy"] != "Never";
+    let failed = |probe: &str| {
+        let m = format!("Container {name} failed {probe} probe");
+        if restarts {
+            format!("{m}, will be restarted")
+        } else {
+            m
+        }
+    };
     if !ctr.started {
         let sp = &c[PROBES[STARTUP].0];
         if !sp.is_object() || ctr.probes[STARTUP].successes >= 1 {
             ctr.started = true;
         } else if ctr.probes[STARTUP].failures >= threshold(sp, "failureThreshold", 3) {
-            r.kill(uid, name, ctr, probe_grace(sp));
+            r.kill(uid, name, ctr, probe_grace(sp), failed("startup"));
             return;
         } else {
             schedule(r, uid, name, ctr, STARTUP, sp, started_at);
@@ -772,7 +857,7 @@ fn manage_running(
     let lp = &c[PROBES[LIVENESS].0];
     if lp.is_object() {
         if ctr.probes[LIVENESS].failures >= threshold(lp, "failureThreshold", 3) {
-            r.kill(uid, name, ctr, probe_grace(lp));
+            r.kill(uid, name, ctr, probe_grace(lp), failed("liveness"));
             return;
         }
         schedule(r, uid, name, ctr, LIVENESS, lp, started_at);
@@ -900,6 +985,31 @@ fn run_containers(r: &mut Round<'_>, state: &mut PodState, pod: &Value, prt: &Po
     }
 }
 
+/// `Pulled`, `Created` and `Started` for attempts that have started.
+fn report_started(r: &mut Round<'_>, state: &mut PodState, pod: &Value, prt: &PodRuntime) {
+    let spec = &pod["spec"];
+    for c in containers(spec, "initContainers").chain(containers(spec, "containers")) {
+        let name = c["name"].as_str().unwrap_or("");
+        let Some(ctr) = state.ctrs.get_mut(name) else {
+            continue;
+        };
+        let started = match current(prt, name, ctr).map(|rt| &rt.state) {
+            Some(ContainerState::Running { .. }) => true,
+            Some(ContainerState::Exited { started_at, .. }) => started_at.is_some(),
+            _ => false,
+        };
+        if !started || ctr.started_reported == ctr.attempt {
+            continue;
+        }
+        ctr.started_reported = ctr.attempt;
+        let image = c["image"].as_str().unwrap_or("");
+        let msg = format!("Container image {image:?} already present on machine");
+        r.event(name, NORMAL, "Pulled", msg);
+        r.event(name, NORMAL, "Created", "Container created".into());
+        r.event(name, NORMAL, "Started", "Container started".into());
+    }
+}
+
 /// Graceful termination of a deleting pod: `preStop`, stop, then the
 /// forced delete once nothing runs.
 fn terminate(
@@ -921,6 +1031,7 @@ fn terminate(
     let t = state.terminating.get_or_insert_with(|| Termination {
         deadline: after(now, grace),
         pre_stop: BTreeMap::new(),
+        stopping: BTreeSet::new(),
     });
     let remaining = t.deadline.saturating_since(now);
     let spec = &pod["spec"];
@@ -955,6 +1066,14 @@ fn terminate(
             remaining
         };
         r.exec.stop_container(uid, name, g);
+        if t.stopping.insert(name.to_owned()) {
+            r.event(
+                name,
+                NORMAL,
+                "Killing",
+                format!("Stopping container {name}"),
+            );
+        }
     }
     if running {
         return None;
@@ -1337,6 +1456,7 @@ impl Kubelet {
                         .collect();
                     r.pull_secrets = config::pull_secrets(&cx);
                     run_containers(r, state, pod, prt);
+                    report_started(r, state, pod, prt);
                     r.resolved.clear();
                     r.pull_secrets.clear();
                 }
@@ -1412,12 +1532,14 @@ impl Controller for Kubelet {
         let live: BTreeSet<&str> = mine.iter().filter_map(|p| object::uid(p)).collect();
         let Self {
             env,
+            node: node_name,
             executor,
             pods: states,
             handlers,
-            ..
         } = self;
         let rt = executor.observe(now);
+        // Failed probes, as (pod UID, container, `Unhealthy` message).
+        let mut unhealthy = Vec::new();
 
         for (id, outcome) in rt.handlers {
             let Some(h) = handlers.remove(&id) else {
@@ -1443,6 +1565,15 @@ impl Controller for Kubelet {
             if h.kind == HandlerKind::PostStart {
                 ctr.post_start = Hook::Done(ok);
                 continue;
+            }
+            if let HandlerOutcome::Failure(out) = &outcome {
+                let kind = match h.kind {
+                    HandlerKind::Startup => "Startup",
+                    HandlerKind::Liveness => "Liveness",
+                    _ => "Readiness",
+                };
+                let msg = format!("{kind} probe failed: {out}");
+                unhealthy.push((h.pod.clone(), h.container.clone(), msg));
             }
             let i = PROBES.iter().position(|(_, k)| *k == h.kind).unwrap_or(0);
             let pr = &mut ctr.probes[i];
@@ -1473,6 +1604,9 @@ impl Controller for Kubelet {
         );
         let mut r = Round {
             env,
+            node: node_name,
+            pod: &Value::Null,
+            events: Vec::new(),
             exec: executor.as_mut(),
             handlers,
             now,
@@ -1481,9 +1615,16 @@ impl Controller for Kubelet {
             resolved: BTreeMap::new(),
             pull_secrets: Vec::new(),
         };
+        for (uid, c, msg) in unhealthy {
+            if let Some(p) = mine.iter().find(|p| object::uid(p) == Some(uid.as_str())) {
+                r.pod = p;
+                r.event(&c, WARNING, "Unhealthy", msg);
+            }
+        }
         let alloc = allocatable();
         for p in mine {
             let uid = object::uid(p).unwrap_or("");
+            r.pod = p;
             let state = states
                 .entry(uid.to_owned())
                 .or_insert_with(|| PodState::from_status(p));
@@ -1512,6 +1653,7 @@ impl Controller for Kubelet {
         if let Some(t) = r.exec.next_change() {
             r.wake_at(t);
         }
+        actions.extend(r.events.drain(..).map(Action::Event));
         actions.extend(r.wake.map(Action::RequeueAt));
         actions
     }

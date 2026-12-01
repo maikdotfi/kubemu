@@ -23,6 +23,7 @@ use kubemu_api::object;
 use kubemu_env::{Env, MonoTime};
 use serde_json::{Map, Value, json};
 
+use crate::events::{Event, NORMAL};
 use crate::workload::{
     by_creation, claim, controlled_by, controller_ref, earliest, is_terminal, replicas, status_i64,
     template_hash, wall_secs,
@@ -215,7 +216,14 @@ struct Plan {
 }
 
 fn is_update(a: &Action) -> bool {
-    matches!(a, Action::Request(r) if r.method == "PUT")
+    matches!(a, Action::Request(r) | Action::RequestThen(r, _) if r.method == "PUT")
+}
+
+const COMPONENT: &str = "deployment-controller";
+
+/// `ScalingReplicaSet` about `d`.
+fn scaling(d: &Value, msg: String) -> Event {
+    Event::about(COMPONENT, d, NORMAL, "ScalingReplicaSet", msg)
 }
 
 impl Plan {
@@ -232,6 +240,13 @@ impl Plan {
                 true
             }
             Some(&(_, i)) if is_update(&self.actions[i]) && is_update(&a) => {
+                // An earlier write's event stays with the write replacing it.
+                let a = match (&self.actions[i], a) {
+                    (Action::RequestThen(_, ev), Action::Request(r)) => {
+                        Action::RequestThen(r, ev.clone())
+                    }
+                    (_, a) => a,
+                };
                 self.actions[i] = a;
                 true
             }
@@ -251,7 +266,16 @@ impl Plan {
         let ann_changed =
             set_replicas_annotations(&mut copy, replicas(d), replicas(d) + max_surge(d));
         if size_changed || ann_changed {
-            let ok = self.write(rs, Action::update(res("apps", "replicasets"), &copy, None));
+            let mut a = Action::update(res("apps", "replicasets"), &copy, None);
+            if size_changed {
+                let (from, dir) = (replicas(rs), if replicas(rs) < to { "up" } else { "down" });
+                let msg = format!(
+                    "Scaled {dir} replica set {} from {from} to {to}",
+                    object::name(rs)
+                );
+                a = a.then(scaling(d, msg));
+            }
+            let ok = self.write(rs, a);
             return ok && size_changed;
         }
         false
@@ -624,7 +648,12 @@ impl DeploymentController {
         };
         rs["spec"]["replicas"] = json!(n);
         set_new_rs_annotations(d, &mut rs, new_revision, false);
-        plan.write(&rs, Action::create(rs_r, object::namespace(d), &rs));
+        let mut a = Action::create(rs_r, object::namespace(d), &rs);
+        if n > 0 {
+            let msg = format!("Scaled up replica set {} from 0 to {n}", object::name(&rs));
+            a = a.then(scaling(d, msg));
+        }
+        plan.write(&rs, a);
         ann_mut(d).insert(REVISION.into(), json!(new_revision.to_string()));
         if has_progress_deadline(d) {
             let now = object::rfc3339_now(&self.env);
@@ -1223,6 +1252,42 @@ mod tests {
         assert_rolled_out(&c.deploy("web"), 1);
         assert_eq!(c.pods().len(), 1);
         assert_eq!(c.replicasets().len(), 1, "scaling makes no new revision");
+
+        // Events, as `kubectl describe` lists them (ADR 0023).
+        let (s, v) = c.req("GET", "/api/v1/namespaces/default/events", None);
+        assert_eq!(s, 200);
+        let items = v["items"].as_array().unwrap();
+        let of = |kind: &str, reason: &str| -> Vec<String> {
+            let mut m: Vec<String> = items
+                .iter()
+                .filter(|e| e["involvedObject"]["kind"] == kind && e["reason"] == reason)
+                .map(|e| e["message"].as_str().unwrap().to_owned())
+                .collect();
+            m.sort();
+            m
+        };
+        let rs = object::name(&c.replicasets()[0]).to_owned();
+        assert_eq!(
+            of("Deployment", "ScalingReplicaSet"),
+            [
+                format!("Scaled down replica set {rs} from 5 to 1"),
+                format!("Scaled up replica set {rs} from 0 to 2"),
+                format!("Scaled up replica set {rs} from 2 to 5"),
+            ]
+        );
+        let created = of("ReplicaSet", "SuccessfulCreate");
+        assert_eq!(created.len(), 5, "{created:?}");
+        assert!(
+            created
+                .iter()
+                .all(|m| m.starts_with(&format!("Created pod: {rs}-")))
+        );
+        assert_eq!(of("ReplicaSet", "SuccessfulDelete").len(), 4);
+        let pod = object::name(&c.pods()[0]).to_owned();
+        assert!(
+            created.contains(&format!("Created pod: {pod}")),
+            "{created:?}"
+        );
     }
 
     #[test]
