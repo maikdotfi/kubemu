@@ -11,12 +11,14 @@
 //! ([`reference`], [`manifest`], [`auth`], [`digest`]) are deterministic
 //! and do no I/O, so they can move to a core crate when the kubelet needs
 //! them. Downloads ([`source`]), extraction ([`layer`]) and the store
-//! ([`store`]) are shell: blocking, and every file, socket and syscall goes
+//! ([`store`]) and loading archives without a registry ([`archive`], ADR
+//! 0024) are shell: blocking, and every file, socket and syscall goes
 //! through `kubemu_env_real`.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+pub mod archive;
 pub mod auth;
 pub mod digest;
 pub mod layer;
@@ -64,6 +66,15 @@ pub struct Image {
     /// The image ID, as the CRI reports it.
     pub config_digest: Digest,
     pub config: ImageConfig,
+}
+
+impl Image {
+    /// The kubelet's `imageID`: the reference's repository at the digest it
+    /// resolved to, as containerd reports it.
+    pub fn image_id(&self) -> String {
+        let r = &self.reference;
+        format!("{}/{}@{}", r.registry, r.repository, self.repo_digest)
+    }
 }
 
 /// What a container's root filesystem is made of. The executor mounts

@@ -328,6 +328,18 @@
       "baseline": {"type": "real-pods", "ref": "kubelet ErrImagePull and ImagePullBackOff"}
     },
     {
+      "id": "real-image-load",
+      "title": "An image piped into kubemu image load runs with imagePullPolicy Never and reports its imageID",
+      "kinds": ["Pod"],
+      "verbs": ["create"],
+      "executor": "real",
+      "requires": ["root"],
+      "support": "supported",
+      "test": "scripts/real-pod-check.sh",
+      "run": "mise run real-pods",
+      "baseline": {"type": "real-pods", "ref": "kind load docker-image"}
+    },
+    {
       "id": "real-killed-kubemu-sweep",
       "title": "Starting kubemu removes a SIGKILLed kubemu's containers, pod dirs, mounts and cgroups",
       "kinds": [],

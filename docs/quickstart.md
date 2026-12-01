@@ -34,7 +34,7 @@ kubectl get nodes
 
 ## 3. Deploy your app
 
-Any image from a registry works (`imagePullSecrets` included). Here [`traefik/whoami`](https://hub.docker.com/r/traefik/whoami), which answers on port 80:
+Any image from a registry works (`imagePullSecrets` included), and so does one you built locally (below). Here [`traefik/whoami`](https://hub.docker.com/r/traefik/whoami), which answers on port 80:
 
 ```sh
 kubectl create deployment web --image=docker.io/traefik/whoami --port=80
@@ -42,6 +42,18 @@ kubectl expose deployment web --port=80
 kubectl create ingress web --rule='web.test/*=web:80'
 kubectl wait --for=condition=Available deployment/web --timeout=120s
 ```
+
+### Your own image, without a registry
+
+Pipe a local build into the image store, then use it with `imagePullPolicy: IfNotPresent` (the default for tagged images other than `:latest`) or `Never`:
+
+```sh
+docker build -t myapp:dev .
+docker save myapp:dev | sudo ~/.cargo/bin/kubemu image load -
+kubectl create deployment myapp --image=myapp:dev
+```
+
+`kubemu image load` also takes a file or directory: `docker save -o` output, or an OCI layout from `docker buildx build --output type=oci`, `skopeo copy oci:` or `podman save --format oci-dir` (add `--name myapp:dev` when the layout carries only a bare tag, as buildx's does). Every cluster on the host sees the image at once. After a rebuild under the same tag, load it again and `kubectl rollout restart deployment/myapp`; the pods' `imageID` shows the new digest. Pass the same `--state-dir` as `kubemu up` if you changed it.
 
 For a Helm chart, pass `--server-side=false` until kubemu serves server-side apply (M3), which Helm 4 uses by default:
 
@@ -67,5 +79,5 @@ Press Ctrl-C in the `kubemu up` terminal. It removes its containers, network and
 
 - No server-side apply yet (`helm install --server-side=false`, no `kubectl apply --server-side`).
 - No Events, so `kubectl describe` ends with `Events: <none>`; the pod's status shows pull errors and back-off.
-- Images come from registries only; to test a local build, push it to a registry on `localhost:5000` (`docker run -d -p 5000:5000 registry:2`, loopback registries are spoken to over plain HTTP).
+- Local images go in with `kubemu image load` (see step 3); `imagePullPolicy: Always`, the default for `:latest`, still asks a registry, so give local builds another tag.
 - The full list of gaps is in README §12.1.

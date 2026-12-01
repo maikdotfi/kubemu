@@ -20,5 +20,6 @@ kubemu-apiserver.workspace = true
 kubemu-controllers.workspace = true
 kubemu-scheduler.workspace = true
 kubemu-runtime.workspace = true
-kubemu-env-real.workspace = true
+kubemu-env-real = { workspace = true, features = ["zygote"] }
+kubemu-image.workspace = true
 tokio.workspace = true

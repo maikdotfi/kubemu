@@ -7,6 +7,11 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     ("up", "serve one cluster until interrupted", ""),
     ("kubeconfig", "print a kubeconfig for a cluster", ""),
     (
+        "image",
+        "load local images without a registry (image load)",
+        "",
+    ),
+    (
         "snapshot",
         "save | fork | export | import cluster snapshots",
         "M4",
@@ -41,6 +46,112 @@ fn usage() {
 const UP_USAGE: &str = "usage: kubemu up [--cluster NAME] [--host HOST] [--port PORT] [--kubeconfig FILE] [--seed N] [--watch-log EVENTS] [--pod-cidr CIDR] [--service-cidr CIDR] [--executor sim|real] [--state-dir DIR] [--volume-dir DIR] [--ingress-port PORT]\n  --executor real runs pods as real containers (needs root, ADR 0004); sim only models them (no containers run). The default is real as root, else sim. State, images and logs live under --state-dir (default /var/lib/kubemu, not on overlayfs); the cluster's objects are in memory only, so a restart starts an empty cluster.\n  CIDRs default to 10.64.0.0/16 (pods) and 10.128.0.0/16 (Services); give clusters run side by side their own.\n  PersistentVolumes are provisioned as directories under DIR/<cluster> (default: <state-dir>/volumes with --executor real, else a fresh directory under the temp dir).\n  --ingress-port serves the built-in Ingress controller (IngressClass kubemu, the default) on HOST:PORT, HTTP and HTTPS on the one port; 0 picks a free port. Without it Ingresses are not served.";
 const KUBECONFIG_USAGE: &str =
     "usage: kubemu kubeconfig [--cluster NAME] [--host HOST] [--port PORT]";
+const IMAGE_USAGE: &str = "usage: kubemu image load [--state-dir DIR] [--name REF] <PATH | ->...\n  Loads images into the host's image store (DIR/images, default /var/lib/kubemu) without a registry, so pods with imagePullPolicy IfNotPresent or Never find them in every cluster on the host; no restart needed. Needs root, as `kubemu up` with real containers does (ADR 0004, 0024).\n  PATH is an OCI image layout directory (docker buildx --output type=oci, skopeo copy oci:, podman save --format oci-dir) or a docker save archive, as a directory or a tar (gzip too); - reads the tar from stdin:\n    docker save myapp:dev | sudo kubemu image load -\n  Images keep the names the archive gives them (docker save's tags; io.containerd.image.name or a full org.opencontainers.image.ref.name in an OCI layout), so myapp:dev is docker.io/library/myapp:dev. --name REF names a one-image archive instead, and is needed when it has no full name (buildx writes a bare tag like latest).\n  A same-tag rebuild loads under a new digest: new containers report the new imageID, so `kubectl rollout restart` picks it up. imagePullPolicy Always still asks the registry, as on kind.";
+
+/// `kubemu image load`: archives into the image store (ADR 0024).
+fn image(args: &[String]) -> ExitCode {
+    let fail = |e: &str| {
+        eprintln!("kubemu image load: {e}\n{IMAGE_USAGE}");
+        ExitCode::from(2)
+    };
+    if args.first().map(String::as_str) != Some("load") {
+        return fail("the only image command is load");
+    }
+    let (mut state_dir, mut name, mut paths) = (
+        std::path::PathBuf::from("/var/lib/kubemu"),
+        None,
+        Vec::new(),
+    );
+    let mut it = args[1..].iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--state-dir" | "--name" => {
+                let Some(v) = it.next() else {
+                    return fail(&format!("{a} needs a value"));
+                };
+                if a == "--name" {
+                    name = Some(v.clone());
+                } else {
+                    state_dir = v.into();
+                }
+            }
+            "-" => paths.push(a.clone()),
+            f if f.starts_with('-') => return fail(&format!("unknown argument {f:?}")),
+            p => paths.push(p.to_owned()),
+        }
+    }
+    if paths.is_empty() {
+        return fail("no image archive given");
+    }
+    if name.is_some() && paths.len() > 1 {
+        return fail("--name names one archive's image; give one PATH");
+    }
+    if !kubemu_env_real::process::is_root() {
+        eprintln!(
+            "kubemu image load: the image store holds layers with their owners, which needs root (ADR 0004); run `sudo kubemu image load ...`"
+        );
+        return ExitCode::FAILURE;
+    }
+    let root = state_dir.join("images");
+    if let Err(e) = kubemu_env_real::fs::create_dir_all(&root) {
+        eprintln!("kubemu image load: cannot create {}: {e}", root.display());
+        return ExitCode::FAILURE;
+    }
+    if kubemu_env_real::linux::is_overlayfs(&root).unwrap_or(false) {
+        eprintln!(
+            "kubemu image load: {} is on overlayfs, which cannot hold image layers; pass --state-dir on another filesystem (the one `kubemu up` uses)",
+            root.display()
+        );
+        return ExitCode::FAILURE;
+    }
+    let (env, _) = kubemu_env_real::real_env(None);
+    let platform = kubemu_image::Platform::host();
+    for p in &paths {
+        let input = if p == "-" {
+            kubemu_image::archive::Input::Tar(Box::new(std::io::stdin().lock()))
+        } else {
+            let path = std::path::Path::new(p);
+            match kubemu_env_real::fs::symlink_metadata(path)
+                .and_then(|_| kubemu_env_real::fs::canonicalize(path))
+            {
+                Ok(c) if kubemu_env_real::fs::symlink_metadata(&c).is_ok_and(|m| m.is_dir()) => {
+                    kubemu_image::archive::Input::Dir(c)
+                }
+                Ok(c) => match kubemu_env_real::fs::open(&c) {
+                    Ok(f) => kubemu_image::archive::Input::Tar(Box::new(f)),
+                    Err(e) => {
+                        eprintln!("kubemu image load: {p}: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                },
+                Err(e) => {
+                    eprintln!("kubemu image load: {p}: {e}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        };
+        let shown = if p == "-" { "stdin" } else { p.as_str() };
+        match kubemu_image::archive::load(
+            &root,
+            kubemu_image::Mode::Rootful,
+            &platform,
+            &env,
+            input,
+            name.as_deref(),
+        ) {
+            Ok(images) => {
+                for i in images {
+                    println!("loaded {} (imageID {})", i.reference, i.image_id());
+                }
+            }
+            Err(e) => {
+                eprintln!("kubemu image load: {shown}: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    ExitCode::SUCCESS
+}
 
 /// Options shared by `up` and `kubeconfig`.
 #[derive(Debug)]
@@ -409,6 +520,7 @@ fn main() -> ExitCode {
             match cmd {
                 "up" => println!("{UP_USAGE}"),
                 "kubeconfig" => println!("{KUBECONFIG_USAGE}"),
+                "image" => println!("{IMAGE_USAGE}"),
                 _ => usage(),
             }
             ExitCode::SUCCESS
@@ -431,6 +543,7 @@ fn main() -> ExitCode {
                 ExitCode::from(2)
             }
         },
+        Some("image") => image(&args[1..]),
         None | Some("-h" | "--help" | "help") => {
             usage();
             ExitCode::SUCCESS

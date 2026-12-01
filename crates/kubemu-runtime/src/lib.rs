@@ -485,10 +485,7 @@ impl Inner {
             }
         };
         if let Some(c) = ctr(&mut self.lock(), &uid, &name, attempt) {
-            // What the kubelet reports: the reference's repository at the
-            // digest it resolved to.
-            let r = &img.reference;
-            c.image_id = format!("{}/{}@{}", r.registry, r.repository, img.repo_digest);
+            c.image_id = img.image_id();
         }
         let tlog = cdir.join("termination-log");
         let _ = fs::write(&tlog, b"");

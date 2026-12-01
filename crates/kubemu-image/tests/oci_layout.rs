@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use kubemu_env_real::fs;
 use kubemu_image::{
     Credentials, Digest, Error, ImageStore, Mode, OciLayout, OverlayStore, Platform, PullPolicy,
-    Reference, Registry, Source, layer,
+    Reference, Registry, Source, archive, layer,
 };
 use serde_json::json;
 
@@ -851,4 +851,191 @@ fn pulls_from_real_registries() {
         )
         .unwrap_err();
     assert!(matches!(err, Error::Pull(_)), "{err}");
+}
+
+// ------------------------------------------------- loading without a registry
+
+/// A directory as a tar, as `tar -C dir -c .` writes it.
+fn tar_dir(dir: &Path) -> Vec<u8> {
+    let mut b = tar::Builder::new(Vec::new());
+    b.append_dir_all(".", dir).unwrap();
+    b.into_inner().unwrap()
+}
+
+fn gzip(bytes: &[u8]) -> Vec<u8> {
+    let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    e.write_all(bytes).unwrap();
+    e.finish().unwrap()
+}
+
+fn load(
+    root: &Path,
+    input: archive::Input,
+    name: Option<&str>,
+) -> Result<Vec<kubemu_image::Image>, Error> {
+    archive::load(root, Mode::Unprivileged, &amd64(), &env(), input, name)
+}
+
+fn tmp_is_empty(root: &Path) -> bool {
+    fs::read_dir_names(&root.join("tmp")).unwrap().is_empty()
+}
+
+#[test]
+fn loads_oci_layouts_by_their_names_or_by_name() {
+    let dir = scratch("load-oci");
+    let root = dir.join("store");
+
+    // buildx writes a bare tag, which names no repository.
+    let (l, index, manifest) = fixture(&dir);
+    let err = load(&root, archive::Input::Dir(l.root.clone()), None).unwrap_err();
+    assert!(err.to_string().contains("--name"), "{err}");
+    let images = load(
+        &root,
+        archive::Input::Dir(l.root.clone()),
+        Some("example.com/app:dev"),
+    )
+    .unwrap();
+    assert_eq!(images.len(), 1);
+    assert_eq!(images[0].repo_digest, index);
+    assert_eq!(images[0].manifest_digest, manifest);
+    assert_eq!(images[0].image_id(), format!("example.com/app@{index}"));
+
+    // A full reference in the layout, as a gzipped tar on "stdin"; the
+    // pod's short name finds it.
+    l.tag("app:v2");
+    let tar = gzip(&tar_dir(&l.root));
+    let images = load(
+        &root,
+        archive::Input::Tar(Box::new(std::io::Cursor::new(tar.clone()))),
+        None,
+    )
+    .unwrap();
+    assert_eq!(images[0].reference.to_string(), "docker.io/library/app:v2");
+    assert!(tmp_is_empty(&root));
+
+    // `ensure` finds both without asking the source.
+    let empty = dir.join("empty");
+    Layout::new(empty.clone());
+    let (store, counts) = open_store(&root, &empty, Mode::Unprivileged, amd64());
+    for (r, policy) in [
+        ("example.com/app:dev", PullPolicy::Never),
+        ("app:v2", PullPolicy::IfNotPresent),
+    ] {
+        let got = store.ensure(r, policy, None).unwrap();
+        assert_eq!(
+            (got.repo_digest, got.manifest_digest),
+            (index.clone(), manifest.clone())
+        );
+    }
+    assert_eq!(counts.manifests.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn loads_legacy_docker_archives_with_linked_layers() {
+    let dir = scratch("load-docker");
+    let root = dir.join("store");
+    let (base, upper) = (base_layer(), upper_layer());
+    let config = json!({
+        "os": "linux", "architecture": "amd64",
+        "config": {"Entrypoint": ["/bin/sh"]},
+        "rootfs": {"type": "layers", "diff_ids": [
+            Digest::of(&base).to_string(), Digest::of(&upper).to_string(),
+        ]},
+    })
+    .to_string();
+    let manifest = json!([{
+        "Config": "cfg.json",
+        "RepoTags": ["myapp:dev", "registry.local:5000/team/myapp:dev"],
+        "Layers": ["l1/layer.tar", "l2/layer.tar"],
+    }])
+    .to_string();
+    // Old `docker save` links a layer it already wrote: `../<id>/layer.tar`.
+    let archive = Tar::new()
+        .file("manifest.json", manifest.as_bytes(), 0o644)
+        .file("cfg.json", config.as_bytes(), 0o644)
+        .dir("l1/", 0o755)
+        .file("l1/layer.tar", &base, 0o644)
+        .dir("real/", 0o755)
+        .file("real/upper.tar", &upper, 0o644)
+        .dir("l2/", 0o755)
+        .link(tar::EntryType::Symlink, "l2/layer.tar", "../real/upper.tar")
+        .finish();
+
+    let images = load(
+        &root,
+        archive::Input::Tar(Box::new(std::io::Cursor::new(archive.clone()))),
+        None,
+    )
+    .unwrap();
+    let refs: Vec<String> = images.iter().map(|i| i.reference.to_string()).collect();
+    assert_eq!(
+        refs,
+        [
+            "docker.io/library/myapp:dev",
+            "registry.local:5000/team/myapp:dev"
+        ]
+    );
+    assert_eq!(images[0].config_digest, Digest::of(config.as_bytes()));
+    assert_eq!(images[0].repo_digest, images[1].repo_digest);
+    assert!(tmp_is_empty(&root));
+
+    let empty = dir.join("empty");
+    Layout::new(empty.clone());
+    let (store, _) = open_store(&root, &empty, Mode::Unprivileged, amd64());
+    let img = store.ensure("myapp:dev", PullPolicy::Never, None).unwrap();
+    let rootfs = store.rootfs(&img, &dir.join("ctr")).unwrap();
+    assert_eq!(
+        rootfs.lower,
+        [layer_dir(&root, &upper), layer_dir(&root, &base)]
+    );
+    assert!(exists(&layer_dir(&root, &base).join("bin/sh")));
+    assert!(exists(&layer_dir(&root, &upper).join("opq/new")));
+}
+
+#[test]
+fn refuses_archives_that_reach_outside_themselves() {
+    let dir = scratch("load-hostile");
+    let root = dir.join("store");
+    let escape = Tar::new()
+        .file("manifest.json", b"[]", 0o644)
+        .file("../../evil", b"x", 0o644)
+        .finish();
+    let err = load(
+        &root,
+        archive::Input::Tar(Box::new(std::io::Cursor::new(escape.clone()))),
+        None,
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("unsafe path"), "{err}");
+    assert!(!exists(&root.join("evil")) && !exists(&dir.join("evil")));
+
+    // A layer linked to a file outside the archive is not read.
+    fs::write(&dir.join("secret.tar"), &base_layer()).unwrap();
+    let manifest = json!([{"Config": "cfg.json", "RepoTags": ["x:1"], "Layers": ["l.tar"]}]);
+    let linked = Tar::new()
+        .file("manifest.json", manifest.to_string().as_bytes(), 0o644)
+        .file("cfg.json", b"{}", 0o644)
+        .link(tar::EntryType::Symlink, "l.tar", "../../../secret.tar")
+        .finish();
+    assert!(
+        load(
+            &root,
+            archive::Input::Tar(Box::new(std::io::Cursor::new(linked.clone()))),
+            None
+        )
+        .is_err()
+    );
+    assert!(tmp_is_empty(&root));
+
+    let neither = Tar::new().file("hello", b"x", 0o644).finish();
+    let err = load(
+        &root,
+        archive::Input::Tar(Box::new(std::io::Cursor::new(neither.clone()))),
+        None,
+    )
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("neither an OCI image layout"),
+        "{err}"
+    );
 }

@@ -117,6 +117,13 @@ impl OverlayStore {
         &self.root
     }
 
+    /// A fresh empty directory under `tmp/`; the caller removes it.
+    pub fn temp_dir(&self) -> Result<PathBuf, Error> {
+        self.with_temp(|p| fs::create_dir(p, 0o700))
+            .map(|(p, ())| p)
+            .map_err(|e| store_err("tmp", e))
+    }
+
     fn blob_path(&self, d: &Digest) -> PathBuf {
         self.root.join("blobs/sha256").join(d.hex())
     }

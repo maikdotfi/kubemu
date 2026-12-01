@@ -19,7 +19,8 @@
 # name and by cluster IP, a NodePort works from the host, startup removes a
 # dead kubemu's links but not a running one's; a pod pulling from a local
 # registry that needs Basic auth waits in ImagePullBackOff while its
-# imagePullSecret is missing and runs once it exists; a kubemu killed with
+# imagePullSecret is missing and runs once it exists; an image piped into
+# `kubemu image load -` runs with imagePullPolicy Never (ADR 0024); a kubemu killed with
 # SIGKILL together with its zygote leaves a running container, pod dirs,
 # mounts and its cgroup, which the next start in its state dir removes
 # while a running kubemu's stay; and nothing (mounts, pod dirs, cgroups,
@@ -468,6 +469,26 @@ wait_for 60 "private Running with its pull secret" is private '{.status.phase}' 
 k delete pod private --grace-period=1 --wait=true --timeout=30s >/dev/null
 kill $rpid; rpid=
 
+compat_scenario real-image-load
+# `kubemu image load -` (ADR 0024): busybox's stored manifest as an OCI
+# layout piped in as a tar under a name no registry has; a pod with
+# imagePullPolicy Never runs it and reports its imageID.
+oci="$work/oci"
+mkdir -p "$oci/blobs/sha256"
+echo '{"imageLayoutVersion":"1.0.0"}' >"$oci/oci-layout"
+mblob="$state/images/blobs/sha256/${digest#sha256:}"
+for d in "$digest" $(grep -o 'sha256:[0-9a-f]\{64\}' "$mblob"); do
+  cp "$state/images/blobs/sha256/${d#sha256:}" "$oci/blobs/sha256/"
+done
+printf '{"schemaVersion":2,"manifests":[{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"%s","size":%s,"annotations":{"io.containerd.image.name":"local.test/app:dev"}}]}' \
+  "$digest" "$(stat -c %s "$mblob")" >"$oci/index.json"
+loaded=$(tar -C "$oci" -c . | "$KUBEMU" image load --state-dir "$state" -) || fail "image load: $loaded"
+expect "$loaded" "loaded local.test/app:dev (imageID local.test/app@$digest)" "image load output"
+k run loaded --image=local.test/app:dev --image-pull-policy=Never --restart=Never -- sh -c 'echo loaded' >/dev/null
+wait_for 60 "the loaded image's pod Succeeded" is loaded '{.status.phase}' Succeeded
+expect "$(jp loaded '{.status.containerStatuses[0].imageID}')" "local.test/app@$digest" "loaded imageID"
+k delete pod loaded --wait=true --timeout=30s >/dev/null
+
 compat_scenario real-killed-kubemu-sweep
 # A kubemu and its zygote killed with SIGKILL leave a running container,
 # its pod dir, mounts and cgroup; the next kubemu in that state dir
@@ -530,4 +551,4 @@ no_links() { ! ip -o link show | grep -q "kmu${pid}[: v@]"; }
 wait_for 10 "links kmu$pid* removed after shutdown" no_links
 zygote_gone() { [ ! -d "/proc/$zpid" ]; }
 wait_for 10 "the zygote to exit after shutdown" zygote_gone
-echo "real pod check passed: run to completion, exit codes, logs, kubectl logs/exec/attach/port-forward, probes, emptyDir, config env and volumes with updates, tokens, SIGKILL after grace, pod IPs, Service by DNS and cluster IP, NodePort, ingress by host, path and TLS, image pull secrets, concurrent kubemus, a SIGKILLed kubemu swept, cleanup"
+echo "real pod check passed: run to completion, exit codes, logs, kubectl logs/exec/attach/port-forward, probes, emptyDir, config env and volumes with updates, tokens, SIGKILL after grace, pod IPs, Service by DNS and cluster IP, NodePort, ingress by host, path and TLS, image pull secrets, image load from stdin, concurrent kubemus, a SIGKILLed kubemu swept, cleanup"
