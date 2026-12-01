@@ -78,6 +78,6 @@ Press Ctrl-C in the `kubemu up` terminal. It removes its containers, network and
 ## Known limits
 
 - No server-side apply yet (`helm install --server-side=false`, no `kubectl apply --server-side`).
-- No Events, so `kubectl describe` ends with `Events: <none>`; the pod's status shows pull errors and back-off.
+- Events (`kubectl describe`, `kubectl get events`) come from the kubelet, scheduler, Deployments, ReplicaSets and Jobs only; StatefulSets, DaemonSets and CronJobs emit none yet.
 - Local images go in with `kubemu image load` (see step 3); `imagePullPolicy: Always`, the default for `:latest`, still asks a registry, so give local builds another tag.
 - The full list of gaps is in README §12.1.
