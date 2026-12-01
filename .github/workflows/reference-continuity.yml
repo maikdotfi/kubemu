@@ -33,7 +33,8 @@ jobs:
       - name: kubemu
         run: |
           cargo build -q --release -p kubemu-cli
-          sudo KUBEMU=target/release/kubemu KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" \
+          mkdir -p target/reference-continuity
+          sudo KUBEMU=target/release/kubemu COMPAT_RESULTS="$PWD/target/reference-continuity/compat.txt" KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" \
             scripts/reference-continuity.sh kubemu ${{ inputs.runs }}
       - name: kind
         run: |

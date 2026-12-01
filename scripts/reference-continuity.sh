@@ -32,6 +32,7 @@
 # Results go to stdout and to target/reference-continuity/TARGET.txt.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/compat.sh
 
 target=${1:-}
 runs=${2:-3}
@@ -40,6 +41,9 @@ case $target in
   kind) KIND=${KIND:-$(mise which kind)} ;;
   *) echo "usage: $0 kubemu|kind [RUNS]" >&2; exit 2 ;;
 esac
+# Results for the compatibility report come from kubemu's runs; kind's is the baseline.
+[[ $target == kubemu ]] || COMPAT_RESULTS=
+compat_scenario helm-upgrade-continuity
 [[ $(id -u) == 0 ]] || { echo "needs root: sudo $0 $target" >&2; exit 1; }
 KUBECTL=${KUBECTL:-$(mise which kubectl)}
 HELM=${HELM:-$(mise which helm)}
@@ -72,7 +76,7 @@ cleanup() {
   teardown
   rm -rf "$work"
 }
-trap cleanup EXIT
+trap 'compat_finish $?; cleanup' EXIT
 
 # ms since boot: monotonic, unlike date (CI runners' clocks get stepped).
 now() { awk '{ printf "%d", $1 * 1000 }' /proc/uptime; }

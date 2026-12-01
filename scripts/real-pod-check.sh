@@ -24,6 +24,7 @@
 # with the certificate from a Secret.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/compat.sh
 
 if [[ $(id -u) != 0 ]]; then
   echo "needs root: sudo -E $0" >&2
@@ -55,7 +56,7 @@ cleanup() {
   [ -n "${pid2:-}" ] && kill -INT "$pid2" 2>/dev/null || true
   rm -rf "$work"
 }
-trap cleanup EXIT
+trap 'compat_finish $?; cleanup' EXIT
 for _ in $(seq 100); do grep -q serving "$log" && break; sleep 0.1; done
 grep -q serving "$log" || { cat "$log"; exit 1; }
 
@@ -72,6 +73,7 @@ wait_for() {
 jp() { k get pod "$1" -o jsonpath="$2"; }
 is() { [ "$(jp "$1" "$2")" = "$3" ]; }
 
+compat_scenario real-pod-lifecycle
 k apply -f - <<YAML
 apiVersion: v1
 kind: Pod
@@ -192,6 +194,7 @@ wait_for 30 "web Ready" is web '{.status.conditions[?(@.type=="Ready")].status}'
 wait_for 10 "the emptyDir shared" grep -q shared "$state"/clusters/real/logs/default_web_*/stubborn/0.log
 wait_for 30 "unsupported refused" is unsupported '{.status.containerStatuses[0].state.waiting.reason}' CreateContainerConfigError
 
+compat_scenario real-config-env-volumes
 # Config from the API (ADR 0020).
 wait_for 30 "missing-key refused" is missing-key '{.status.containerStatuses[0].state.waiting.reason}' CreateContainerConfigError
 expect "$(jp missing-key '{.status.containerStatuses[0].state.waiting.message}')" "couldn't find key nope in ConfigMap default/app-config" "missing-key message"
@@ -217,6 +220,7 @@ token=$(k create token default --duration 10m) || fail "kubectl create token"
 claims=$(cut -d. -f2 <<<"$token" | tr '_-' '/+' | base64 -d 2>/dev/null || true)
 grep -q '"sub":"system:serviceaccount:default:default"' <<<"$claims" || fail "token claims: $claims"
 
+compat_scenario real-pod-streams
 # Pod streams (README §12.3 step 7, ADR 0021) with kubectl's own clients,
 # WebSocket by default and SPDY with the fallback forced.
 k apply -f - <<YAML
@@ -285,6 +289,7 @@ out=$(printf 'hello\nthere\n' | timeout 30 "$KUBECTL" attach -i chat 2>/dev/null
 grep -q 'got hello' <<<"$out" && grep -q 'got there' <<<"$out" || fail "kubectl attach -i output: $out"
 wait_for 30 "chat ends once attach closes its stdin (stdinOnce)" is chat '{.status.phase}' Succeeded
 
+compat_scenario real-pod-networking
 # Pod networking.
 bridge=kmu$pid
 ip link show "$bridge" >/dev/null || fail "bridge $bridge missing"
@@ -350,6 +355,7 @@ grep -q 'search default.svc.cluster.local svc.cluster.local cluster.local' <<<"$
 body=$(curl -fsS --max-time 5 http://127.0.0.1:30480/) || fail "NodePort 30480 from the host"
 [ "$body" = echo-says-hi ] || fail "NodePort body: $body"
 
+compat_scenario real-ingress
 # The built-in ingress, from the host: by host, by path, and over TLS.
 iport=$(sed -n 's/^kubemu: ingress on [0-9.]*:\([0-9]*\).*/\1/p' "$log")
 [ -n "$iport" ] || fail "ingress port in the log"
@@ -401,6 +407,7 @@ expect "$(curl -fsS --max-time 5 --cacert "$work/tls.crt" --resolve "echo.test:$
 expect "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -H 'Host: nope.test' "http://127.0.0.1:$iport/")" 404 "ingress without a rule"
 expect "$(k get ing web -o jsonpath='{.status.loadBalancer.ingress[0].ip}')" 127.0.0.1 "ingress status"
 
+compat_scenario real-concurrent-kubemus
 # A second kubemu at the same time, with CIDRs of its own: its startup
 # sweep leaves the first's bridge alone, and it removes only its own.
 log2="$work/up2.log"
@@ -417,6 +424,7 @@ wait_for 10 "the second bridge removed" gone2
 ip link show "$bridge" >/dev/null || fail "$bridge removed with the second kubemu"
 pid2=
 
+compat_scenario real-pod-termination
 # stubborn ignores SIGTERM: the delete ends with SIGKILL after the 3 s grace.
 start=$(date +%s)
 k delete pod web --wait=true --timeout=30s >/dev/null

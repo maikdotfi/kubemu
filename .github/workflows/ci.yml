@@ -74,7 +74,16 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - name: kubectl and helm smoke test
-        run: scripts/kubectl-smoke.sh
+        run: |
+          mkdir -p target/compat
+          COMPAT_RESULTS="$PWD/target/compat/smoke.txt" scripts/kubectl-smoke.sh
+      - name: Upload compatibility results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compat-results-smoke
+          path: target/compat/
+          if-no-files-found: ignore
 
   informer:
     # M1 exit criterion: client-go informers (default settings) converge
@@ -121,7 +130,15 @@ jobs:
       - name: real pods
         run: |
           cargo build -q -p kubemu-cli
-          sudo -E KUBECTL="$(mise which kubectl)" scripts/real-pod-check.sh
+          mkdir -p target/compat
+          sudo -E COMPAT_RESULTS="$PWD/target/compat/real-pods.txt" KUBECTL="$(mise which kubectl)" scripts/real-pod-check.sh
+      - name: Upload compatibility results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compat-results-real-pods
+          path: target/compat/
+          if-no-files-found: ignore
 
   reference-app:
     # M2 exit criterion (README §12.3 step 10): the reference chart
@@ -140,7 +157,15 @@ jobs:
       - name: reference app
         run: |
           cargo build -q --release -p kubemu-cli -p kubemu-bench
-          sudo -E KUBEMU=target/release/kubemu KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" scripts/reference-app-check.sh
+          mkdir -p target/compat
+          sudo -E COMPAT_RESULTS="$PWD/target/compat/reference-app.txt" KUBEMU=target/release/kubemu KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" scripts/reference-app-check.sh
+      - name: Upload compatibility results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compat-results-reference-app
+          path: target/compat/
+          if-no-files-found: ignore
       - name: reference app budgets
         run: |
           sudo -E HELM_CACHE_HOME=/tmp/helm HELM_CONFIG_HOME=/tmp/helm HELM_DATA_HOME=/tmp/helm \
@@ -159,3 +184,34 @@ jobs:
         run: |
           cargo build -q --release -p kubemu-cli -p kubemu-bench
           target/release/kubemu-bench --kubemu target/release/kubemu
+
+  compat-report:
+    # Compatibility by observable workflow (issue #8, testing/compat): the
+    # verdicts the smoke, real-pod and reference-app jobs wrote, joined with
+    # testing/compat/scenarios.json. Scenarios without a result are
+    # untested; kind-diff.yml reports the kind comparison nightly.
+    needs: [kubectl-smoke, privileged, reference-app]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: compat-results-*
+          path: target/compat
+          merge-multiple: true
+      - name: report
+        run: |
+          cargo build -q -p kubemu-compat
+          results=$(cat target/compat/*.txt 2>/dev/null || true)
+          target/debug/kubemu-compat --json <<<"$results" >compat-report.json
+          target/debug/kubemu-compat <<<"$results" | tee compat-report.txt
+          { echo '```'; cat compat-report.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compat-report
+          path: compat-report.*

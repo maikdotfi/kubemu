@@ -189,6 +189,13 @@ mismatches=$(awk -F' \\| ' '
     for (key in seen) if (!(key in kind)) { split(key, p, " \\| "); printf "MISMATCH scenario=%s step=%s\n  expected (kind):   <step missing>\n  observed (kubemu): %s\n", p[1], p[2], kubemu[key] }
   }' "$TRACE_DIR/kind.trace" "$TRACE_DIR/kubemu.trace")
 steps=$(wc -l <"$TRACE_DIR/kind.trace")
+# Per-scenario verdicts for the compatibility report (scripts/compat.sh).
+if [[ -n ${COMPAT_RESULTS:-} ]]; then
+  for s in $(awk -F' \\| ' '!seen[$1]++ { print $1 }' "$TRACE_DIR/kind.trace"); do
+    if grep -q "^MISMATCH scenario=$s " <<<"$mismatches"; then v=diverged; else v=passed; fi
+    echo "$s $v" >>"$COMPAT_RESULTS"
+  done
+fi
 if [[ -n $mismatches ]]; then
   echo "$mismatches"
   echo "kind diff: $(grep -c '^MISMATCH' <<<"$mismatches") of $steps steps differ (traces in $TRACE_DIR)"

@@ -5,6 +5,7 @@
 # pinned in mise.toml.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/compat.sh
 
 KUBECTL=${KUBECTL:-$(mise which kubectl)}
 HELM=${HELM:-$(mise which helm)}
@@ -15,7 +16,7 @@ export KUBECONFIG="$work/kubeconfig"
 target/debug/kubemu up --port 0 --cluster smoke --kubeconfig "$KUBECONFIG" \
   --pod-cidr 10.201.0.0/24 --service-cidr 10.200.0.0/24 --ingress-port 0 2>"$log" &
 pid=$!
-trap 'kill $pid 2>/dev/null || true; rm -rf "$work"' EXIT
+trap 'compat_finish $?; kill $pid 2>/dev/null || true; rm -rf "$work"' EXIT
 for _ in $(seq 100); do grep -q serving "$log" && break; sleep 0.1; done
 grep -q serving "$log" || { cat "$log"; exit 1; }
 
@@ -23,10 +24,12 @@ k() { "$KUBECTL" "$@"; }
 fail() { echo "SMOKE FAIL: $*"; cat "$log"; exit 1; }
 expect() { [ "$1" = "$2" ] || fail "$3: got '$1', want '$2'"; }
 
+compat_scenario api-discovery
 k version >/dev/null
 grep -q '^pods ' <<<"$(k api-resources)" || fail "api-resources lists pods"
 expect "$(k get ns -o name | sort | tr '\n' ' ')" "namespace/default namespace/kube-node-lease namespace/kube-public namespace/kube-system " "system namespaces"
 
+compat_scenario apply-reapply
 cat >"$work/app.yaml" <<'YAML'
 apiVersion: v1
 kind: Namespace
@@ -60,6 +63,7 @@ expect "$(k apply -f "$work/app.yaml" | grep settings)" "configmap/settings conf
 expect "$(k -n smoke get cm settings -o jsonpath='{.data.mode}')" "slow" "apply updated data"
 expect "$(k -n smoke get svc web -o jsonpath='{.spec.clusterIP}')" "$svcip" "re-apply keeps the cluster IP"
 
+compat_scenario watch-writes
 # Watch while writing.
 # One ConfigMap: the namespace also holds kube-root-ca.crt (ADR 0020).
 k -n smoke get cm settings -w --output-watch-events --no-headers >"$work/watch" 2>&1 &
@@ -72,6 +76,7 @@ for _ in $(seq 50); do grep -q DELETED "$work/watch" && break; sleep 0.1; done
 kill $wpid 2>/dev/null || true
 expect "$(awk '{print $1}' "$work/watch" | tr '\n' ' ')" "ADDED MODIFIED MODIFIED DELETED " "watch events"
 
+compat_scenario sim-pod-lifecycle
 # Controllers: the node, default ServiceAccounts, scheduling, the
 # simulated kubelet and endpoints.
 expect "$(k get nodes -o name)" "node/smoke-node" "logical node"
@@ -82,6 +87,7 @@ ip=$(k -n smoke get pod web -o jsonpath='{.status.podIP}')
 expect "$(k -n smoke get endpoints web -o jsonpath='{.subsets[0].addresses[0].ip}:{.subsets[0].ports[0].port}')" "$ip:80" "endpoints"
 expect "$(k -n smoke get endpointslices -l kubernetes.io/service-name=web -o jsonpath='{.items[0].endpoints[0].addresses[0]}')" "$ip" "endpointslice"
 
+compat_scenario sim-pod-streams
 # Pod streams (README §12.3 step 7, ADR 0021) with kubectl's own clients:
 # WebSocket by default, SPDY with the fallback forced. Under the sim they
 # are synthetic: lifecycle log lines, exec builtins, echoing attach and
@@ -131,23 +137,28 @@ timeout 20 "$KUBECTL" -n smoke logs -f once >"$work/follow" || fail "kubectl log
 expect "$(tail -1 "$work/follow")" "kubemu sim: container once exited with code 0 (Completed)" "kubectl logs -f"
 k -n smoke delete pod crash once --wait=false >/dev/null
 
+compat_scenario table-output
 k -n smoke label pod web tier=fe >/dev/null
 expect "$(k -n smoke get pods -l tier=fe -o name)" "pod/web" "label selector"
+k get cm -A --field-selector metadata.namespace=kube-system >/dev/null
 # Server-side Table output: upstream's columns, wide ones and labels too.
 expect "$(k -n smoke get pod web -o wide --show-labels | head -1 | tr -s ' ')" "NAME READY STATUS RESTARTS AGE IP NODE NOMINATED NODE READINESS GATES LABELS" "table columns"
 expect "$(k -n smoke get pod web --no-headers | awk '{print $2, $3}')" "1/1 Running" "table cells"
+compat_scenario pod-update-validation
 # Pod specs are immutable but for images and a few fields (ValidatePodUpdate).
 k -n smoke set image pod web web=nginx:2 >/dev/null || fail "pod image update"
 if out=$(k -n smoke patch pod web -p '{"spec":{"restartPolicy":"Never"}}' 2>&1); then fail "pod spec update accepted"; fi
 grep -q "pod updates may not change fields other than" <<<"$out" || fail "pod spec update message: $out"
 k -n smoke delete pod web >/dev/null
 expect "$(k -n smoke get pods -o name)" "" "pod deleted"
+compat_scenario typed-create
 # Typed commands send protobuf bodies (ADR 0014).
 k -n smoke create configmap typed --from-literal=a=b >/dev/null
 expect "$(k -n smoke get cm typed -o jsonpath='{.data.a}')" "b" "typed create configmap"
 k -n smoke create secret generic typed --from-literal=p=q >/dev/null
 expect "$(k -n smoke get secret typed -o jsonpath='{.data.p}')" "cQ==" "typed create secret"
 expect "$(k auth can-i create pods)" "yes" "auth can-i"
+compat_scenario deployment-rollout
 # apps/v1 and batch/v1 (README §12.3 step 2): typed creates, the scale
 # subresource, a generated Job selector, category `all`.
 k -n smoke create deployment web --image=nginx --replicas=2 >/dev/null
@@ -163,15 +174,18 @@ expect "$(k -n smoke rollout history deploy web | awk 'NR>2 && NF {print $1}' | 
 k -n smoke rollout undo deploy web >/dev/null || fail "rollout undo"
 k -n smoke rollout status deploy web --timeout=30s >/dev/null || fail "rollout status after undo"
 expect "$(k -n smoke get deploy web -o jsonpath='{.spec.template.spec.containers[0].image}/{.metadata.annotations.deployment\.kubernetes\.io/revision}/{.status.readyReplicas}')" "nginx/3/3" "rollout undo"
+compat_scenario job-completion
 k -n smoke create job pi --image=perl -- perl -e 1 >/dev/null
 expect "$(k -n smoke get job pi -o jsonpath='{.spec.template.metadata.labels.job-name}')" "pi" "generated job labels"
 k -n smoke wait --for=condition=complete job/pi --timeout=30s >/dev/null || fail "job completes"
 k -n smoke get all -o name | grep -q '^deployment.apps/web$' || fail "get all lists deployments"
+compat_scenario pvc-dir-provisioning
 # Dir-backed PVCs (ADR 0018): the default class provisions and binds.
 expect "$(k get sc standard -o jsonpath='{.provisioner}')" "kubemu.dev/dir" "default storage class"
 printf 'apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata: {name: data}\nspec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}\n' | k -n smoke apply -f - >/dev/null
 k -n smoke wait --for=jsonpath='{.status.phase}'=Bound pvc/data --timeout=30s >/dev/null || fail "pvc binds"
 expect "$(k get pv "$(k -n smoke get pvc data -o jsonpath='{.spec.volumeName}')" -o jsonpath='{.spec.hostPath.type}/{.status.phase}')" "DirectoryOrCreate/Bound" "provisioned pv"
+compat_scenario sim-ingress-routing
 # Built-in ingress (ADR 0022): pods are simulated, so a routed request
 # answers 503 naming its route; HTTP and HTTPS share the one port.
 iport=$(sed -n 's/^kubemu: ingress on [0-9.]*:\([0-9]*\).*/\1/p' "$log")
@@ -202,11 +216,12 @@ expect "$(icurl -H 'Host: elsewhere.test' "http://127.0.0.1:$iport/app")" "503 "
 expect "$(icurl --cacert "$work/tls.crt" --resolve "web.smoke.test:$iport:127.0.0.1" "https://web.smoke.test:$iport/app")" "503 smoke/web:8080" "ingress TLS from the Secret"
 k -n smoke delete ing web >/dev/null
 expect "$(icurl "http://127.0.0.1:$iport/")" "404 " "no ingress, no route"
+compat_scenario self-subject-access-review
 # --validate=false: for create-only kinds kubectl's validation lists CRDs,
 # which kubemu does not serve yet (M3).
 expect "$(printf '%s' '{"apiVersion":"authorization.k8s.io/v1","kind":"SelfSubjectAccessReview","spec":{"resourceAttributes":{"verb":"create","resource":"pods"}}}' \
   | k create --validate=false -f - -o jsonpath='{.status.allowed}')" "true" "self-subject access review"
-k get cm -A --field-selector metadata.namespace=kube-system >/dev/null
+compat_scenario helm-install-uninstall
 # Helm stores its release in a Secret through the typed client (protobuf).
 # --server-side=false: server-side apply is M3.
 mkdir -p "$work/chart/templates"
@@ -217,6 +232,7 @@ expect "$(k -n smoke get cm from-helm -o name)" "configmap/from-helm" "helm inst
 expect "$("$HELM" list -n smoke -q)" "rel" "helm list"
 "$HELM" uninstall rel -n smoke >/dev/null || fail "helm uninstall"
 expect "$(k -n smoke get cm from-helm --ignore-not-found -o name)" "" "helm uninstalled"
+compat_scenario namespace-deletion
 # Namespace deletion completes (namespace controller, GC of the slice).
 k delete ns smoke --timeout=10s >/dev/null
 expect "$(k get ns smoke --ignore-not-found -o name)" "" "namespace deleted"

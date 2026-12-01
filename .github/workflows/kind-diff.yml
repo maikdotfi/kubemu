@@ -41,7 +41,14 @@ jobs:
         id: run
         run: |
           set -o pipefail
-          scripts/kind-diff.sh 2>&1 | tee nightly.log
+          COMPAT_RESULTS="$PWD/target/kind-diff/compat.txt" scripts/kind-diff.sh 2>&1 | tee nightly.log
+      - name: Compatibility report
+        if: always()
+        run: |
+          cargo build -q -p kubemu-compat
+          results=$(cat target/kind-diff/compat.txt 2>/dev/null || true)
+          target/debug/kubemu-compat --json <<<"$results" >target/kind-diff/compat-report.json
+          { echo '```'; target/debug/kubemu-compat <<<"$results"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
       - name: Upload traces
         if: always()
         uses: actions/upload-artifact@v4

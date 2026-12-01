@@ -10,6 +10,7 @@
 | `informer-go/` | client-go 1.37 informers against `kubemu up` under faults: list, watch-list, watch, relist after 410, bookmarks | `mise run informer` |
 | `../scripts/kind-diff.sh` | Trace differential against kind (README §10): ConfigMap reapply, Service IP retention, Deployment image change and rollback, and a watch replay, run through kubectl against `kubemu up` and kind; normalized observations compared step by step | `mise run kind-diff` (needs Docker); nightly in `.github/workflows/kind-diff.yml` |
 | `corpus/` | Helm charts, operators, golden install tests | `reference-app`; continuity across a Helm config change, timed against kind: `scripts/reference-continuity.sh`, numbers in [`bench/README.md`](bench/README.md#app-continuity-across-a-helm-config-change-kubemu-vs-kind) |
+| `compat/` | Compatibility by observable workflow (issue #8): `scenarios.json` lists each scenario's kinds, verbs, subresources, executor and host needs, support, script and baseline; the scripts write verdicts; `kubemu-compat` joins them with `UNPORTED` | `mise run compat`; the `compat-report` job in `ci.yml` |
 | `conformance/` | Upstream e2e skip lists and pass-rate tracking | empty |
 | `bench/` | Resource and latency budgets (README §4.4) | idle RSS, ready time, fork; baseline recorded |
 
@@ -86,3 +87,36 @@ every `mise run fuzz` replays before its sweep.
 Property tests use a fixed proptest seed and no failure persistence, so
 a failing case reproduces on every run. Turn its minimal input into a
 unit test next to the fixed code.
+
+## Compatibility report
+
+`compat/scenarios.json` is a versioned list of what clients do against
+kubemu (issue #8): one entry per scenario with the kinds, verbs and
+subresources it touches, the executor (`sim` or `real`) and what the host
+needs (`root`, `network`), whether kubemu supports it (`supported`,
+`partial` with a note, `unsupported`), the script that checks it and its
+baseline (`kind` trace or the same assertions on kind, `go-oracle` fuzz
+op, `real-pods`, or hand-written `assertions`). Bump `version` when an
+entry's meaning changes.
+
+The scripts mark each scenario with `compat_scenario ID`
+(`scripts/compat.sh`; `kind-diff.sh` uses its `scenario=` names) and, with
+`COMPAT_RESULTS=FILE`, append `ID passed` or `ID diverged` to FILE; a
+scenario after a failure writes nothing and is reported `untested`.
+`kubemu-compat` reads those lines on stdin and prints the text view, or
+the JSON with `--json`: every scenario with its `verdict` and the `gaps`
+(`UNPORTED` entries) of its kinds, a `summary`, and the gaps of every
+kind. `cargo test -p kubemu-compat` checks that the list and the scripts
+name the same scenarios.
+
+```sh
+mkdir -p target/compat
+COMPAT_RESULTS=$PWD/target/compat/smoke.txt mise run smoke
+COMPAT_RESULTS=$PWD/target/compat/real-pods.txt mise run real-pods   # sudo -E keeps it
+mise run compat              # text
+mise run compat -- --json    # JSON
+```
+
+CI's `compat-report` job builds the report from the smoke, real-pod and
+reference-app jobs and puts it in the run summary and the `compat-report`
+artifact; `kind-diff.yml` does the same for the kind comparison.

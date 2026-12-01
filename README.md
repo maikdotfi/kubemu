@@ -243,7 +243,7 @@ Unsupported resources return clear errors and appear in a compatibility report. 
   - a Go package
   - a GitHub Action
   - an example BDD suite (cucumber-style)
-- **Test report:** JSON plus JUnit plus a human summary. Includes the seed, injected faults, compatibility warnings (substitutions, unsupported fields) and resource usage.
+- **Test report:** JSON plus JUnit plus a human summary. Includes the seed, injected faults, compatibility warnings (substitutions, unsupported fields) and resource usage. First piece: compatibility by observable workflow (issue #8), `testing/compat`: a versioned scenario list with a verdict per scenario and the validation gaps of the kinds it uses, as JSON and a short text view.
 - **Observability:** structured logs, an event trace (the basis for replay and determinism checks), and an optional Prometheus endpoint.
 
 ---

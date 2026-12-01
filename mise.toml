@@ -78,6 +78,10 @@ run = "scripts/kubectl-smoke.sh"
 description = "Compare kubectl workflows on `kubemu up` and kind (needs Docker; KIND_TRACE=FILE compares with a saved kind trace instead)"
 run = "scripts/kind-diff.sh"
 
+[tasks.compat]
+description = "Compatibility report from the verdicts in target/compat/*.txt: COMPAT_RESULTS=target/compat/smoke.txt mise run smoke first; -- --json for the JSON"
+run = "{ cat target/compat/*.txt 2>/dev/null || true; } | cargo run -q -p kubemu-compat --"
+
 [tasks.build-kubemu]
 run = "cargo build -q -p kubemu-cli"
 

@@ -15,6 +15,7 @@
 # directory or mount behind.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/compat.sh
 
 if [[ $(id -u) != 0 ]]; then
   echo "needs root: sudo -E $0" >&2
@@ -45,7 +46,7 @@ cleanup() {
   for _ in $(seq 40); do pgrep -x kubemu-zygote >/dev/null || break; sleep 0.25; done
   rm -rf "$work"
 }
-trap cleanup EXIT
+trap 'compat_finish $?; cleanup' EXIT
 for _ in $(seq 100); do grep -q serving "$log" && break; sleep 0.1; done
 grep -q serving "$log" || { cat "$log"; exit 1; }
 iport=$(sed -n 's/^kubemu: ingress on [0-9.]*:\([0-9]*\).*/\1/p' "$log")
@@ -68,6 +69,7 @@ wait_for() {
 app() { curl -fsS --max-time 5 -H 'Host: app.test' "$@"; }
 psql() { k exec ref-db-0 -- psql -U app -d app -tAc "$1"; }
 
+compat_scenario reference-app-serve
 password=$(head -c 12 /dev/urandom | base64 | tr -d '/+=')
 "$HELM" install ref "$CHART" --server-side=false --set "postgres.password=$password" >/dev/null ||
   fail "helm install"
@@ -104,6 +106,7 @@ curl -fsS --max-time 5 "http://127.0.0.1:$port/greetings?id=eq.2" | grep -qF "$r
 kill $pfpid 2>/dev/null || true
 wait $pfpid 2>/dev/null || true
 
+compat_scenario reference-app-uninstall
 # helm uninstall leaves nothing: objects, the claim, its volume and its
 # directory (ADR 0018), the pods' directories and mounts.
 "$HELM" uninstall ref --wait >/dev/null || fail "helm uninstall"
