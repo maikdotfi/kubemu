@@ -64,7 +64,7 @@ cleanup() {
   # The zygote cleans up after the main process exits.
   for _ in $(seq 40); do [ -d "/proc/$zpid" ] || break; sleep 0.25; done
   ip link del "kmu$stale" 2>/dev/null || true
-  for p in ${pid2:-} ${pid4:-}; do kill -INT "$p" 2>/dev/null || true; done
+  for p in ${pid2:-} ${pid2b:-} ${pid4:-}; do kill -INT "$p" 2>/dev/null || true; done
   [ -n "${rpid:-}" ] && kill "$rpid" 2>/dev/null || true
   rm -rf "$work"
 }
@@ -422,21 +422,34 @@ expect "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -H 'Host: nope.tes
 expect "$(k get ing web -o jsonpath='{.status.loadBalancer.ingress[0].ip}')" 127.0.0.1 "ingress status"
 
 compat_scenario real-concurrent-kubemus
-# A second kubemu at the same time, with CIDRs of its own: its startup
-# sweep leaves the first's bridge alone, and it removes only its own.
-log2="$work/up2.log"
+# Two more kubemus at the same time, with the default CIDRs like the
+# first: each takes the next pair free on the host (#22), their startup
+# sweeps leave the first's bridge alone, and each removes only its own.
+log2="$work/up2.log" log2b="$work/up2b.log"
 "$KUBEMU" up --executor real --state-dir "$work/state2" --port 0 --cluster second \
-  --pod-cidr 10.90.0.0/16 --service-cidr 10.91.0.0/16 --kubeconfig "$work/kubeconfig2" 2>"$log2" &
+  --kubeconfig "$work/kubeconfig2" 2>"$log2" &
 pid2=$!
-for _ in $(seq 100); do grep -q serving "$log2" && break; sleep 0.1; done
-grep -q serving "$log2" || { cat "$log2"; fail "the second kubemu did not start"; }
-ip link show "kmu$pid2" >/dev/null || fail "second bridge kmu$pid2 missing"
-ip link show "$bridge" >/dev/null || fail "the second kubemu removed $bridge"
-kill -INT $pid2; wait $pid2 || true
-gone2() { ! ip link show "kmu$pid2" >/dev/null 2>&1; }
-wait_for 10 "the second bridge removed" gone2
-ip link show "$bridge" >/dev/null || fail "$bridge removed with the second kubemu"
-pid2=
+"$KUBEMU" up --executor real --state-dir "$work/state2b" --port 0 --cluster third \
+  --kubeconfig "$work/kubeconfig2b" 2>"$log2b" &
+pid2b=$!
+for l in "$log2" "$log2b"; do
+  for _ in $(seq 100); do grep -q serving "$l" && break; sleep 0.1; done
+  grep -q serving "$l" || { cat "$l"; fail "a concurrent kubemu with default CIDRs did not start"; }
+done
+cidrs() { sed -n 's/.*(seed [0-9]*; pods \(.*\), services \(.*\))$/\1 \2/p' "$1"; }
+read -r p1 s1 < <(cidrs "$log")
+read -r p2 s2 < <(cidrs "$log2")
+read -r p3 s3 < <(cidrs "$log2b")
+[ "$p1 $s1" = "10.64.0.0/16 10.128.0.0/16" ] || fail "first kubemu has $p1 $s1, not the first default pair"
+[ "$(printf '%s\n' "$p1" "$p2" "$p3" | sort -u | wc -l)" = 3 ] || fail "pod CIDRs not distinct: $p1 $p2 $p3"
+[ "$(printf '%s\n' "$s1" "$s2" "$s3" | sort -u | wc -l)" = 3 ] || fail "Service CIDRs not distinct: $s1 $s2 $s3"
+for p in $pid2 $pid2b; do ip link show "kmu$p" >/dev/null || fail "bridge kmu$p missing"; done
+ip link show "$bridge" >/dev/null || fail "a concurrent kubemu removed $bridge"
+kill -INT $pid2 $pid2b; wait $pid2 $pid2b || true
+gone2() { ! ip link show "kmu$pid2" >/dev/null 2>&1 && ! ip link show "kmu$pid2b" >/dev/null 2>&1; }
+wait_for 10 "the concurrent kubemus' bridges removed" gone2
+ip link show "$bridge" >/dev/null || fail "$bridge removed with the concurrent kubemus"
+pid2= pid2b=
 
 compat_scenario real-image-pull-secrets
 # A registry on loopback that needs Basic auth, serving busybox's manifest

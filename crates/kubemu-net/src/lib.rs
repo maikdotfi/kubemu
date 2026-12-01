@@ -152,9 +152,10 @@ impl ClusterNetwork {
         })
     }
 
-    /// The defaults for the `n`th cluster of a process (ADR 0003):
-    /// `10.<64+n>.0.0/16` for pods, `10.<128+n>.0.0/16` for Services, so
-    /// clusters in one process never overlap. `None` past 64 clusters.
+    /// The `n`th default pair (ADR 0003): `10.<64+n>.0.0/16` for pods,
+    /// `10.<128+n>.0.0/16` for Services, so no two pairs overlap. `None`
+    /// past 64. Clusters of one process take them in turn; `kubemu up
+    /// --executor real` takes the first pair free on the host.
     pub fn default_for(n: usize) -> Option<Self> {
         let n = u8::try_from(n).ok().filter(|&n| n < 64)?;
         let cidr = |second: u8| Cidr {

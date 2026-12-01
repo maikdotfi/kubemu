@@ -330,6 +330,22 @@ pub mod fs {
             .open(path)
     }
 
+    /// Takes an exclusive `flock` on `path`, creating it and its parent
+    /// directories, and waits while another process holds it. The lock
+    /// lasts until the returned file is dropped, or the process dies.
+    pub fn lock(path: &Path) -> io::Result<File> {
+        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir)?;
+        }
+        let f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)?;
+        f.lock()?;
+        Ok(f)
+    }
+
     /// Creates one directory (the parent must exist).
     pub fn create_dir(path: &Path, mode: u32) -> io::Result<()> {
         std::fs::DirBuilder::new().mode(mode).create(path)

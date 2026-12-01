@@ -30,7 +30,7 @@ export KUBECONFIG=/tmp/kubemu.kubeconfig
 kubectl get nodes
 ```
 
-`kubemu up --help` lists the other flags. To run several clusters side by side, give each its own `--cluster`, `--port`, `--ingress-port`, `--pod-cidr` and `--service-cidr`.
+`kubemu up --help` lists the other flags. To run several clusters side by side, give each its own `--cluster`, `--port` and `--ingress-port`; with the real executor each takes the next default pod and Service CIDRs free on the host.
 
 ## 3. Deploy your app
 

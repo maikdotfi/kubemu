@@ -43,7 +43,7 @@ fn usage() {
     );
 }
 
-const UP_USAGE: &str = "usage: kubemu up [--cluster NAME] [--host HOST] [--port PORT] [--kubeconfig FILE] [--seed N] [--watch-log EVENTS] [--pod-cidr CIDR] [--service-cidr CIDR] [--executor sim|real] [--state-dir DIR] [--volume-dir DIR] [--ingress-port PORT]\n  --executor real runs pods as real containers (needs root, ADR 0004); sim only models them (no containers run). The default is real as root, else sim. State, images and logs live under --state-dir (default /var/lib/kubemu, not on overlayfs); the cluster's objects are in memory only, so a restart starts an empty cluster.\n  CIDRs default to 10.64.0.0/16 (pods) and 10.128.0.0/16 (Services); give clusters run side by side their own.\n  PersistentVolumes are provisioned as directories under DIR/<cluster> (default: <state-dir>/volumes with --executor real, else a fresh directory under the temp dir).\n  --ingress-port serves the built-in Ingress controller (IngressClass kubemu, the default) on HOST:PORT, HTTP and HTTPS on the one port; 0 picks a free port. Without it Ingresses are not served.";
+const UP_USAGE: &str = "usage: kubemu up [--cluster NAME] [--host HOST] [--port PORT] [--kubeconfig FILE] [--seed N] [--watch-log EVENTS] [--pod-cidr CIDR] [--service-cidr CIDR] [--executor sim|real] [--state-dir DIR] [--volume-dir DIR] [--ingress-port PORT]\n  --executor real runs pods as real containers (needs root, ADR 0004); sim only models them (no containers run). The default is real as root, else sim. State, images and logs live under --state-dir (default /var/lib/kubemu, not on overlayfs); the cluster's objects are in memory only, so a restart starts an empty cluster.\n  CIDRs default to 10.64.0.0/16 (pods) and 10.128.0.0/16 (Services); with --executor real, to the first pair 10.<64+n>.0.0/16 and 10.<128+n>.0.0/16 (n < 64) not in use on this host.\n  PersistentVolumes are provisioned as directories under DIR/<cluster> (default: <state-dir>/volumes with --executor real, else a fresh directory under the temp dir).\n  --ingress-port serves the built-in Ingress controller (IngressClass kubemu, the default) on HOST:PORT, HTTP and HTTPS on the one port; 0 picks a free port. Without it Ingresses are not served.";
 const KUBECONFIG_USAGE: &str =
     "usage: kubemu kubeconfig [--cluster NAME] [--host HOST] [--port PORT]";
 const IMAGE_USAGE: &str = "usage: kubemu image load [--state-dir DIR] [--name REF] <PATH | ->...\n  Loads images into the host's image store (DIR/images, default /var/lib/kubemu) without a registry, so pods with imagePullPolicy IfNotPresent or Never find them in every cluster on the host; no restart needed. Needs root, as `kubemu up` with real containers does (ADR 0004, 0024).\n  PATH is an OCI image layout directory (docker buildx --output type=oci, skopeo copy oci:, podman save --format oci-dir) or a docker save archive, as a directory or a tar (gzip too); - reads the tar from stdin:\n    docker save myapp:dev | sudo kubemu image load -\n  Images keep the names the archive gives them (docker save's tags; io.containerd.image.name or a full org.opencontainers.image.ref.name in an OCI layout), so myapp:dev is docker.io/library/myapp:dev. --name REF names a one-image archive instead, and is needed when it has no full name (buildx writes a bare tag like latest).\n  A same-tag rebuild loads under a new digest: new containers report the new imageID, so `kubectl rollout restart` picks it up. imagePullPolicy Always still asks the registry, as on kind.";
@@ -240,19 +240,35 @@ fn parse_opts(args: &[String], allow_up: bool) -> Result<Opts, String> {
     Ok(o)
 }
 
-/// The cluster's CIDRs: the flags, else the first cluster's defaults.
-fn network(o: &Opts) -> Result<kubemu_api::ClusterNetwork, String> {
-    let d = kubemu_api::ClusterNetwork::default_for(0).expect("one cluster has defaults");
-    kubemu_api::ClusterNetwork::new(
-        o.pod_cidr.unwrap_or(d.pod_cidr),
-        o.service_cidr.unwrap_or(d.service_cidr),
-    )
+/// The CIDR pairs the cluster may take, in order: the flags, with each
+/// default pair in turn filling in what they leave out. The real executor
+/// takes the first one free on the host (`kubemu_runtime::network::setup`);
+/// simulated pods put no addresses on the host and take the first.
+fn networks(o: &Opts) -> Result<Vec<kubemu_api::ClusterNetwork>, String> {
+    let mut out = Vec::new();
+    let mut err = None;
+    for d in (0..).map_while(kubemu_api::ClusterNetwork::default_for) {
+        match kubemu_api::ClusterNetwork::new(
+            o.pod_cidr.unwrap_or(d.pod_cidr),
+            o.service_cidr.unwrap_or(d.service_cidr),
+        ) {
+            Ok(n) if !out.contains(&n) => out.push(n),
+            Ok(_) => {}
+            Err(e) => {
+                err.get_or_insert(e);
+            }
+        }
+    }
+    match err {
+        Some(e) if out.is_empty() => Err(e),
+        _ => Ok(out),
+    }
 }
 
 /// `kubemu up`: one cluster, served until Ctrl-C.
 fn up(o: Opts) -> ExitCode {
     let real = o.real.unwrap_or_else(kubemu_env_real::process::is_root);
-    let net = match network(&o) {
+    let nets = match networks(&o) {
         Ok(n) => n,
         Err(e) => {
             eprintln!("kubemu up: {e}\n{UP_USAGE}");
@@ -328,7 +344,7 @@ fn up(o: Opts) -> ExitCode {
     // Pod networking (ADR 0003): this process's bridge, after a sweep of
     // dead kubemu processes' links; then cluster DNS and the Service proxy.
     let pod_net = if zygote.is_some() {
-        match kubemu_runtime::network::setup(net, "cluster.local") {
+        match kubemu_runtime::network::setup(&nets, "cluster.local") {
             Ok(n) => Some(n),
             Err(e) => {
                 eprintln!("kubemu up: {e}");
@@ -348,6 +364,7 @@ fn up(o: Opts) -> ExitCode {
         },
         None => None,
     };
+    let net = pod_net.as_ref().map_or(nets[0], |n| n.cluster);
     let executor_changed = Arc::new(tokio::sync::Notify::new());
     // Pod streams follow the executor (ADR 0021): the sim's are synthetic.
     let mut streams: Arc<dyn kubemu_apiserver::PodStreams> = Arc::new(kubemu_apiserver::SimStreams);

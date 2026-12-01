@@ -75,15 +75,24 @@ pub fn sweep(own: u32) -> io::Result<Vec<String>> {
     Ok(removed)
 }
 
-/// Sweeps leftovers, then creates this process's bridge for `cluster`
-/// and its egress masquerade. Fails when an address on the host is
-/// already inside the cluster's CIDRs (another kubemu with the same
-/// defaults, say), since two bridges on one subnet break routing.
-pub fn setup(cluster: ClusterNetwork, domain: &str) -> Result<Network, String> {
+/// Serializes picking CIDRs and creating bridges across the host's
+/// kubemus. Not under `--state-dir`: kubemus with different state
+/// directories share the host's addresses.
+const LOCK: &str = "/run/kubemu/network.lock";
+
+/// Sweeps leftovers, then creates this process's bridge for the first of
+/// `candidates` (in order of preference) with no address on the host
+/// inside its CIDRs, and its egress masquerade. Two bridges on one subnet
+/// break routing, so the bridge's address is what marks a pair as taken;
+/// a host-wide lock held until the bridge is addressed keeps concurrent
+/// kubemus from taking the same pair. Fails when every candidate is in
+/// use.
+pub fn setup(candidates: &[ClusterNetwork], domain: &str) -> Result<Network, String> {
     let pid = std::process::id();
     fn e(what: &'static str) -> impl Fn(io::Error) -> String {
         move |err| format!("pod networking: {what}: {err}")
     }
+    let _lock = fs::lock(std::path::Path::new(LOCK)).map_err(e(LOCK))?;
     let removed = sweep(pid).map_err(e("removing leftover links"))?;
     if !removed.is_empty() {
         eprintln!(
@@ -98,16 +107,28 @@ pub fn setup(cluster: ClusterNetwork, domain: &str) -> Result<Network, String> {
         .into_iter()
         .map(|l| (l.index, l.name))
         .collect();
-    for (idx, ip, prefix) in rtnl.addrs().map_err(e("listing addresses"))? {
-        for cidr in [cluster.pod_cidr, cluster.service_cidr] {
-            if cidr.contains(ip) {
-                let link = names.get(&idx).map_or("?", String::as_str);
-                return Err(format!(
-                    "{cidr} is in use on this host ({ip}/{prefix} on {link}, perhaps another kubemu up); pass --pod-cidr and --service-cidr ranges of their own"
-                ));
-            }
-        }
-    }
+    let addrs = rtnl.addrs().map_err(e("listing addresses"))?;
+    let in_use = |c: &ClusterNetwork| {
+        addrs.iter().find_map(|&(idx, ip, prefix)| {
+            let cidr = [c.pod_cidr, c.service_cidr]
+                .into_iter()
+                .find(|cidr| cidr.contains(ip))?;
+            let link = names.get(&idx).map_or("?", String::as_str);
+            Some(format!(
+                "{cidr} is in use on this host ({ip}/{prefix} on {link}, perhaps another kubemu up)"
+            ))
+        })
+    };
+    let Some(&cluster) = candidates.iter().find(|c| in_use(c).is_none()) else {
+        let first = candidates.first().and_then(in_use).unwrap_or_default();
+        let all = match candidates.len() {
+            1 => String::new(),
+            n => format!(", and so are the other {} default pairs", n - 1),
+        };
+        return Err(format!(
+            "{first}{all}; pass --pod-cidr and --service-cidr ranges of their own"
+        ));
+    };
     let bridge = links::bridge(pid);
     let gateway = cluster.pod_cidr.first_host();
     let bridge_index = rtnl.add_bridge(&bridge).map_err(e("creating the bridge"))?;

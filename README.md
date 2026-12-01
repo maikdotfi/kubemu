@@ -329,7 +329,6 @@ Each is a deliberate deferral unless it says otherwise.
 From the 2026-11-28 project review. Remove them here as they land.
 
 - [ ] **Flaky bench RSS gate.** RSS is now gated by budget only and reported against the baseline (after `d1e6969` hit 5.445 MiB on CI against a 4.109 baseline from another machine). Done when 10 runs in a row on `main` pass the bench job.
-- [ ] **Default CIDRs collide across processes.** `ClusterNetwork::default_for(n)` counts clusters per process, so every `kubemu up` gives its first cluster `10.64.0.0/16` and `10.128.0.0/16`, and a second one with the defaults fails at startup with a hint to pass `--pod-cidr`/`--service-cidr`. Bridge names and cleanup are already per PID. Make default CIDRs unique per host. (#22)
 - [ ] **Forks share their parent's CIDRs** and IPs (`Api::fork_cluster`). With bridges on the host (forks in M4) the same subnet sits on two bridges. Decide whether each cluster's bridge and proxy live in their own netns or forks re-address, as an ADR 0003 amendment.
 - [ ] **ADRs:** 0006 (Turso boundary) before the Turso milestone; 0009 (license and naming) before M6 (§14).
 
