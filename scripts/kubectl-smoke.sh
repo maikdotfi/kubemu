@@ -178,7 +178,7 @@ compat_scenario job-completion
 k -n smoke create job pi --image=perl -- perl -e 1 >/dev/null
 expect "$(k -n smoke get job pi -o jsonpath='{.spec.template.metadata.labels.job-name}')" "pi" "generated job labels"
 k -n smoke wait --for=condition=complete job/pi --timeout=30s >/dev/null || fail "job completes"
-k -n smoke get all -o name | grep -q '^deployment.apps/web$' || fail "get all lists deployments"
+grep -q '^deployment.apps/web$' <<<"$(k -n smoke get all -o name)" || fail "get all lists deployments"
 compat_scenario pvc-dir-provisioning
 # Dir-backed PVCs (ADR 0018): the default class provisions and binds.
 expect "$(k get sc standard -o jsonpath='{.provisioner}')" "kubemu.dev/dir" "default storage class"
