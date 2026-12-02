@@ -96,7 +96,10 @@ wait_for 120 "the database pod recreated and serving again" recreated
 has_row() { app "http://127.0.0.1:$iport/greetings?id=eq.2" | grep -qF "$row"; }
 wait_for 30 "the row through the ingress after the restart" has_row
 # kubectl logs and port-forward on the app.
-k logs deploy/ref-app -c postgrest | grep -q 'Schema cache loaded' || fail "kubectl logs: $(k logs deploy/ref-app -c postgrest)"
+# Captured first: piped into `grep -q`, kubectl can get SIGPIPE on a long
+# log and pipefail fails the check although the line is there (#26).
+logs=$(k logs deploy/ref-app -c postgrest) || fail "kubectl logs"
+grep -q 'Schema cache loaded' <<<"$logs" || fail "kubectl logs: $logs"
 k port-forward deploy/ref-app :3000 >"$work/pf" 2>&1 &
 pfpid=$!
 for _ in $(seq 50); do grep -q 'Forwarding from 127' "$work/pf" && break; sleep 0.1; done
