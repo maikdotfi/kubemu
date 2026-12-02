@@ -242,7 +242,14 @@ apiVersion: v1
 kind: Pod
 metadata: {name: crash}
 spec:
-  containers: [{name: main, image: $IMAGE, command: ["sh", "-c", "echo run \$(cat /proc/sys/kernel/random/uuid); sleep 4; exit 1"]}]
+  # Only the first instance fails; restarts find its marker in the emptyDir
+  # and keep running, so the logs below are read while one is running.
+  volumes: [{name: mark, emptyDir: {}}]
+  containers:
+  - name: main
+    image: $IMAGE
+    command: ["sh", "-c", "echo run \$(cat /proc/sys/kernel/random/uuid); trap 'exit 0' TERM; [ -e /mark/ran ] && { sleep 3600 & wait; }; touch /mark/ran; sleep 4; exit 1"]
+    volumeMounts: [{name: mark, mountPath: /mark}]
 ---
 apiVersion: v1
 kind: Pod
@@ -291,8 +298,8 @@ timeout 30 "$KUBECTL" logs -f ticker >"$work/follow" || fail "kubectl logs -f di
 expect "$(tr '\n' ' ' <"$work/follow")" "tick 1 tick 2 tick 3 " "kubectl logs -f"
 expect "$(k logs ticker --tail=1)" "tick 3" "kubectl logs --tail=1"
 k logs ticker --timestamps --tail=1 | grep -Eq '^[0-9-]{10}T[0-9:]{8}\.[0-9]{9}Z tick 3$' || fail "kubectl logs --timestamps"
-# Compared while the second instance runs: while it waits in back-off,
-# plain logs also show the last terminated instance, as upstream's kubelet.
+# Compared while the second instance runs: in back-off, plain logs also show
+# the last terminated instance, as upstream's kubelet, hence it never exits.
 crash_rerun() { [ "$(jp crash '{.status.containerStatuses[0].restartCount}')" -ge 1 ] && [ -n "$(jp crash '{.status.containerStatuses[0].state.running.startedAt}')" ]; }
 wait_for 90 "crash running again after a restart" crash_rerun
 prev=$(k logs crash --previous)
