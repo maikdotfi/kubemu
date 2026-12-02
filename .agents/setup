@@ -60,10 +60,27 @@ warm_go_harness() (
 
 # Prebuild what agents run most (`cargo test`, clippy, the CLI) so the first
 # check in a new orb is incremental. Cargo skips this quickly when up to date.
+# A cold build takes about 8 minutes on 2 CPUs, and longer on a busy host. Amp
+# stops setup after 20 minutes and then saves no snapshot, so every new orb
+# would start cold again. Stop warming 15 minutes into setup instead: cargo
+# keeps the crates it finished, and the next setup run or check continues.
 warm_cargo() {
   cargo fetch --locked
-  cargo test --workspace --no-run --locked -q
-  cargo clippy --workspace --all-targets --locked -q
+  local left=$((15 * 60 - SECONDS)) status=0
+  if ((left <= 0)); then
+    echo "no time left to warm cargo"
+    return
+  fi
+  timeout "$left" bash -c '
+    set -e
+    cargo test --workspace --no-run --locked -q
+    cargo clippy --workspace --all-targets --locked -q
+  ' || status=$?
+  if ((status == 124)); then
+    echo "stopped warming cargo after ${left}s"
+  elif ((status != 0)); then
+    return "$status"
+  fi
 }
 
 # `ip`, which the real-pods and privileged checks run.
