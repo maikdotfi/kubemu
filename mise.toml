@@ -134,5 +134,9 @@ run = "scripts/check-k8s-pins.sh"
 
 [tasks.ci]
 description = "Everything the PR pipeline runs locally"
-depends = ["lint", "test", "oracle", "pins", "core-deps", "fuzz", "openapi-v2-pb-check", "smoke", "informer", "bench", "image", "real-pods", "reference-app", "bench-reference"]
-run = "scripts/dst-sweep.sh 0 1000"
+depends = ["lint", "test", "oracle", "pins", "core-deps", "fuzz", "openapi-v2-pb-check", "smoke", "informer", "bench", "image", "real-pods", "reference-app"]
+# bench-reference checks wall-clock budgets, so it runs alone after everything else (issue #27).
+run = [
+  "scripts/dst-sweep.sh 0 1000",
+  { task = "bench-reference" },
+]
