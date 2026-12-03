@@ -19,6 +19,10 @@
 - Run `mise run test` for all workspace tests and `mise run ci` before committing.
 - Open github issues via `gH` whenever you find a flaky test or routinely run tests are taking too long
 
+## Issue triage
+- Close duplicates and already-fixed issues when you find them; do not skip or just suggest it
+  - comment with the issue or commit that covers it, then `gh issue close`
+
 ## Setup
 - `mise install` (Go, kubectl, helm, kind)
 - Rust via `rust-toolchain.toml`
