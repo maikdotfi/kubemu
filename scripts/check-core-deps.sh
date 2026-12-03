@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-CORE=(kubemu-env kubemu-env-sim kubemu-store kubemu-api-types kubemu-patch kubemu-proto kubemu-validation kubemu-api
+CORE=(kubemu-env kubemu-env-sim kubemu-store kubemu-api-types kubemu-patch kubemu-ssa kubemu-proto kubemu-validation kubemu-api
       kubemu-controllers kubemu-scheduler kubemu-faults kubemu-snapshot kubemu-net kubemu-ingress)
 BANNED='^(tokio|async-std|smol|hyper|axum|mio) '
 fail=0

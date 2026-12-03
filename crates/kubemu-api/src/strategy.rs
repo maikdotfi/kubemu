@@ -330,6 +330,17 @@ pub fn finalized(r: &ResourceInfo, obj: &Value) -> bool {
 /// cannot change status; `/status` changes nothing but status; a
 /// namespace's `/finalize` changes nothing but `spec.finalizers`.
 pub fn prepare_for_update(r: &ResourceInfo, new: &mut Value, old: &Value, sub: Option<&str>) {
+    // Managed fields are the field manager's, never the strategy's.
+    let fields = new["metadata"].get("managedFields").cloned();
+    reset_for_update(r, new, old, sub);
+    let m = meta_mut(new);
+    match fields {
+        Some(f) => m.insert("managedFields".into(), f),
+        None => m.remove("managedFields"),
+    };
+}
+
+fn reset_for_update(r: &ResourceInfo, new: &mut Value, old: &Value, sub: Option<&str>) {
     if sub == Some("finalize") {
         let f = new["spec"].get("finalizers").cloned();
         *new = old.clone();

@@ -220,6 +220,34 @@ fn unknown_fields_and_dry_run() {
     );
     assert_eq!(t.post(&format!("{CMS}?dryRun=All"), cm("dry")).0, 201);
     assert_eq!(t.get(&format!("{CMS}/dry")).0, 404);
+
+    // Every other write answers as if it happened and stores nothing.
+    t.post(CMS, cm("kept"));
+    let rv = |t: &mut T| t.get(CMS).1["metadata"]["resourceVersion"].clone();
+    let before = rv(&mut t);
+    let mut changed = cm("kept");
+    changed["data"] = json!({"k": "dry"});
+    let kept = format!("{CMS}/kept?dryRun=All");
+    assert_eq!(t.put(&kept, changed).0, 200);
+    let mp = "application/merge-patch+json";
+    assert_eq!(t.patch(&kept, mp, json!({"data": {"k": "dry"}})).0, 200);
+    assert_eq!(t.delete(&kept).0, 200);
+    assert_eq!(t.delete(&format!("{CMS}?dryRun=All")).0, 200);
+    assert_eq!(rv(&mut t), before);
+    let deps = "/apis/apps/v1/namespaces/default/deployments";
+    let dep = json!({"metadata": {"name": "d"}, "spec": {"selector": {"matchLabels": {"a": "b"}},
+        "template": {"metadata": {"labels": {"a": "b"}}, "spec": {"containers": [{"name": "c", "image": "i"}]}}}});
+    assert_eq!(t.post(deps, dep).0, 201);
+    let before_scale = rv(&mut t);
+    let (s, v) = t.patch(
+        &format!("{deps}/d/scale?dryRun=All"),
+        mp,
+        json!({"spec": {"replicas": 5}}),
+    );
+    assert_eq!((s, &v["spec"]["replicas"]), (200, &json!(5)));
+    assert_eq!(t.get(&format!("{deps}/d")).1["spec"]["replicas"], 1);
+    assert_eq!(rv(&mut t), before_scale);
+    assert_eq!(t.get(&format!("{CMS}/kept")).1["data"], json!({"k": "v"}));
 }
 
 #[test]
@@ -257,8 +285,13 @@ fn patches() {
         .0,
         422
     );
+    // Apply needs a field manager; CBOR apply bodies are not served.
     assert_eq!(
         t.patch(&p, "application/apply-patch+yaml", json!({})).0,
+        422
+    );
+    assert_eq!(
+        t.patch(&p, "application/apply-patch+cbor", json!({})).0,
         415
     );
     // A patch setting a stale resourceVersion conflicts.
@@ -1639,4 +1672,272 @@ fn pods_get_their_service_accounts_pull_secrets() {
     // The pod's own win, without merging.
     let (_, q) = t.post(pods, pod("q", json!([{"name": "own"}])));
     assert_eq!(q["spec"]["imagePullSecrets"], json!([{"name": "own"}]));
+}
+
+fn apply(t: &mut T, path: &str, query: &str, body: Value) -> (u16, Value) {
+    t.req(
+        HttpRequest::new("PATCH", &format!("{path}?{query}"))
+            .json(&body)
+            .with_content_type("application/apply-patch+yaml"),
+    )
+}
+
+/// `manager` → (operation, subresource, fieldsV1) of an object's entries.
+fn managers(obj: &Value) -> Vec<(String, String, String, Value)> {
+    obj["metadata"]["managedFields"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|e| {
+            let s = |k: &str| e[k].as_str().unwrap_or("").to_owned();
+            (
+                s("manager"),
+                s("operation"),
+                s("subresource"),
+                e["fieldsV1"].clone(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn server_side_apply() {
+    let mut t = T::new();
+    let p = format!("{CMS}/a");
+    let cfg = |data: Value| json!({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "a", "labels": {"app": "x"}}, "data": data});
+    // Apply creates the object, owned by the applier.
+    let (s, v) = apply(&mut t, &p, "fieldManager=kubectl", cfg(json!({"k": "v"})));
+    assert_eq!(s, 201, "{v}");
+    assert_eq!(
+        managers(&v),
+        vec![(
+            "kubectl".into(),
+            "Apply".into(),
+            String::new(),
+            json!({"f:data": {"f:k": {}}, "f:metadata": {"f:labels": {"f:app": {}}}})
+        )]
+    );
+    let rv = v["metadata"]["resourceVersion"].clone();
+    // The same apply again changes nothing.
+    let (s, v) = apply(&mut t, &p, "fieldManager=kubectl", cfg(json!({"k": "v"})));
+    assert_eq!((s, &v["metadata"]["resourceVersion"]), (200, &rv));
+    // An empty map is omitted, as Go's omitempty omits it, so emptying
+    // `data` and applying the same again changes nothing the second time.
+    let empty = format!("{CMS}/empty");
+    let ecfg =
+        json!({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "empty"}, "data": {}});
+    let (s, v) = apply(&mut t, &empty, "fieldManager=m", ecfg.clone());
+    assert_eq!((s, v.get("data")), (201, None), "{v}");
+    let erv = v["metadata"]["resourceVersion"].clone();
+    let (s, v) = apply(&mut t, &empty, "fieldManager=m", ecfg);
+    assert_eq!((s, &v["metadata"]["resourceVersion"]), (200, &erv));
+
+    // Another manager changing an owned field conflicts...
+    let (s, e) = apply(&mut t, &p, "fieldManager=other", cfg(json!({"k": "w"})));
+    assert_eq!(s, 409, "{e}");
+    assert_eq!(e["reason"], "Conflict");
+    assert_eq!(
+        e["message"],
+        "Apply failed with 1 conflict: conflict with \"kubectl\": .data.k"
+    );
+    assert_eq!(
+        e["details"]["causes"],
+        json!([{"reason": "FieldManagerConflict", "message": "conflict with \"kubectl\"", "field": ".data.k"}])
+    );
+    // ...setting the same value shares it...
+    let (s, v) = apply(
+        &mut t,
+        &p,
+        "fieldManager=shared",
+        json!({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "a"}, "data": {"k": "v"}}),
+    );
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(managers(&v).len(), 2);
+    // ...and force takes it over.
+    let (s, v) = apply(
+        &mut t,
+        &p,
+        "fieldManager=other&force=true",
+        json!({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "a"}, "data": {"k": "w"}}),
+    );
+    assert_eq!((s, &v["data"]["k"]), (200, &json!("w")), "{v}");
+    let m = managers(&v);
+    let fields_of = |who: &str| m.iter().find(|e| e.0 == who).map(|e| e.3.clone());
+    assert_eq!(
+        fields_of("kubectl"),
+        Some(json!({"f:metadata": {"f:labels": {"f:app": {}}}}))
+    );
+    assert_eq!(fields_of("other"), Some(json!({"f:data": {"f:k": {}}})));
+    assert_eq!(fields_of("shared"), None);
+
+    // A field its last applier drops is removed, unless someone else owns it.
+    let (s, v) = apply(
+        &mut t,
+        &p,
+        "fieldManager=kubectl",
+        json!({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "a"}}),
+    );
+    assert_eq!(s, 200);
+    assert_eq!(v["metadata"]["labels"], Value::Null, "{v}");
+    assert_eq!(v["data"]["k"], "w");
+
+    // Updates are owned by `fieldManager`, else the user agent's prefix.
+    let mut cur = v.clone();
+    cur["data"]["z"] = json!("1");
+    let (s, v) = t.req(
+        HttpRequest::new("PUT", &p)
+            .json(&cur)
+            .with_user_agent("curl/8.5"),
+    );
+    assert_eq!(s, 200);
+    let m = managers(&v);
+    let curl = m.iter().find(|e| e.0 == "curl").expect("curl owns data.z");
+    assert_eq!(
+        (curl.1.as_str(), &curl.3),
+        ("Update", &json!({"f:data": {"f:z": {}}}))
+    );
+    assert!(
+        v["metadata"]["managedFields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["time"].is_string())
+    );
+
+    // dryRun applies nothing.
+    let (s, v) = apply(
+        &mut t,
+        &p,
+        "fieldManager=other&dryRun=All",
+        json!({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "a"}, "data": {"k": "dry"}}),
+    );
+    assert_eq!((s, &v["data"]["k"]), (200, &json!("dry")));
+    assert_eq!(t.get(&p).1["data"]["k"], "w");
+    let (s, _) = apply(
+        &mut t,
+        &format!("{CMS}/dry"),
+        "fieldManager=x&dryRun=All",
+        json!({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "dry"}}),
+    );
+    assert_eq!(s, 201);
+    assert_eq!(t.get(&format!("{CMS}/dry")).0, 404);
+
+    // Options as upstream validates them.
+    let (s, e) = apply(&mut t, &p, "", cfg(json!({})));
+    assert_eq!(s, 422);
+    assert_eq!(
+        e["message"],
+        "PatchOptions.meta.k8s.io \"\" is invalid: fieldManager: Required value: is required for apply patch"
+    );
+    let (s, _) = t.req(
+        HttpRequest::new("PATCH", &format!("{p}?force=true"))
+            .json(&json!({}))
+            .with_content_type("application/merge-patch+json"),
+    );
+    assert_eq!(s, 422);
+    // The wrong kind, a sent managedFields.
+    let (s, _) = apply(
+        &mut t,
+        &p,
+        "fieldManager=x",
+        json!({"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "a"}}),
+    );
+    assert_eq!(s, 400);
+    let (s, _) = apply(
+        &mut t,
+        &p,
+        "fieldManager=x",
+        json!({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "a", "managedFields": [{"manager": "m"}]}}),
+    );
+    assert_eq!(s, 400);
+
+    // YAML bodies.
+    let (s, v) = t.req(
+        HttpRequest::new("PATCH", &format!("{CMS}/y?fieldManager=curl"))
+            .with_content_type("application/apply-patch+yaml")
+            .with_body(
+                b"apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: y\ndata:\n  a: \"1\"\n"
+                    .to_vec(),
+            ),
+    );
+    assert_eq!((s, &v["data"]["a"]), (201, &json!("1")), "{v}");
+}
+
+#[test]
+fn managed_fields_on_create_status_and_scale() {
+    let mut t = T::new();
+    // Create records an Update by the user agent's prefix.
+    let (_, v) = t.req(
+        HttpRequest::new("POST", CMS)
+            .json(&cm("c"))
+            .with_user_agent("kubectl-create/v1.37.3 (linux/amd64)"),
+    );
+    assert_eq!(
+        managers(&v),
+        vec![(
+            "kubectl-create".into(),
+            "Update".into(),
+            String::new(),
+            json!({"f:data": {".": {}, "f:k": {}}, "f:metadata": {"f:labels": {".": {}, "f:app": {}}}})
+        )]
+    );
+
+    let base = "/apis/apps/v1/namespaces/default/deployments";
+    let mut d = deployment("web", "nginx");
+    d["spec"]["replicas"] = json!(2);
+    let (s, v) = apply(&mut t, &format!("{base}/web"), "fieldManager=helm", d);
+    assert_eq!(s, 201, "{v}");
+    let helm = managers(&v)[0].3.clone();
+    assert_eq!(helm["f:spec"]["f:replicas"], json!({}));
+    assert!(helm.get("f:status").is_none());
+
+    // A status write is owned under the subresource; status is reset on
+    // the main resource.
+    let mut st = v.clone();
+    st["status"] = json!({"replicas": 2});
+    let (s, v) = t.req(
+        HttpRequest::new("PUT", &format!("{base}/web/status"))
+            .json(&st)
+            .with_user_agent("kube-controller-manager/v1.37.3"),
+    );
+    assert_eq!(s, 200);
+    let m = managers(&v);
+    let kcm = m
+        .iter()
+        .find(|e| e.0 == "kube-controller-manager")
+        .unwrap_or_else(|| panic!("{v}"));
+    assert_eq!(
+        (kcm.2.as_str(), &kcm.3),
+        ("status", &json!({"f:status": {"f:replicas": {}}}))
+    );
+
+    // Scaling moves spec.replicas from helm to the scaler.
+    let (s, _) = t.req(
+        HttpRequest::new("PATCH", &format!("{base}/web/scale?fieldManager=kubectl"))
+            .json(&json!({"spec": {"replicas": 3}}))
+            .with_content_type("application/merge-patch+json"),
+    );
+    assert_eq!(s, 200);
+    let (_, v) = t.get(&format!("{base}/web"));
+    assert_eq!(v["spec"]["replicas"], 3);
+    let m = managers(&v);
+    let sc = m
+        .iter()
+        .find(|e| e.0 == "kubectl")
+        .expect("the scaler owns replicas");
+    assert_eq!(
+        (sc.1.as_str(), sc.2.as_str(), &sc.3),
+        ("Update", "scale", &json!({"f:spec": {"f:replicas": {}}}))
+    );
+    let helm = &m.iter().find(|e| e.0 == "helm").unwrap().3;
+    assert!(helm["f:spec"].get("f:replicas").is_none(), "{helm}");
+    // helm re-applying its replicas conflicts with the scaler.
+    let mut d = deployment("web", "nginx");
+    d["spec"]["replicas"] = json!(2);
+    let (s, e) = apply(&mut t, &format!("{base}/web"), "fieldManager=helm", d);
+    assert_eq!(s, 409);
+    assert_eq!(
+        e["message"],
+        "Apply failed with 1 conflict: conflict with \"kubectl\" with subresource \"scale\" using apps/v1: .spec.replicas"
+    );
 }

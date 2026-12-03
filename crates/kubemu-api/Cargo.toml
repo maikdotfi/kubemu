@@ -16,8 +16,10 @@ kubemu-env.workspace = true
 kubemu-net.workspace = true
 kubemu-patch.workspace = true
 kubemu-proto.workspace = true
+kubemu-ssa.workspace = true
 kubemu-store.workspace = true
 kubemu-validation.workspace = true
+saphyr.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

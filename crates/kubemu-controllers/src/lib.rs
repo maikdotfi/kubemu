@@ -179,8 +179,18 @@ impl<'a> View<'a> {
 }
 
 /// A controller: reads a view, returns actions.
+/// The user agent of kube-controller-manager's controllers, which names
+/// the field manager of their writes (ADR 0025).
+pub const CONTROLLER_MANAGER_UA: &str = "kube-controller-manager/v1.37.3 (linux/amd64) kubernetes";
+pub const KUBELET_UA: &str = "kubelet/v1.37.3 (linux/amd64) kubernetes";
+pub const SCHEDULER_UA: &str = "kube-scheduler/v1.37.3 (linux/amd64) kubernetes";
+
 pub trait Controller: Send + fmt::Debug {
     fn name(&self) -> &'static str;
+    /// The component upstream runs this controller in, as a user agent.
+    fn user_agent(&self) -> &'static str {
+        CONTROLLER_MANAGER_UA
+    }
     fn reconcile(&mut self, view: View<'_>, now: MonoTime) -> Vec<Action>;
 }
 
@@ -291,14 +301,17 @@ impl Manager {
             Err(_) => return Round::default(),
         };
         let mut round = Round::default();
+        let ua = self.controllers[i].user_agent();
         self.wake[i] = None;
         let mut events = Vec::new();
         for a in actions {
             match a {
-                Action::Request(req) => {
+                Action::Request(mut req) => {
+                    req.user_agent.get_or_insert_with(|| ua.to_owned());
                     round.count(api.handle(cluster, &req).status());
                 }
-                Action::RequestThen(req, mut ev) => {
+                Action::RequestThen(mut req, mut ev) => {
+                    req.user_agent.get_or_insert_with(|| ua.to_owned());
                     let reply = api.handle(cluster, &req);
                     if round.count(reply.status()) {
                         if ev.message.contains(events::CREATED_NAME) {

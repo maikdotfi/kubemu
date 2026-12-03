@@ -341,6 +341,15 @@ fn events_path(ns: &str, name: Option<&str>) -> String {
     path(res("", "events"), ns, name, None)
 }
 
+/// The user agent of the component that writes an event.
+fn user_agent(event: &Value) -> &'static str {
+    match field(event, "reportingComponent") {
+        "kubelet" => crate::KUBELET_UA,
+        "default-scheduler" => crate::SCHEDULER_UA,
+        _ => crate::CONTROLLER_MANAGER_UA,
+    }
+}
+
 fn create(event: &Value) -> HttpRequest {
     let mut e = event.clone();
     if let Some(m) = e["metadata"].as_object_mut() {
@@ -351,6 +360,7 @@ fn create(event: &Value) -> HttpRequest {
         &events_path(field(&e["metadata"], "namespace"), None),
     )
     .json(&e)
+    .with_user_agent(user_agent(event))
 }
 
 fn patch(event: &Value, body: &Value) -> HttpRequest {
@@ -359,6 +369,7 @@ fn patch(event: &Value, body: &Value) -> HttpRequest {
     HttpRequest::new("PATCH", &p)
         .json(body)
         .with_content_type("application/strategic-merge-patch+json")
+        .with_user_agent(user_agent(event))
 }
 
 impl Recorder {

@@ -142,6 +142,13 @@ pub struct Ext {
     pub map_type: Option<&'static str>,
     pub format: Option<&'static str>,
     pub preserve_unknown_fields: bool,
+    /// The field's `default`, as JSON text (from the v3 documents).
+    pub default: Option<&'static str>,
+}
+
+/// The arena node with this id.
+pub fn node(id: SchemaId) -> &'static Node {
+    &NODES[id.0 as usize]
 }
 
 /// A position in a schema: a definition, or a field, item or map value
@@ -182,6 +189,12 @@ impl Schema {
 
     pub fn id(self) -> SchemaId {
         self.0
+    }
+
+    /// The position with this id (from [`Schema::id`] or a [`Ty`]).
+    pub fn from_id(id: SchemaId) -> Self {
+        assert!((id.0 as usize) < NODES.len(), "schema id out of range");
+        Self(id)
     }
 
     /// The type, with `$ref`s resolved.
@@ -264,6 +277,11 @@ impl Schema {
 
     pub fn format(self) -> Option<&'static str> {
         self.ext(|e| e.format)
+    }
+
+    /// The `default` of this position (a field), as JSON text.
+    pub fn default(self) -> Option<&'static str> {
+        self.ext(|e| e.default)
     }
 
     pub fn preserve_unknown_fields(self) -> bool {

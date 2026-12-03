@@ -190,6 +190,7 @@ async fn handle(State(s): State<Arc<Shared>>, mut req: Request) -> Response {
         content_type: header(header::CONTENT_TYPE),
         accept: header(header::ACCEPT),
         upgrade: header(header::UPGRADE),
+        user_agent: header(header::USER_AGENT),
         body: body.to_vec(),
     };
     let reply = s.call(&req);

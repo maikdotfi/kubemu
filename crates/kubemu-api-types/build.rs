@@ -67,10 +67,38 @@ fn main() {
     }
     writeln!(code, "];").unwrap();
 
+    // Field defaults, which structured merge reads for list keys an item
+    // omits, are only in the v3 documents.
+    let mut kept = kept;
+    add_v3_defaults(root, &mut kept);
     let schemas = SchemaGen::new(&kept);
     code.push_str(&resources(&swagger, &schemas));
     code.push_str(&schemas.emit());
     write_if_changed(&out.join("generated.rs"), code.as_bytes()).unwrap();
+}
+
+/// Copies each property's `default` from the v3 documents (the v2
+/// document has none) into the kept v2 definitions.
+fn add_v3_defaults(root: &Path, defs: &mut BTreeMap<String, Value>) {
+    for gv in served_group_versions() {
+        let (_, file) = v3_names(&gv);
+        let doc = read_json(&root.join("openapi/v3").join(&file));
+        let Some(schemas) = doc["components"]["schemas"].as_object() else {
+            continue;
+        };
+        for (name, def) in defs.iter_mut() {
+            let Some(props) = schemas.get(name).and_then(|s| s["properties"].as_object()) else {
+                continue;
+            };
+            for (field, p) in props {
+                if let (Some(d), Some(target)) =
+                    (p.get("default"), def["properties"].get_mut(field))
+                {
+                    target["default"] = d.clone();
+                }
+            }
+        }
+    }
 }
 
 fn read_json(path: &Path) -> Value {
@@ -411,8 +439,12 @@ impl SchemaGen {
             .get("x-kubernetes-preserve-unknown-fields")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let default = match v.get("default") {
+            Some(d) => format!("Some({:?})", d.to_string()),
+            None => "None".into(),
+        };
         format!(
-            "Node {{ ty: {ty}, ext: Ext {{ patch_strategy: {}, merge_key: {}, list_type: {}, map_keys: &{map_keys:?}, map_type: {}, format: {}, preserve_unknown_fields: {preserve} }} }}",
+            "Node {{ ty: {ty}, ext: Ext {{ patch_strategy: {}, merge_key: {}, list_type: {}, map_keys: &{map_keys:?}, map_type: {}, format: {}, preserve_unknown_fields: {preserve}, default: {default} }} }}",
             opt("x-kubernetes-patch-strategy"),
             opt("x-kubernetes-patch-merge-key"),
             opt("x-kubernetes-list-type"),

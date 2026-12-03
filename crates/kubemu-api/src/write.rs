@@ -10,11 +10,13 @@ use serde_json::{Map, Value, json};
 
 use crate::decode::{FieldValidation, decode};
 use crate::http::{HttpRequest, HttpResponse, body_type};
+use crate::managed::{self, FieldManager};
 use crate::meta;
 use crate::networking;
 use crate::object::{self as o, key, meta_mut};
 use crate::read::Filter;
 use crate::services;
+use crate::ssa_schema::SchemaType;
 use crate::status::{self, ApiError, ApiResult, Cause};
 use crate::storage;
 use crate::strategy;
@@ -63,6 +65,36 @@ fn merge_string_data(obj: &mut Value) {
     }
     for (k, v) in sd {
         obj["data"][k] = json!(crate::base64::encode(v.as_str().unwrap_or("").as_bytes()));
+    }
+}
+
+/// Whether a write records managed fields itself, or brings them along
+/// (apply and `/scale` compute their own).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fields {
+    Track,
+    Keep,
+}
+
+/// An apply body: JSON, as kubectl and Helm send it, else YAML.
+pub(crate) fn apply_body(body: &[u8]) -> ApiResult<Value> {
+    let v: Value = match serde_json::from_slice(body) {
+        Ok(v) => v,
+        Err(_) => crate::yaml::to_json(body)
+            .map_err(|e| ApiError::bad_request(format!("error decoding patch: {e}")))?,
+    };
+    match v {
+        Value::Object(_) => Ok(v),
+        Value::Null => Ok(json!({})),
+        other => Err(ApiError::bad_request(format!(
+            "error decoding patch: json: cannot unmarshal {} into Go value of type map[string]interface {{}}",
+            match other {
+                Value::Array(_) => "array",
+                Value::String(_) => "string",
+                Value::Number(_) => "number",
+                _ => "bool",
+            }
+        ))),
     }
 }
 
@@ -401,18 +433,40 @@ impl Api {
                 warnings,
             ));
         }
-        self.create_value(ctx, obj, warnings)
+        self.create_value(ctx, obj, warnings, Fields::Track)
     }
 
-    fn create_value(
+    /// The field manager of a write to `ctx`'s resource and subresource
+    /// (ADR 0025).
+    pub(crate) fn field_manager<'a>(&self, ctx: &'a Ctx<'_>) -> FieldManager<'a> {
+        let sub = ctx.subresource.as_deref();
+        FieldManager {
+            ty: self.ssa_type(ctx.r),
+            api_version: ctx.r.api_version(),
+            kind: ctx.r.kind,
+            subresource: sub,
+            reset: managed::reset_fields(ctx.r.group, ctx.r.kind, sub),
+            now: meta::now_rfc3339(&self.env),
+        }
+    }
+
+    /// The schema server-side apply and managed fields read for `r`: the
+    /// lookup CRD schemas plug into (ADR 0025, ADR 0026).
+    pub(crate) fn ssa_type(&self, r: &ResourceInfo) -> SchemaType {
+        SchemaType::Builtin(r.schema())
+    }
+
+    pub(crate) fn create_value(
         &mut self,
         ctx: &Ctx<'_>,
         mut obj: Value,
         warnings: Vec<String>,
+        fields: Fields,
     ) -> ApiResult<HttpResponse> {
         let r = ctx.r;
         self.set_namespace(ctx, &mut obj)?;
         let m = meta_mut(&mut obj);
+        let sent_fields = m.get("managedFields").cloned();
         if m.get("resourceVersion")
             .and_then(Value::as_str)
             .is_some_and(|s| !s.is_empty())
@@ -456,6 +510,16 @@ impl Api {
             "creationTimestamp".into(),
             json!(meta::now_rfc3339(&self.env)),
         );
+        if let Some(f) = sent_fields {
+            m.insert("managedFields".into(), f);
+        }
+        // Before admission and the strategy, as upstream's create handler.
+        if fields == Fields::Track {
+            ctx.validate_options("CreateOptions", false)?;
+            let fm = self.field_manager(ctx);
+            let live = managed::zero_object(&fm.ty);
+            fm.update(&live, &mut obj, &ctx.manager());
+        }
         let name = o::name(&obj).to_owned();
         self.admit_namespace(ctx, &name)?;
         self.admit_storage(ctx, &mut obj)?;
@@ -481,7 +545,8 @@ impl Api {
     pub(crate) fn update(&mut self, ctx: &Ctx<'_>, req: &HttpRequest) -> ApiResult<HttpResponse> {
         let body = body_value(req, &ctx.r.api_version(), ctx.r.kind)?;
         let (obj, warnings) = self.decode_object(ctx, body)?;
-        self.update_value(ctx, obj, warnings, None)
+        ctx.validate_options("UpdateOptions", false)?;
+        self.update_value(ctx, obj, warnings, None, Fields::Track)
     }
 
     /// The shared tail of update and patch. `patched_from` is the
@@ -492,6 +557,7 @@ impl Api {
         mut obj: Value,
         warnings: Vec<String>,
         patched_from: Option<&str>,
+        fields: Fields,
     ) -> ApiResult<HttpResponse> {
         let r = ctx.r;
         let url_name = ctx.name.clone().unwrap_or_default();
@@ -518,7 +584,7 @@ impl Api {
         let Some(old) = self.cluster(ctx.cluster)?.get(&k).map(|o| o.value.clone()) else {
             if strategy::allow_create_on_update(r) && sub.is_none() && patched_from.is_none() {
                 o::meta_mut(&mut obj).remove("resourceVersion");
-                return self.create_value(ctx, obj, warnings);
+                return self.create_value(ctx, obj, warnings, fields);
             }
             return Err(ApiError::not_found(ctx.subject(&url_name)));
         };
@@ -547,6 +613,7 @@ impl Api {
         {
             let old_meta = o::meta(&old).cloned().unwrap_or_default();
             let m = meta_mut(&mut obj);
+            let sent_fields = m.get("managedFields").cloned();
             for f in SYSTEM_META {
                 match old_meta.get(f) {
                     Some(v) => m.insert(f.into(), v.clone()),
@@ -554,6 +621,15 @@ impl Api {
                 };
             }
             m.insert("resourceVersion".into(), json!(old_rv));
+            match sent_fields {
+                Some(f) => m.insert("managedFields".into(), f),
+                None => m.remove("managedFields"),
+            };
+        }
+        // Before the strategy and admission, as upstream's update handler.
+        if fields == Fields::Track {
+            self.field_manager(ctx)
+                .update(&old, &mut obj, &ctx.manager());
         }
         if is_service(r) && sub.is_none() {
             let (net, used) = self.service_ips(ctx)?;
@@ -582,6 +658,7 @@ impl Api {
         }
         self.validate(r, &obj, Some(&old), sub)?;
         strategy::canonicalize(r, &mut obj);
+        managed::keep_times_if_unchanged(&mut obj, &old);
         if obj == *old {
             return Ok(with_warnings(HttpResponse::json(200, obj), warnings));
         }
@@ -622,17 +699,14 @@ impl Api {
                 serde_json::from_slice::<Value>(&req.body)
                     .map_err(|e| ApiError::bad_request(format!("error decoding patch: {e}")))?
             }
-            "application/apply-patch+yaml" | "application/apply-patch+cbor" => {
-                return Err(ApiError::unsupported_media_type(
-                    "server-side apply is not supported by kubemu yet (planned for M3); use client-side apply",
-                ));
-            }
+            "application/apply-patch+yaml" => return self.apply(ctx, req),
             other => {
                 return Err(ApiError::unsupported_media_type(format!(
-                    "the body of the request was in an unknown format ({other}) - accepted media types include: application/json-patch+json, application/merge-patch+json, application/strategic-merge-patch+json"
+                    "the body of the request was in an unknown format ({other}) - accepted media types include: application/json-patch+json, application/merge-patch+json, application/strategic-merge-patch+json, application/apply-patch+yaml"
                 )));
             }
         };
+        ctx.validate_options("PatchOptions", false)?;
         let name = ctx.name.clone().unwrap_or_default();
         let current = self
             .cluster(ctx.cluster)?
@@ -656,7 +730,62 @@ impl Api {
                 .map_err(|e| ApiError::unprocessable(e.to_string()))?,
         };
         let (obj, warnings) = self.decode_object(ctx, patched)?;
-        self.update_value(ctx, obj, warnings, Some(&from))
+        self.update_value(ctx, obj, warnings, Some(&from), Fields::Track)
+    }
+
+    /// Server-side apply: PATCH with `application/apply-patch+yaml`.
+    fn apply(&mut self, ctx: &Ctx<'_>, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        ctx.validate_options("PatchOptions", true)?;
+        ctx.dry_run()?;
+        let force = ctx.query.bool("force")?;
+        let patch = apply_body(&req.body)?;
+        let name = ctx.name.clone().unwrap_or_default();
+        let current = self
+            .cluster(ctx.cluster)?
+            .get(&key(ctx.r, ctx.ns(), &name))
+            .map(|o| (*o.value).clone());
+        let fm = self.field_manager(ctx);
+        let manager = ctx.query.get("fieldManager").unwrap_or("");
+        let live = match &current {
+            Some(c) => c.clone(),
+            None => managed::zero_object(&fm.ty),
+        };
+        let mut obj = fm.apply(&live, &patch, manager, force)?;
+        managed::drop_empty_maps(&mut obj, &fm.ty);
+        let (mut obj, warnings) = self.decode_object(ctx, obj)?;
+        match current {
+            Some(c) => {
+                let from = o::resource_version(&c).unwrap_or_default().to_owned();
+                self.update_value(ctx, obj, warnings, Some(&from), Fields::Keep)
+            }
+            None if ctx.subresource.is_some() => Err(ApiError::not_found(ctx.subject(&name))),
+            None => {
+                if let Some(uid) = o::uid(&obj).filter(|u| !u.is_empty()) {
+                    return Err(ApiError::conflict(
+                        ctx.subject(&name),
+                        &format!(
+                            "uid mismatch: the provided object specified uid {uid}, and no existing object was found"
+                        ),
+                    ));
+                }
+                let m = meta_mut(&mut obj);
+                match m
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                {
+                    Some(n) if n != name => {
+                        return Err(ApiError::bad_request(format!(
+                            "the name of the object ({n}) does not match the name on the URL ({name})"
+                        )));
+                    }
+                    _ => {
+                        m.insert("name".into(), json!(name));
+                    }
+                }
+                self.create_value(ctx, obj, warnings, Fields::Keep)
+            }
+        }
     }
 
     pub(crate) fn delete(&mut self, ctx: &Ctx<'_>, req: &HttpRequest) -> ApiResult<HttpResponse> {

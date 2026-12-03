@@ -16,13 +16,14 @@
 //! selectors, resourceVersion semantics, pagination, finalizers,
 //! graceful pod deletion and namespace lifecycle. Bodies are JSON, or
 //! protobuf for built-in types, decoded to JSON by `kubemu-proto` (ADR
-//! 0014); responses are JSON. Not yet: server-side apply (M3), Table
-//! output.
+//! 0014); responses are JSON. Server-side apply and managed fields on
+//! every write (ADR 0025). Not yet: Table output.
 
 pub mod base64;
 mod decode;
 mod discovery;
 mod http;
+mod managed;
 pub mod meta;
 pub mod networking;
 pub mod object;
@@ -30,6 +31,7 @@ mod read;
 mod scale;
 mod selector;
 mod services;
+mod ssa_schema;
 mod status;
 pub mod storage;
 pub mod strategy;
@@ -39,6 +41,7 @@ pub mod token;
 mod token_request;
 mod watch;
 mod write;
+mod yaml;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
@@ -51,6 +54,7 @@ use serde_json::{Value, json};
 
 pub use decode::FieldValidation;
 pub use http::{Body, HttpRequest, HttpResponse, Query, Reply};
+pub use managed::{Step as FieldManagerStep, field_manager_steps};
 pub use object::Obj;
 pub use status::{ApiError, ApiResult, Cause};
 pub use stream::{
@@ -65,6 +69,10 @@ use http::{
 use object::{as_list_item, key, storage_resource};
 use read::{Filter, parse_rv};
 use status::Subject;
+
+/// The user agent of objects the API server creates itself, which names
+/// their field manager.
+pub const SYSTEM_USER_AGENT: &str = "kube-apiserver/v1.37.3 (linux/amd64) kubernetes";
 
 /// Watch event log retained per cluster.
 pub const LOG_CAPACITY: usize = 10_000;
@@ -90,6 +98,8 @@ pub(crate) struct Ctx<'a> {
     pub name: Option<String>,
     pub subresource: Option<String>,
     pub query: Query,
+    /// The request's `User-Agent`.
+    pub user_agent: Option<String>,
 }
 
 impl Ctx<'_> {
@@ -103,6 +113,56 @@ impl Ctx<'_> {
 
     pub fn ns(&self) -> &str {
         self.namespace.as_deref().unwrap_or("")
+    }
+
+    /// The manager of a non-apply write: `fieldManager`, else the user
+    /// agent's prefix (`managerOrUserAgent`).
+    pub fn manager(&self) -> String {
+        match self.query.get("fieldManager").filter(|m| !m.is_empty()) {
+            Some(m) => m.to_owned(),
+            None => managed::manager_from_user_agent(self.user_agent.as_deref().unwrap_or("")),
+        }
+    }
+
+    /// `ValidateCreateOptions`/`UpdateOptions`/`PatchOptions` for
+    /// `fieldManager`, `force` and `dryRun`: a 422 on `<kind>`.
+    pub fn validate_options(&self, kind: &str, apply: bool) -> ApiResult<()> {
+        let fm = self.query.get("fieldManager").unwrap_or("");
+        let mut causes = Vec::new();
+        if apply && fm.is_empty() {
+            causes.push(Cause {
+                reason: "FieldValueRequired",
+                message: "Required value: is required for apply patch".into(),
+                field: "fieldManager".into(),
+            });
+        }
+        if !apply && !self.query.all("force").is_empty() {
+            causes.push(Cause {
+                reason: "FieldValueForbidden",
+                message: "Forbidden: may not be specified for non-apply patch".into(),
+                field: "force".into(),
+            });
+        }
+        causes.extend(managed::validate_manager(fm));
+        if causes.is_empty() {
+            return Ok(());
+        }
+        let list: Vec<String> = causes
+            .iter()
+            .map(|c| format!("{}: {}", c.field, c.message))
+            .collect();
+        let message = match list.as_slice() {
+            [one] => format!("{kind}.meta.k8s.io \"\" is invalid: {one}"),
+            many => format!("{kind}.meta.k8s.io \"\" is invalid: [{}]", many.join(", ")),
+        };
+        let mut e = ApiError::new(422, "Invalid", message);
+        e.details = Some(Box::new(status::Details {
+            group: "meta.k8s.io".into(),
+            kind: kind.into(),
+            causes,
+            ..status::Details::default()
+        }));
+        Err(e)
     }
 
     pub fn dry_run(&self) -> ApiResult<bool> {
@@ -206,6 +266,7 @@ impl Api {
             name: None,
             subresource: None,
             query: Query::default(),
+            user_agent: Some(SYSTEM_USER_AGENT.to_owned()),
         };
         self.create(&ctx, &req).expect("system objects are valid");
     }
@@ -349,6 +410,7 @@ impl Api {
             name: p.name.clone(),
             subresource: p.subresource.clone(),
             query: Query::parse(&req.query),
+            user_agent: req.user_agent.clone(),
         };
         let verb = match (req.method.as_str(), &ctx.name) {
             ("GET", _) if p.legacy_watch => "watch",

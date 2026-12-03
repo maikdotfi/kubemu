@@ -1539,6 +1539,10 @@ impl Controller for Kubelet {
         "kubelet"
     }
 
+    fn user_agent(&self) -> &'static str {
+        crate::KUBELET_UA
+    }
+
     fn reconcile(&mut self, view: View<'_>, now: MonoTime) -> Vec<Action> {
         let nodes = res("", "nodes");
         let pods = res("", "pods");

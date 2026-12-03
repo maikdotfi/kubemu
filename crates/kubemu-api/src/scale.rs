@@ -7,8 +7,11 @@
 use serde_json::{Value, json};
 
 use crate::http::{HttpRequest, HttpResponse, body_type};
+use crate::managed::{self, FieldManager};
 use crate::object::{self as o, key};
+use crate::ssa_schema::SchemaType;
 use crate::status::{ApiError, ApiResult, Cause};
+use crate::write::Fields;
 use crate::{Api, Ctx};
 
 /// `labels.Selector.String()` of a `metav1.LabelSelector`: requirements
@@ -91,9 +94,38 @@ impl Api {
             .get(&key(ctx.r, ctx.ns(), &name))
             .map(|o| (*o.value).clone())
             .ok_or_else(|| ApiError::not_found(ctx.subject(&name)))?;
-        let old = to_scale(&current);
-        let scale = match verb {
-            "get" => return Ok(HttpResponse::json(200, old)),
+        let mut old = to_scale(&current);
+        if verb == "get" {
+            return Ok(HttpResponse::json(200, old));
+        }
+        // The parent's owners of `spec.replicas` own the Scale's
+        // (`ScaleHandler`, ADR 0025).
+        let parent_version = ctx.r.api_version();
+        let parent_fields = current["metadata"]["managedFields"].clone();
+        let sub_fields = managed::scale_to_subresource(&parent_fields, &parent_version);
+        if !sub_fields.is_null() {
+            old["metadata"]["managedFields"] = sub_fields;
+        }
+        let ty = body_type(req.content_type.as_deref());
+        let apply = verb == "patch" && ty == "application/apply-patch+yaml";
+        let fm = FieldManager {
+            ty: SchemaType::Builtin(
+                kubemu_api_types::Schema::definition("io.k8s.api.autoscaling.v1.Scale")
+                    .expect("served with the scale subresource"),
+            ),
+            api_version: "autoscaling/v1".into(),
+            kind: "Scale",
+            subresource: Some("scale"),
+            reset: None,
+            now: crate::meta::now_rfc3339(&self.env),
+        };
+        let mut scale = match verb {
+            _ if apply => {
+                ctx.validate_options("PatchOptions", true)?;
+                let patch = crate::write::apply_body(&req.body)?;
+                let manager = ctx.query.get("fieldManager").unwrap_or("");
+                fm.apply(&old, &patch, manager, ctx.query.bool("force")?)?
+            }
             "update" => serde_json::from_slice::<Value>(&req.body).map_err(|e| {
                 ApiError::bad_request(format!("couldn't get version/kind; json parse error: {e}"))
             })?,
@@ -114,12 +146,23 @@ impl Api {
                     }
                     other => {
                         return Err(ApiError::unsupported_media_type(format!(
-                            "the body of the request was in an unknown format ({other}) - accepted media types include: application/json-patch+json, application/merge-patch+json, application/strategic-merge-patch+json"
+                            "the body of the request was in an unknown format ({other}) - accepted media types include: application/json-patch+json, application/merge-patch+json, application/strategic-merge-patch+json, application/apply-patch+yaml"
                         )));
                     }
                 }
             }
         };
+        if !apply {
+            ctx.validate_options(
+                if verb == "update" {
+                    "UpdateOptions"
+                } else {
+                    "PatchOptions"
+                },
+                false,
+            )?;
+            fm.update(&old, &mut scale, &ctx.manager());
+        }
         let replicas = &scale["spec"]["replicas"];
         let n = match replicas {
             Value::Null => 0,
@@ -143,6 +186,15 @@ impl Api {
         }
         let mut obj = current;
         obj["spec"]["replicas"] = json!(n);
+        let fields = managed::scale_to_parent(
+            &parent_fields,
+            &scale["metadata"]["managedFields"],
+            &parent_version,
+        );
+        match fields {
+            Value::Null => o::meta_mut(&mut obj).remove("managedFields"),
+            f => o::meta_mut(&mut obj).insert("managedFields".into(), f),
+        };
         // The Scale's resourceVersion, if any, is the update's precondition.
         match o::resource_version(&scale).filter(|s| !s.is_empty()) {
             Some(rv) => o::meta_mut(&mut obj).insert("resourceVersion".into(), json!(rv)),
@@ -155,8 +207,9 @@ impl Api {
             name: ctx.name.clone(),
             subresource: None,
             query: ctx.query.clone(),
+            user_agent: ctx.user_agent.clone(),
         };
-        let resp = self.update_value(&main, obj, Vec::new(), None)?;
+        let resp = self.update_value(&main, obj, Vec::new(), None, Fields::Keep)?;
         let stored = resp.value().unwrap_or_default();
         Ok(HttpResponse::json(200, to_scale(&stored)))
     }

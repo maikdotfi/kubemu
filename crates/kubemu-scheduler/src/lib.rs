@@ -117,6 +117,10 @@ impl Controller for Scheduler {
         "scheduler"
     }
 
+    fn user_agent(&self) -> &'static str {
+        kubemu_controllers::SCHEDULER_UA
+    }
+
     fn reconcile(&mut self, view: View<'_>, _now: MonoTime) -> Vec<Action> {
         let pods = res("", "pods");
         let nodes = view.list(res("", "nodes"), None);

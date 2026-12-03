@@ -22,6 +22,9 @@ pub struct HttpRequest {
     pub accept: Option<String>,
     /// The `Upgrade` header (`websocket`, `SPDY/3.1`), for streams.
     pub upgrade: Option<String>,
+    /// The `User-Agent` header: names the field manager of writes that
+    /// set no `fieldManager` (ADR 0025).
+    pub user_agent: Option<String>,
     pub body: Vec<u8>,
 }
 
@@ -44,8 +47,18 @@ impl HttpRequest {
         self
     }
 
+    pub fn with_body(mut self, body: Vec<u8>) -> Self {
+        self.body = body;
+        self
+    }
+
     pub fn with_content_type(mut self, ct: &str) -> Self {
         self.content_type = Some(ct.to_owned());
+        self
+    }
+
+    pub fn with_user_agent(mut self, ua: &str) -> Self {
+        self.user_agent = Some(ua.to_owned());
         self
     }
 
