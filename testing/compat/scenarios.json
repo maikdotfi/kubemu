@@ -215,13 +215,13 @@
     },
     {
       "id": "helm-install-uninstall",
-      "title": "helm install, list and uninstall of a one-ConfigMap chart; the release lives in a Secret",
+      "title": "helm install, list, upgrade and uninstall of a one-ConfigMap chart; the release lives in a Secret",
       "kinds": ["ConfigMap", "Secret"],
       "verbs": ["create", "get", "list", "delete"],
       "executor": "sim",
       "requires": [],
       "support": "supported",
-      "notes": "helm runs with --server-side=false (see server-side-apply)",
+      "notes": "helm runs with its defaults: server-side apply, then an upgrade",
       "test": "scripts/kubectl-smoke.sh",
       "run": "mise run smoke",
       "baseline": {"type": "assertions", "ref": "expected values from upstream behaviour"}
@@ -372,7 +372,7 @@
       "executor": "real",
       "requires": ["root", "network"],
       "support": "supported",
-      "notes": "helm runs with --server-side=false (see server-side-apply)",
+      "notes": "helm runs with its defaults (server-side apply)",
       "test": "scripts/reference-app-check.sh",
       "run": "mise run reference-app",
       "baseline": {"type": "real-pods", "ref": "PostgREST and Postgres answering through the ingress"}
@@ -403,14 +403,28 @@
     },
     {
       "id": "server-side-apply",
-      "title": "kubectl apply --server-side and Helm's default server-side apply",
-      "kinds": [],
-      "verbs": ["patch"],
+      "title": "kubectl apply --server-side: an unchanged reapply, a conflict, --force-conflicts, a server dry run, kubectl diff and the resulting managedFields",
+      "kinds": ["ConfigMap"],
+      "verbs": ["patch", "get"],
       "executor": "sim",
       "requires": [],
-      "support": "unsupported",
-      "notes": "M3; until then Helm needs --server-side=false",
-      "baseline": {"type": "none", "ref": ""}
+      "support": "supported",
+      "notes": "Built-in kinds only until CRDs (M3 step 2); CBOR apply bodies get 415 (ADR 0025)",
+      "test": "scripts/kubectl-smoke.sh",
+      "run": "mise run smoke",
+      "baseline": {"type": "assertions", "ref": "expected values from upstream behaviour"}
+    },
+    {
+      "id": "server-side-apply-sequence",
+      "title": "Two managers applying server-side: conflict, dry run, diff, force, shared and dropped ownership, an Update owner, client-side to server-side migration",
+      "kinds": ["Namespace", "ConfigMap", "Deployment"],
+      "verbs": ["create", "get", "patch"],
+      "executor": "sim",
+      "requires": [],
+      "support": "supported",
+      "test": "scripts/kind-diff.sh",
+      "run": "mise run kind-diff",
+      "baseline": {"type": "kind", "ref": "kind trace, compared step by step"}
     },
     {
       "id": "custom-resources",

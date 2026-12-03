@@ -127,7 +127,7 @@ YAML
 
   # Server-side apply: two managers, a conflict, force, ownership moving,
   # diff, dry run, and kubectl's client-side to server-side migration.
-  scenario=server-side-apply
+  scenario=server-side-apply-sequence
   ns=diff-ssa
   k create ns $ns >/dev/null
   cat >"$work/ssa.yaml" <<YAML

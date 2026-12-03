@@ -298,12 +298,12 @@ mod tests {
         assert_eq!(get("configmap-reapply")["verdict"], "passed");
         assert_eq!(get("service-ip")["verdict"], "passed");
         assert_eq!(get("watch-order")["verdict"], "untested");
-        assert_eq!(get("server-side-apply")["verdict"], "unsupported");
+        assert_eq!(get("custom-resources")["verdict"], "unsupported");
         let total = m_len();
         assert_eq!(r["summary"]["passed"], 2);
         assert_eq!(r["summary"]["diverged"], 0);
-        assert_eq!(r["summary"]["unsupported"], 2);
-        assert_eq!(r["summary"]["untested"], total - 4);
+        assert_eq!(r["summary"]["unsupported"], 1);
+        assert_eq!(r["summary"]["untested"], total - 3);
         // Gaps of the scenario's kinds only.
         let gaps = get("configmap-reapply")["gaps"].clone();
         assert!(
@@ -337,6 +337,6 @@ mod tests {
         assert!(parse_results("service-ip ok").is_err());
         assert!(parse_results("service-ip").is_err());
         assert!(report(&parse_results("no-such-scenario passed").unwrap()).is_err());
-        assert!(report(&parse_results("server-side-apply passed").unwrap()).is_err());
+        assert!(report(&parse_results("custom-resources passed").unwrap()).is_err());
     }
 }
