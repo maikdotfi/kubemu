@@ -1,7 +1,7 @@
 
 2.0
 
-KubernetesunversionedBØòÓ
+KubernetesunversionedBÓºÓ
 /api/‰·
 coreget available API versions*getCoreAPIVersions2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJl
 Q
@@ -1370,6 +1370,45 @@ Jû
 "#/parameters/fieldManager-Qy4HdaTWJ‹
 Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J4
 20".pathname of the Binding"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ng®
+3/api/v1/namespaces/{namespace}/pods/{name}/eviction"«
+core_v1create eviction of a Pod*!createCoreV1NamespacedPodEviction2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BA
+?
+=bodybody *-
++#/definitions/io.k8s.api.policy.v1.EvictionJ‰
+>
+2007
+5
+OK/
+-
++#/definitions/io.k8s.api.policy.v1.Eviction
+C
+201<
+:
+Created/
+-
++#/definitions/io.k8s.api.policy.v1.Eviction
+D
+202=
+;
+Accepted/
+-
++#/definitions/io.k8s.api.policy.v1.Eviction
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+jN
+x-kubernetes-group-version-kind+)group: policy
+kind: Eviction
+version: v1
+Jû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†J&$
+"#/parameters/fieldManager-Qy4HdaTWJ‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J5
+31"/pathname of the Eviction"name*stringòJ#!
 #/parameters/namespace-vgWSWtn3J 
 #/parameters/pretty-tJGM1-ngä
 //api/v1/namespaces/{namespace}/pods/{name}/exec÷ê
@@ -6787,7 +6826,105 @@ J-+
 '#/parameters/sendInitialEvents-rLXlEK_kJ'%
 ##/parameters/shardSelector-Kgyki_3_J(&
 $#/parameters/timeoutSeconds-yvYezaOCJ
-#/parameters/watch-XNNPZGbKê
+#/parameters/watch-XNNPZGbKì
+/apis/authentication.k8s.io/ÚÔ
+authenticationget information of a group*getAuthenticationAPIGroup2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJi
+N
+200G
+E
+OK?
+=
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.APIGroup
+
+401
+
+UnauthorizedRhttps£
+/apis/authentication.k8s.io/v1/ˇ¸
+authentication_v1get available resources*getAuthenticationV1APIResources2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJp
+U
+200N
+L
+OKF
+D
+B#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.APIResourceList
+
+401
+
+UnauthorizedRhttps∏
+1/apis/authentication.k8s.io/v1/selfsubjectreviewsÇ"µ
+authentication_v1create a SelfSubjectReview*'createAuthenticationV1SelfSubjectReview2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BR
+P
+Nbodybody *>
+<#/definitions/io.k8s.api.authentication.v1.SelfSubjectReviewJó
+O
+200H
+F
+OK@
+>
+<#/definitions/io.k8s.api.authentication.v1.SelfSubjectReview
+T
+201M
+K
+Created@
+>
+<#/definitions/io.k8s.api.authentication.v1.SelfSubjectReview
+U
+202N
+L
+Accepted@
+>
+<#/definitions/io.k8s.api.authentication.v1.SelfSubjectReview
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+jf
+x-kubernetes-group-version-kindCAgroup: authentication.k8s.io
+kind: SelfSubjectReview
+version: v1
+Jû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†J&$
+"#/parameters/fieldManager-Qy4HdaTWJ‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J 
+#/parameters/pretty-tJGM1-ngà
++/apis/authentication.k8s.io/v1/tokenreviewsÿ"ã
+authentication_v1create a TokenReview*!createAuthenticationV1TokenReview2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BL
+J
+Hbodybody *8
+6#/definitions/io.k8s.api.authentication.v1.TokenReviewJÖ
+I
+200B
+@
+OK:
+8
+6#/definitions/io.k8s.api.authentication.v1.TokenReview
+N
+201G
+E
+Created:
+8
+6#/definitions/io.k8s.api.authentication.v1.TokenReview
+O
+202H
+F
+Accepted:
+8
+6#/definitions/io.k8s.api.authentication.v1.TokenReview
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+j`
+x-kubernetes-group-version-kind=;group: authentication.k8s.io
+kind: TokenReview
+version: v1
+Jû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†J&$
+"#/parameters/fieldManager-Qy4HdaTWJ‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J 
+#/parameters/pretty-tJGM1-ngê
 /apis/authorization.k8s.io/Ì
 authorizationget information of a group*getAuthorizationAPIGroup2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJi
 N
@@ -6811,7 +6948,45 @@ B#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.APIResourceList
 
 401
 
-UnauthorizedRhttps‡
+UnauthorizedRhttpsÆ
+N/apis/authorization.k8s.io/v1/namespaces/{namespace}/localsubjectaccessreviews€"È
+authorization_v1!create a LocalSubjectAccessReview*7createAuthorizationV1NamespacedLocalSubjectAccessReview2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BX
+V
+Tbodybody *D
+B#/definitions/io.k8s.api.authorization.v1.LocalSubjectAccessReviewJ©
+U
+200N
+L
+OKF
+D
+B#/definitions/io.k8s.api.authorization.v1.LocalSubjectAccessReview
+Z
+201S
+Q
+CreatedF
+D
+B#/definitions/io.k8s.api.authorization.v1.LocalSubjectAccessReview
+[
+202T
+R
+AcceptedF
+D
+B#/definitions/io.k8s.api.authorization.v1.LocalSubjectAccessReview
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+jl
+x-kubernetes-group-version-kindIGgroup: authorization.k8s.io
+kind: LocalSubjectAccessReview
+version: v1
+Jû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†J&$
+"#/parameters/fieldManager-Qy4HdaTWJ‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ng‡
 6/apis/authorization.k8s.io/v1/selfsubjectaccessreviews•"ÿ
 authorization_v1 create a SelfSubjectAccessReview*,createAuthorizationV1SelfSubjectAccessReview2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BW
 U
@@ -6880,6 +7055,43 @@ B
 jj
 x-kubernetes-group-version-kindGEgroup: authorization.k8s.io
 kind: SelfSubjectRulesReview
+version: v1
+Jû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†J&$
+"#/parameters/fieldManager-Qy4HdaTWJ‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J 
+#/parameters/pretty-tJGM1-ng¿
+2/apis/authorization.k8s.io/v1/subjectaccessreviewsâ"º
+authorization_v1create a SubjectAccessReview*(createAuthorizationV1SubjectAccessReview2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BS
+Q
+Obodybody *?
+=#/definitions/io.k8s.api.authorization.v1.SubjectAccessReviewJö
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.api.authorization.v1.SubjectAccessReview
+U
+201N
+L
+CreatedA
+?
+=#/definitions/io.k8s.api.authorization.v1.SubjectAccessReview
+V
+202O
+M
+AcceptedA
+?
+=#/definitions/io.k8s.api.authorization.v1.SubjectAccessReview
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+jg
+x-kubernetes-group-version-kindDBgroup: authorization.k8s.io
+kind: SubjectAccessReview
 version: v1
 Jû
 õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†J&$
@@ -7721,6 +7933,362 @@ J-+
 ##/parameters/labelSelector-5Zw57w4CJ
 #/parameters/limit-1NfNmdNHJ0
 .,"*pathname of the Job"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKç
+/apis/coordination.k8s.io/ÓÎ
+coordinationget information of a group*getCoordinationAPIGroup2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJi
+N
+200G
+E
+OK?
+=
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.APIGroup
+
+401
+
+UnauthorizedRhttpsù
+/apis/coordination.k8s.io/v1/˚¯
+coordination_v1get available resources*getCoordinationV1APIResources2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJp
+U
+200N
+L
+OKF
+D
+B#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.APIResourceList
+
+401
+
+UnauthorizedRhttpsò
+#/apis/coordination.k8s.io/v1/leasesâ
+coordination_v1#list or watch objects of kind Lease*'listCoordinationV1LeaseForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*J`
+E
+200>
+<
+OK6
+4
+2#/definitions/io.k8s.api.coordination.v1.LeaseList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jX
+x-kubernetes-group-version-kind53group: coordination.k8s.io
+kind: Lease
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKë"
+:/apis/coordination.k8s.io/v1/namespaces/{namespace}/leases“!≈
+coordination_v1#list or watch objects of kind Lease*!listCoordinationV1NamespacedLease2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JB" 
+#/parameters/continue-QfD61s0iB'%
+##/parameters/fieldSelector-xIcQKXFGB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCB
+#/parameters/watch-XNNPZGbKJ`
+E
+200>
+<
+OK6
+4
+2#/definitions/io.k8s.api.coordination.v1.LeaseList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jX
+x-kubernetes-group-version-kind53group: coordination.k8s.io
+kind: Lease
+version: v1
+"Ö
+coordination_v1create a Lease*#createCoordinationV1NamespacedLease2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BD
+B
+@bodybody *0
+.#/definitions/io.k8s.api.coordination.v1.LeaseBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†JÌ
+A
+200:
+8
+OK2
+0
+.#/definitions/io.k8s.api.coordination.v1.Lease
+F
+201?
+=
+Created2
+0
+.#/definitions/io.k8s.api.coordination.v1.Lease
+G
+202@
+>
+Accepted2
+0
+.#/definitions/io.k8s.api.coordination.v1.Lease
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+jX
+x-kubernetes-group-version-kind53group: coordination.k8s.io
+kind: Lease
+version: v1
+*∏
+
+coordination_v1delete collection of Lease*-deleteCoordinationV1CollectionNamespacedLease2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQB" 
+#/parameters/continue-QfD61s0iBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B'%
+##/parameters/fieldSelector-xIcQKXFGB,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCJg
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj*
+x-kubernetes-actiondeletecollection
+jX
+x-kubernetes-group-version-kind53group: coordination.k8s.io
+kind: Lease
+version: v1
+J#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngÑ+
+A/apis/coordination.k8s.io/v1/namespaces/{namespace}/leases/{name}æ*å
+coordination_v1read the specified Lease*!readCoordinationV1NamespacedLease2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*J\
+A
+200:
+8
+OK2
+0
+.#/definitions/io.k8s.api.coordination.v1.Lease
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jX
+x-kubernetes-group-version-kind53group: coordination.k8s.io
+kind: Lease
+version: v1
+…
+coordination_v1replace the specified Lease*$replaceCoordinationV1NamespacedLease2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BD
+B
+@bodybody *0
+.#/definitions/io.k8s.api.coordination.v1.LeaseBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J§
+A
+200:
+8
+OK2
+0
+.#/definitions/io.k8s.api.coordination.v1.Lease
+F
+201?
+=
+Created2
+0
+.#/definitions/io.k8s.api.coordination.v1.Lease
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jX
+x-kubernetes-group-version-kind53group: coordination.k8s.io
+kind: Lease
+version: v1
+*˚
+coordination_v1delete a Lease*#deleteCoordinationV1NamespacedLease2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOJª
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+R
+202K
+I
+Accepted=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj 
+x-kubernetes-action	delete
+jX
+x-kubernetes-group-version-kind53group: coordination.k8s.io
+kind: Lease
+version: v1
+BÁ
+coordination_v1$partially update the specified Lease*"patchCoordinationV1NamespacedLease2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJ§
+A
+200:
+8
+OK2
+0
+.#/definitions/io.k8s.api.coordination.v1.Lease
+F
+201?
+=
+Created2
+0
+.#/definitions/io.k8s.api.coordination.v1.Lease
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jX
+x-kubernetes-group-version-kind53group: coordination.k8s.io
+kind: Lease
+version: v1
+J2
+0.",pathname of the Lease"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngÅ	
+)/apis/coordination.k8s.io/v1/watch/leases”Ï
+coordination_v1qwatch individual changes to a list of Lease. deprecated: use the 'watch' parameter with a list operation instead.*,watchCoordinationV1LeaseListForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jX
+x-kubernetes-group-version-kind53group: coordination.k8s.io
+kind: Lease
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK∑	
+@/apis/coordination.k8s.io/v1/watch/namespaces/{namespace}/leasesÚÊ
+coordination_v1qwatch individual changes to a list of Lease. deprecated: use the 'watch' parameter with a list operation instead.*&watchCoordinationV1NamespacedLeaseList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jX
+x-kubernetes-group-version-kind53group: coordination.k8s.io
+kind: Lease
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK¶
+
+G/apis/coordination.k8s.io/v1/watch/namespaces/{namespace}/leases/{name}⁄	ö
+coordination_v1¨watch changes to an object of kind Lease. deprecated: use the 'watch' parameter with a list operation instead, filtered to a single item with the 'fieldSelector' parameter.*"watchCoordinationV1NamespacedLease2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionwatch
+jX
+x-kubernetes-group-version-kind53group: coordination.k8s.io
+kind: Lease
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ2
+0.",pathname of the Lease"name*stringòJ#!
 #/parameters/namespace-vgWSWtn3J 
 #/parameters/pretty-tJGM1-ngJ)'
 %#/parameters/resourceVersion-5WAnf1kxJ.,
@@ -8785,6 +9353,1663 @@ J-+
 '#/parameters/sendInitialEvents-rLXlEK_kJ'%
 ##/parameters/shardSelector-Kgyki_3_J(&
 $#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKÙ
+/apis/policy/‚ﬂ
+policyget information of a group*getPolicyAPIGroup2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJi
+N
+200G
+E
+OK?
+=
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.APIGroup
+
+401
+
+UnauthorizedRhttpsÑ
+/apis/policy/v1/ÔÏ
+	policy_v1get available resources*getPolicyV1APIResources2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJp
+U
+200N
+L
+OKF
+D
+B#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.APIResourceList
+
+401
+
+UnauthorizedRhttpsÌ"
+;/apis/policy/v1/namespaces/{namespace}/poddisruptionbudgets≠"ﬁ
+	policy_v11list or watch objects of kind PodDisruptionBudget*)listPolicyV1NamespacedPodDisruptionBudget2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JB" 
+#/parameters/continue-QfD61s0iB'%
+##/parameters/fieldSelector-xIcQKXFGB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCB
+#/parameters/watch-XNNPZGbKJh
+M
+200F
+D
+OK>
+<
+:#/definitions/io.k8s.api.policy.v1.PodDisruptionBudgetList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jY
+x-kubernetes-group-version-kind64group: policy
+kind: PodDisruptionBudget
+version: v1
+"∂
+	policy_v1create a PodDisruptionBudget*+createPolicyV1NamespacedPodDisruptionBudget2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BL
+J
+Hbodybody *8
+6#/definitions/io.k8s.api.policy.v1.PodDisruptionBudgetBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†JÖ
+I
+200B
+@
+OK:
+8
+6#/definitions/io.k8s.api.policy.v1.PodDisruptionBudget
+N
+201G
+E
+Created:
+8
+6#/definitions/io.k8s.api.policy.v1.PodDisruptionBudget
+O
+202H
+F
+Accepted:
+8
+6#/definitions/io.k8s.api.policy.v1.PodDisruptionBudget
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+jY
+x-kubernetes-group-version-kind64group: policy
+kind: PodDisruptionBudget
+version: v1
+*…
+
+	policy_v1(delete collection of PodDisruptionBudget*5deletePolicyV1CollectionNamespacedPodDisruptionBudget2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQB" 
+#/parameters/continue-QfD61s0iBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B'%
+##/parameters/fieldSelector-xIcQKXFGB,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCJg
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj*
+x-kubernetes-actiondeletecollection
+jY
+x-kubernetes-group-version-kind64group: policy
+kind: PodDisruptionBudget
+version: v1
+J#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngá,
+B/apis/policy/v1/namespaces/{namespace}/poddisruptionbudgets/{name}¿+•
+	policy_v1&read the specified PodDisruptionBudget*)readPolicyV1NamespacedPodDisruptionBudget2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Jd
+I
+200B
+@
+OK:
+8
+6#/definitions/io.k8s.api.policy.v1.PodDisruptionBudget
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jY
+x-kubernetes-group-version-kind64group: policy
+kind: PodDisruptionBudget
+version: v1
+Ú
+	policy_v1)replace the specified PodDisruptionBudget*,replacePolicyV1NamespacedPodDisruptionBudget2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BL
+J
+Hbodybody *8
+6#/definitions/io.k8s.api.policy.v1.PodDisruptionBudgetBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J¥
+I
+200B
+@
+OK:
+8
+6#/definitions/io.k8s.api.policy.v1.PodDisruptionBudget
+N
+201G
+E
+Created:
+8
+6#/definitions/io.k8s.api.policy.v1.PodDisruptionBudget
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jY
+x-kubernetes-group-version-kind64group: policy
+kind: PodDisruptionBudget
+version: v1
+*å
+	policy_v1delete a PodDisruptionBudget*+deletePolicyV1NamespacedPodDisruptionBudget2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOJª
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+R
+202K
+I
+Accepted=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj 
+x-kubernetes-action	delete
+jY
+x-kubernetes-group-version-kind64group: policy
+kind: PodDisruptionBudget
+version: v1
+Bà
+	policy_v12partially update the specified PodDisruptionBudget**patchPolicyV1NamespacedPodDisruptionBudget2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJ¥
+I
+200B
+@
+OK:
+8
+6#/definitions/io.k8s.api.policy.v1.PodDisruptionBudget
+N
+201G
+E
+Created:
+8
+6#/definitions/io.k8s.api.policy.v1.PodDisruptionBudget
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jY
+x-kubernetes-group-version-kind64group: policy
+kind: PodDisruptionBudget
+version: v1
+J@
+><":pathname of the PodDisruptionBudget"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngØ$
+I/apis/policy/v1/namespaces/{namespace}/poddisruptionbudgets/{name}/status·#µ
+	policy_v10read status of the specified PodDisruptionBudget*/readPolicyV1NamespacedPodDisruptionBudgetStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Jd
+I
+200B
+@
+OK:
+8
+6#/definitions/io.k8s.api.policy.v1.PodDisruptionBudget
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jY
+x-kubernetes-group-version-kind64group: policy
+kind: PodDisruptionBudget
+version: v1
+Ç
+	policy_v13replace status of the specified PodDisruptionBudget*2replacePolicyV1NamespacedPodDisruptionBudgetStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BL
+J
+Hbodybody *8
+6#/definitions/io.k8s.api.policy.v1.PodDisruptionBudgetBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J¥
+I
+200B
+@
+OK:
+8
+6#/definitions/io.k8s.api.policy.v1.PodDisruptionBudget
+N
+201G
+E
+Created:
+8
+6#/definitions/io.k8s.api.policy.v1.PodDisruptionBudget
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jY
+x-kubernetes-group-version-kind64group: policy
+kind: PodDisruptionBudget
+version: v1
+Bò
+	policy_v1<partially update status of the specified PodDisruptionBudget*0patchPolicyV1NamespacedPodDisruptionBudgetStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJ¥
+I
+200B
+@
+OK:
+8
+6#/definitions/io.k8s.api.policy.v1.PodDisruptionBudget
+N
+201G
+E
+Created:
+8
+6#/definitions/io.k8s.api.policy.v1.PodDisruptionBudget
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jY
+x-kubernetes-group-version-kind64group: policy
+kind: PodDisruptionBudget
+version: v1
+J@
+><":pathname of the PodDisruptionBudget"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ng≤
+$/apis/policy/v1/poddisruptionbudgetsâ¢
+	policy_v11list or watch objects of kind PodDisruptionBudget*/listPolicyV1PodDisruptionBudgetForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jh
+M
+200F
+D
+OK>
+<
+:#/definitions/io.k8s.api.policy.v1.PodDisruptionBudgetList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jY
+x-kubernetes-group-version-kind64group: policy
+kind: PodDisruptionBudget
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK…	
+A/apis/policy/v1/watch/namespaces/{namespace}/poddisruptionbudgetsÉ	˜
+	policy_v1watch individual changes to a list of PodDisruptionBudget. deprecated: use the 'watch' parameter with a list operation instead.*.watchPolicyV1NamespacedPodDisruptionBudgetList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jY
+x-kubernetes-group-version-kind64group: policy
+kind: PodDisruptionBudget
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK∆
+
+H/apis/policy/v1/watch/namespaces/{namespace}/poddisruptionbudgets/{name}˘	´
+	policy_v1∫watch changes to an object of kind PodDisruptionBudget. deprecated: use the 'watch' parameter with a list operation instead, filtered to a single item with the 'fieldSelector' parameter.**watchPolicyV1NamespacedPodDisruptionBudget2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionwatch
+jY
+x-kubernetes-group-version-kind64group: policy
+kind: PodDisruptionBudget
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ@
+><":pathname of the PodDisruptionBudget"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKì	
+*/apis/policy/v1/watch/poddisruptionbudgets‰˝
+	policy_v1watch individual changes to a list of PodDisruptionBudget. deprecated: use the 'watch' parameter with a list operation instead.*4watchPolicyV1PodDisruptionBudgetListForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jY
+x-kubernetes-group-version-kind64group: policy
+kind: PodDisruptionBudget
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKù
+ /apis/rbac.authorization.k8s.io/¯ı
+rbacAuthorizationget information of a group*getRbacAuthorizationAPIGroup2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJi
+N
+200G
+E
+OK?
+=
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.APIGroup
+
+401
+
+UnauthorizedRhttps≠
+#/apis/rbac.authorization.k8s.io/v1/ÖÇ
+rbacAuthorization_v1get available resources*"getRbacAuthorizationV1APIResources2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJp
+U
+200N
+L
+OKF
+D
+B#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.APIResourceList
+
+401
+
+UnauthorizedRhttpsà#
+6/apis/rbac.authorization.k8s.io/v1/clusterrolebindingsÕ"˜
+rbacAuthorization_v10list or watch objects of kind ClusterRoleBinding*)listRbacAuthorizationV1ClusterRoleBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JB" 
+#/parameters/continue-QfD61s0iB'%
+##/parameters/fieldSelector-xIcQKXFGB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCB
+#/parameters/watch-XNNPZGbKJe
+J
+200C
+A
+OK;
+9
+7#/definitions/io.k8s.api.rbac.v1.ClusterRoleBindingList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jk
+x-kubernetes-group-version-kindHFgroup: rbac.authorization.k8s.io
+kind: ClusterRoleBinding
+version: v1
+"∆
+rbacAuthorization_v1create a ClusterRoleBinding*+createRbacAuthorizationV1ClusterRoleBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BI
+G
+Ebodybody *5
+3#/definitions/io.k8s.api.rbac.v1.ClusterRoleBindingBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J¸
+F
+200?
+=
+OK7
+5
+3#/definitions/io.k8s.api.rbac.v1.ClusterRoleBinding
+K
+201D
+B
+Created7
+5
+3#/definitions/io.k8s.api.rbac.v1.ClusterRoleBinding
+L
+202E
+C
+Accepted7
+5
+3#/definitions/io.k8s.api.rbac.v1.ClusterRoleBinding
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+jk
+x-kubernetes-group-version-kindHFgroup: rbac.authorization.k8s.io
+kind: ClusterRoleBinding
+version: v1
+*Â
+
+rbacAuthorization_v1'delete collection of ClusterRoleBinding*5deleteRbacAuthorizationV1CollectionClusterRoleBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQB" 
+#/parameters/continue-QfD61s0iBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B'%
+##/parameters/fieldSelector-xIcQKXFGB,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCJg
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj*
+x-kubernetes-actiondeletecollection
+jk
+x-kubernetes-group-version-kindHFgroup: rbac.authorization.k8s.io
+kind: ClusterRoleBinding
+version: v1
+J 
+#/parameters/pretty-tJGM1-ng∫,
+=/apis/rbac.authorization.k8s.io/v1/clusterrolebindings/{name}¯+æ
+rbacAuthorization_v1%read the specified ClusterRoleBinding*)readRbacAuthorizationV1ClusterRoleBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Ja
+F
+200?
+=
+OK7
+5
+3#/definitions/io.k8s.api.rbac.v1.ClusterRoleBinding
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jk
+x-kubernetes-group-version-kindHFgroup: rbac.authorization.k8s.io
+kind: ClusterRoleBinding
+version: v1
+Ö
+rbacAuthorization_v1(replace the specified ClusterRoleBinding*,replaceRbacAuthorizationV1ClusterRoleBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BI
+G
+Ebodybody *5
+3#/definitions/io.k8s.api.rbac.v1.ClusterRoleBindingBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†JÆ
+F
+200?
+=
+OK7
+5
+3#/definitions/io.k8s.api.rbac.v1.ClusterRoleBinding
+K
+201D
+B
+Created7
+5
+3#/definitions/io.k8s.api.rbac.v1.ClusterRoleBinding
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jk
+x-kubernetes-group-version-kindHFgroup: rbac.authorization.k8s.io
+kind: ClusterRoleBinding
+version: v1
+*®
+rbacAuthorization_v1delete a ClusterRoleBinding*+deleteRbacAuthorizationV1ClusterRoleBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOJª
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+R
+202K
+I
+Accepted=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj 
+x-kubernetes-action	delete
+jk
+x-kubernetes-group-version-kindHFgroup: rbac.authorization.k8s.io
+kind: ClusterRoleBinding
+version: v1
+Bû
+rbacAuthorization_v11partially update the specified ClusterRoleBinding**patchRbacAuthorizationV1ClusterRoleBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJÆ
+F
+200?
+=
+OK7
+5
+3#/definitions/io.k8s.api.rbac.v1.ClusterRoleBinding
+K
+201D
+B
+Created7
+5
+3#/definitions/io.k8s.api.rbac.v1.ClusterRoleBinding
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jk
+x-kubernetes-group-version-kindHFgroup: rbac.authorization.k8s.io
+kind: ClusterRoleBinding
+version: v1
+J?
+=;"9pathname of the ClusterRoleBinding"name*stringòJ 
+#/parameters/pretty-tJGM1-ngü"
+//apis/rbac.authorization.k8s.io/v1/clusterrolesÎ!€
+rbacAuthorization_v1)list or watch objects of kind ClusterRole*"listRbacAuthorizationV1ClusterRole2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JB" 
+#/parameters/continue-QfD61s0iB'%
+##/parameters/fieldSelector-xIcQKXFGB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCB
+#/parameters/watch-XNNPZGbKJ^
+C
+200<
+:
+OK4
+2
+0#/definitions/io.k8s.api.rbac.v1.ClusterRoleList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jd
+x-kubernetes-group-version-kindA?group: rbac.authorization.k8s.io
+kind: ClusterRole
+version: v1
+"ï
+rbacAuthorization_v1create a ClusterRole*$createRbacAuthorizationV1ClusterRole2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BB
+@
+>bodybody *.
+,#/definitions/io.k8s.api.rbac.v1.ClusterRoleBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†JÁ
+?
+2008
+6
+OK0
+.
+,#/definitions/io.k8s.api.rbac.v1.ClusterRole
+D
+201=
+;
+Created0
+.
+,#/definitions/io.k8s.api.rbac.v1.ClusterRole
+E
+202>
+<
+Accepted0
+.
+,#/definitions/io.k8s.api.rbac.v1.ClusterRole
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+jd
+x-kubernetes-group-version-kindA?group: rbac.authorization.k8s.io
+kind: ClusterRole
+version: v1
+*–
+
+rbacAuthorization_v1 delete collection of ClusterRole*.deleteRbacAuthorizationV1CollectionClusterRole2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQB" 
+#/parameters/continue-QfD61s0iBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B'%
+##/parameters/fieldSelector-xIcQKXFGB,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCJg
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj*
+x-kubernetes-actiondeletecollection
+jd
+x-kubernetes-group-version-kindA?group: rbac.authorization.k8s.io
+kind: ClusterRole
+version: v1
+J 
+#/parameters/pretty-tJGM1-ngÆ+
+6/apis/rbac.authorization.k8s.io/v1/clusterroles/{name}Û*¢
+rbacAuthorization_v1read the specified ClusterRole*"readRbacAuthorizationV1ClusterRole2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*JZ
+?
+2008
+6
+OK0
+.
+,#/definitions/io.k8s.api.rbac.v1.ClusterRole
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jd
+x-kubernetes-group-version-kindA?group: rbac.authorization.k8s.io
+kind: ClusterRole
+version: v1
+€
+rbacAuthorization_v1!replace the specified ClusterRole*%replaceRbacAuthorizationV1ClusterRole2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BB
+@
+>bodybody *.
+,#/definitions/io.k8s.api.rbac.v1.ClusterRoleBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J†
+?
+2008
+6
+OK0
+.
+,#/definitions/io.k8s.api.rbac.v1.ClusterRole
+D
+201=
+;
+Created0
+.
+,#/definitions/io.k8s.api.rbac.v1.ClusterRole
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jd
+x-kubernetes-group-version-kindA?group: rbac.authorization.k8s.io
+kind: ClusterRole
+version: v1
+*ì
+rbacAuthorization_v1delete a ClusterRole*$deleteRbacAuthorizationV1ClusterRole2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOJª
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+R
+202K
+I
+Accepted=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj 
+x-kubernetes-action	delete
+jd
+x-kubernetes-group-version-kindA?group: rbac.authorization.k8s.io
+kind: ClusterRole
+version: v1
+B˚
+rbacAuthorization_v1*partially update the specified ClusterRole*#patchRbacAuthorizationV1ClusterRole2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJ†
+?
+2008
+6
+OK0
+.
+,#/definitions/io.k8s.api.rbac.v1.ClusterRole
+D
+201=
+;
+Created0
+.
+,#/definitions/io.k8s.api.rbac.v1.ClusterRole
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jd
+x-kubernetes-group-version-kindA?group: rbac.authorization.k8s.io
+kind: ClusterRole
+version: v1
+J8
+64"2pathname of the ClusterRole"name*stringòJ 
+#/parameters/pretty-tJGM1-ng˘"
+F/apis/rbac.authorization.k8s.io/v1/namespaces/{namespace}/rolebindingsÆ"Â
+rbacAuthorization_v1)list or watch objects of kind RoleBinding*,listRbacAuthorizationV1NamespacedRoleBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JB" 
+#/parameters/continue-QfD61s0iB'%
+##/parameters/fieldSelector-xIcQKXFGB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCB
+#/parameters/watch-XNNPZGbKJ^
+C
+200<
+:
+OK4
+2
+0#/definitions/io.k8s.api.rbac.v1.RoleBindingList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jd
+x-kubernetes-group-version-kindA?group: rbac.authorization.k8s.io
+kind: RoleBinding
+version: v1
+"ü
+rbacAuthorization_v1create a RoleBinding*.createRbacAuthorizationV1NamespacedRoleBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BB
+@
+>bodybody *.
+,#/definitions/io.k8s.api.rbac.v1.RoleBindingBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†JÁ
+?
+2008
+6
+OK0
+.
+,#/definitions/io.k8s.api.rbac.v1.RoleBinding
+D
+201=
+;
+Created0
+.
+,#/definitions/io.k8s.api.rbac.v1.RoleBinding
+E
+202>
+<
+Accepted0
+.
+,#/definitions/io.k8s.api.rbac.v1.RoleBinding
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+jd
+x-kubernetes-group-version-kindA?group: rbac.authorization.k8s.io
+kind: RoleBinding
+version: v1
+*⁄
+
+rbacAuthorization_v1 delete collection of RoleBinding*8deleteRbacAuthorizationV1CollectionNamespacedRoleBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQB" 
+#/parameters/continue-QfD61s0iBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B'%
+##/parameters/fieldSelector-xIcQKXFGB,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCJg
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj*
+x-kubernetes-actiondeletecollection
+jd
+x-kubernetes-group-version-kindA?group: rbac.authorization.k8s.io
+kind: RoleBinding
+version: v1
+J#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngí,
+M/apis/rbac.authorization.k8s.io/v1/namespaces/{namespace}/rolebindings/{name}¿+¨
+rbacAuthorization_v1read the specified RoleBinding*,readRbacAuthorizationV1NamespacedRoleBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*JZ
+?
+2008
+6
+OK0
+.
+,#/definitions/io.k8s.api.rbac.v1.RoleBinding
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jd
+x-kubernetes-group-version-kindA?group: rbac.authorization.k8s.io
+kind: RoleBinding
+version: v1
+Â
+rbacAuthorization_v1!replace the specified RoleBinding*/replaceRbacAuthorizationV1NamespacedRoleBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BB
+@
+>bodybody *.
+,#/definitions/io.k8s.api.rbac.v1.RoleBindingBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J†
+?
+2008
+6
+OK0
+.
+,#/definitions/io.k8s.api.rbac.v1.RoleBinding
+D
+201=
+;
+Created0
+.
+,#/definitions/io.k8s.api.rbac.v1.RoleBinding
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jd
+x-kubernetes-group-version-kindA?group: rbac.authorization.k8s.io
+kind: RoleBinding
+version: v1
+*ù
+rbacAuthorization_v1delete a RoleBinding*.deleteRbacAuthorizationV1NamespacedRoleBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOJª
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+R
+202K
+I
+Accepted=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj 
+x-kubernetes-action	delete
+jd
+x-kubernetes-group-version-kindA?group: rbac.authorization.k8s.io
+kind: RoleBinding
+version: v1
+BÖ
+rbacAuthorization_v1*partially update the specified RoleBinding*-patchRbacAuthorizationV1NamespacedRoleBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJ†
+?
+2008
+6
+OK0
+.
+,#/definitions/io.k8s.api.rbac.v1.RoleBinding
+D
+201=
+;
+Created0
+.
+,#/definitions/io.k8s.api.rbac.v1.RoleBinding
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jd
+x-kubernetes-group-version-kindA?group: rbac.authorization.k8s.io
+kind: RoleBinding
+version: v1
+J8
+64"2pathname of the RoleBinding"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngê"
+?/apis/rbac.authorization.k8s.io/v1/namespaces/{namespace}/rolesÃ!…
+rbacAuthorization_v1"list or watch objects of kind Role*%listRbacAuthorizationV1NamespacedRole2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JB" 
+#/parameters/continue-QfD61s0iB'%
+##/parameters/fieldSelector-xIcQKXFGB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCB
+#/parameters/watch-XNNPZGbKJW
+<
+2005
+3
+OK-
++
+)#/definitions/io.k8s.api.rbac.v1.RoleList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+j]
+x-kubernetes-group-version-kind:8group: rbac.authorization.k8s.io
+kind: Role
+version: v1
+"Ó
+rbacAuthorization_v1create a Role*'createRbacAuthorizationV1NamespacedRole2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B;
+9
+7bodybody *'
+%#/definitions/io.k8s.api.rbac.v1.RoleBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J“
+8
+2001
+/
+OK)
+'
+%#/definitions/io.k8s.api.rbac.v1.Role
+=
+2016
+4
+Created)
+'
+%#/definitions/io.k8s.api.rbac.v1.Role
+>
+2027
+5
+Accepted)
+'
+%#/definitions/io.k8s.api.rbac.v1.Role
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+j]
+x-kubernetes-group-version-kind:8group: rbac.authorization.k8s.io
+kind: Role
+version: v1
+*≈
+
+rbacAuthorization_v1delete collection of Role*1deleteRbacAuthorizationV1CollectionNamespacedRole2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQB" 
+#/parameters/continue-QfD61s0iBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B'%
+##/parameters/fieldSelector-xIcQKXFGB,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCJg
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj*
+x-kubernetes-actiondeletecollection
+j]
+x-kubernetes-group-version-kind:8group: rbac.authorization.k8s.io
+kind: Role
+version: v1
+J#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngÜ+
+F/apis/rbac.authorization.k8s.io/v1/namespaces/{namespace}/roles/{name}ª*ê
+rbacAuthorization_v1read the specified Role*%readRbacAuthorizationV1NamespacedRole2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*JS
+8
+2001
+/
+OK)
+'
+%#/definitions/io.k8s.api.rbac.v1.Role
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+j]
+x-kubernetes-group-version-kind:8group: rbac.authorization.k8s.io
+kind: Role
+version: v1
+ª
+rbacAuthorization_v1replace the specified Role*(replaceRbacAuthorizationV1NamespacedRole2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B;
+9
+7bodybody *'
+%#/definitions/io.k8s.api.rbac.v1.RoleBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†Jí
+8
+2001
+/
+OK)
+'
+%#/definitions/io.k8s.api.rbac.v1.Role
+=
+2016
+4
+Created)
+'
+%#/definitions/io.k8s.api.rbac.v1.Role
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+j]
+x-kubernetes-group-version-kind:8group: rbac.authorization.k8s.io
+kind: Role
+version: v1
+*à
+rbacAuthorization_v1delete a Role*'deleteRbacAuthorizationV1NamespacedRole2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOJª
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+R
+202K
+I
+Accepted=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj 
+x-kubernetes-action	delete
+j]
+x-kubernetes-group-version-kind:8group: rbac.authorization.k8s.io
+kind: Role
+version: v1
+B‚
+rbacAuthorization_v1#partially update the specified Role*&patchRbacAuthorizationV1NamespacedRole2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJí
+8
+2001
+/
+OK)
+'
+%#/definitions/io.k8s.api.rbac.v1.Role
+=
+2016
+4
+Created)
+'
+%#/definitions/io.k8s.api.rbac.v1.Role
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+j]
+x-kubernetes-group-version-kind:8group: rbac.authorization.k8s.io
+kind: Role
+version: v1
+J1
+/-"+pathname of the Role"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngƒ
+//apis/rbac.authorization.k8s.io/v1/rolebindingsê©
+rbacAuthorization_v1)list or watch objects of kind RoleBinding*2listRbacAuthorizationV1RoleBindingForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*J^
+C
+200<
+:
+OK4
+2
+0#/definitions/io.k8s.api.rbac.v1.RoleBindingList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jd
+x-kubernetes-group-version-kindA?group: rbac.authorization.k8s.io
+kind: RoleBinding
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK°
+(/apis/rbac.authorization.k8s.io/v1/rolesÙç
+rbacAuthorization_v1"list or watch objects of kind Role*+listRbacAuthorizationV1RoleForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*JW
+<
+2005
+3
+OK-
++
+)#/definitions/io.k8s.api.rbac.v1.RoleList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+j]
+x-kubernetes-group-version-kind:8group: rbac.authorization.k8s.io
+kind: Role
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKª	
+</apis/rbac.authorization.k8s.io/v1/watch/clusterrolebindings˙ì
+rbacAuthorization_v1~watch individual changes to a list of ClusterRoleBinding. deprecated: use the 'watch' parameter with a list operation instead.*.watchRbacAuthorizationV1ClusterRoleBindingList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jk
+x-kubernetes-group-version-kindHFgroup: rbac.authorization.k8s.io
+kind: ClusterRoleBinding
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK∑
+
+C/apis/rbac.authorization.k8s.io/v1/watch/clusterrolebindings/{name}Ô	«
+rbacAuthorization_v1πwatch changes to an object of kind ClusterRoleBinding. deprecated: use the 'watch' parameter with a list operation instead, filtered to a single item with the 'fieldSelector' parameter.**watchRbacAuthorizationV1ClusterRoleBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionwatch
+jk
+x-kubernetes-group-version-kindHFgroup: rbac.authorization.k8s.io
+kind: ClusterRoleBinding
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ?
+=;"9pathname of the ClusterRoleBinding"name*stringòJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKü	
+5/apis/rbac.authorization.k8s.io/v1/watch/clusterrolesÂ˛
+rbacAuthorization_v1wwatch individual changes to a list of ClusterRole. deprecated: use the 'watch' parameter with a list operation instead.*'watchRbacAuthorizationV1ClusterRoleList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jd
+x-kubernetes-group-version-kindA?group: rbac.authorization.k8s.io
+kind: ClusterRole
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKî
+
+</apis/rbac.authorization.k8s.io/v1/watch/clusterroles/{name}”	≤
+rbacAuthorization_v1≤watch changes to an object of kind ClusterRole. deprecated: use the 'watch' parameter with a list operation instead, filtered to a single item with the 'fieldSelector' parameter.*#watchRbacAuthorizationV1ClusterRole2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionwatch
+jd
+x-kubernetes-group-version-kindA?group: rbac.authorization.k8s.io
+kind: ClusterRole
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ8
+64"2pathname of the ClusterRole"name*stringòJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKÂ	
+L/apis/rbac.authorization.k8s.io/v1/watch/namespaces/{namespace}/rolebindingsî	à
+rbacAuthorization_v1wwatch individual changes to a list of RoleBinding. deprecated: use the 'watch' parameter with a list operation instead.*1watchRbacAuthorizationV1NamespacedRoleBindingList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jd
+x-kubernetes-group-version-kindA?group: rbac.authorization.k8s.io
+kind: RoleBinding
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK⁄
+
+S/apis/rbac.authorization.k8s.io/v1/watch/namespaces/{namespace}/rolebindings/{name}Ç
+º
+rbacAuthorization_v1≤watch changes to an object of kind RoleBinding. deprecated: use the 'watch' parameter with a list operation instead, filtered to a single item with the 'fieldSelector' parameter.*-watchRbacAuthorizationV1NamespacedRoleBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionwatch
+jd
+x-kubernetes-group-version-kindA?group: rbac.authorization.k8s.io
+kind: RoleBinding
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ8
+64"2pathname of the RoleBinding"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK…	
+E/apis/rbac.authorization.k8s.io/v1/watch/namespaces/{namespace}/rolesˇÛ
+rbacAuthorization_v1pwatch individual changes to a list of Role. deprecated: use the 'watch' parameter with a list operation instead.**watchRbacAuthorizationV1NamespacedRoleList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+j]
+x-kubernetes-group-version-kind:8group: rbac.authorization.k8s.io
+kind: Role
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK∑
+
+L/apis/rbac.authorization.k8s.io/v1/watch/namespaces/{namespace}/roles/{name}Ê	ß
+rbacAuthorization_v1´watch changes to an object of kind Role. deprecated: use the 'watch' parameter with a list operation instead, filtered to a single item with the 'fieldSelector' parameter.*&watchRbacAuthorizationV1NamespacedRole2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionwatch
+j]
+x-kubernetes-group-version-kind:8group: rbac.authorization.k8s.io
+kind: Role
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ1
+/-"+pathname of the Role"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKØ	
+5/apis/rbac.authorization.k8s.io/v1/watch/rolebindingsıé
+rbacAuthorization_v1wwatch individual changes to a list of RoleBinding. deprecated: use the 'watch' parameter with a list operation instead.*7watchRbacAuthorizationV1RoleBindingListForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jd
+x-kubernetes-group-version-kindA?group: rbac.authorization.k8s.io
+kind: RoleBinding
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKì	
+./apis/rbac.authorization.k8s.io/v1/watch/roles‡˘
+rbacAuthorization_v1pwatch individual changes to a list of Role. deprecated: use the 'watch' parameter with a list operation instead.*0watchRbacAuthorizationV1RoleListForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+j]
+x-kubernetes-group-version-kind:8group: rbac.authorization.k8s.io
+kind: Role
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
 #/parameters/watch-XNNPZGbK˛
 /apis/storage.k8s.io/‰·
 storageget information of a group*getStorageAPIGroup2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJi
@@ -9085,7 +11310,7 @@ J-+
 '#/parameters/sendInitialEvents-rLXlEK_kJ'%
 ##/parameters/shardSelector-Kgyki_3_J(&
 $#/parameters/timeoutSeconds-yvYezaOCJ
-#/parameters/watch-XNNPZGbKJﬁ≥ 
+#/parameters/watch-XNNPZGbKJ—“"
 Ñ
 %io.k8s.api.apps.v1.ControllerRevision⁄"±ControllerRevision implements an immutable snapshot of state data. Clients are responsible for serializing and deserializing the objects that contain their internal state. Once a ControllerRevision has been successfully created, it can not be updated. The API Server will fail validation of all requests that attempt to mutate the Data field. ControllerRevisions may, however, be deleted. Note that, due to its use by both the DaemonSet and StatefulSet controllers for update and rollback, this object is beta. However, it may be subject to name and representation changes in future releases, and clients should not depend on its stability. It is primarily for internal use by controllers.ödata≤
 object ±
@@ -9753,6 +11978,32 @@ apiVersion7"*apiVersion is API version of the referent.≤
 (
 uid!"uid of the referent.≤
 string
+Ó
+.io.k8s.api.authentication.v1.SelfSubjectReviewª"ÕSelfSubjectReview contains the user information that the kube-apiserver has about the user making this request. When using impersonation, users will receive the user info of the user being impersonated.  If impersonation or request header authentication is used, any extra keys will have their case ignored and returned as lowercase.≤
+object Ì
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+ﬁ
+metadata—
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"èmetadata is standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
+å
+statusÅ
+B#/definitions/io.k8s.api.authentication.v1.SelfSubjectReviewStatus";status is filled in by the server with the user attributes.˙l
+x-kubernetes-group-version-kindIG- group: authentication.k8s.io
+  kind: SelfSubjectReview
+  version: v1
+
+´
+4io.k8s.api.authentication.v1.SelfSubjectReviewStatusÚ"PSelfSubjectReviewStatus is filled by the kube-apiserver and sent back to a user.≤
+object ë
+é
+userInfoÅ
+3#/definitions/io.k8s.api.authentication.v1.UserInfo"JuserInfo is a set of attributes belonging to the user making this request.
 Ï
 
 )io.k8s.api.authentication.v1.TokenRequestæ
@@ -9810,6 +12061,84 @@ apiVersionØ"°APIVersion defines the versioned schema of this representation o
 7
 token."!token is the opaque bearer token.≤
 string
+ﬂ
+(io.k8s.api.authentication.v1.TokenReview≤"ßTokenReview attempts to authenticate a token to a known user. Note: TokenReview requests may be cached by the webhook token authenticator plugin in the kube-apiserver.öspec≤
+object â	
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+‚
+metadata’
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"ìmetadata is the standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
+~
+specv
+:#/definitions/io.k8s.api.authentication.v1.TokenReviewSpec"8spec holds information about the request being evaluated
+§
+statusô
+<#/definitions/io.k8s.api.authentication.v1.TokenReviewStatus"Ystatus is filled in by the server and indicates whether the request can be authenticated.˙f
+x-kubernetes-group-version-kindCA- group: authentication.k8s.io
+  kind: TokenReview
+  version: v1
+
+‰
+,io.k8s.api.authentication.v1.TokenReviewSpec≥"ETokenReviewSpec is a description of the token authentication request.ötoken≤
+object ’
+ô
+	audiencesã"»audiences is a list of the identifiers that the resource server presented with the token identifies as. Audience-aware token authenticators will verify that the token was intended for at least one of the audiences in this list. If no audiences are provided, the audience will default to the audience of the Kubernetes apiserver.≤
+array∫
+≤
+string˙#
+x-kubernetes-list-type	atomic
+
+7
+token."!token is the opaque bearer token.≤
+string
+Ô
+.io.k8s.api.authentication.v1.TokenReviewStatusº"DTokenReviewStatus is the result of the token authentication request.≤
+object Á
+∏
+	audiences™"Áaudiences are audience identifiers chosen by the authenticator that are compatible with both the TokenReview and token. An identifier is any identifier in the intersection of the TokenReviewSpec audiences and the token's audiences. A client of the TokenReview API that sets the spec.audiences field should validate that a compatible audience identifier is returned in the status.audiences field to ensure that the TokenReview server is audience aware. If a TokenReview returns an empty status.audience field where status.authenticated is "true", the token is valid against the audience of the Kubernetes API server.≤
+array∫
+≤
+string˙#
+x-kubernetes-list-type	atomic
+
+g
+authenticatedV"Hauthenticated indicates that the token was associated with a known user.≤	
+boolean
+H
+error?"2error indicates that the token couldn't be checked≤
+string
+w
+usero
+3#/definitions/io.k8s.api.authentication.v1.UserInfo"8user is the UserInfo associated with the provided token.
+¥
+%io.k8s.api.authentication.v1.UserInfoä"ZUserInfo holds the information about the user needed to implement the user.Info interface.≤
+object ü
+w
+extran"Bextra is any additional information provided by the authenticator.™
+≤
+array∫
+≤
+string≤
+object
+Å
+groupsw"5groups is the names of groups this user is a part of.≤
+array∫
+≤
+string˙#
+x-kubernetes-list-type	atomic
+
+µ
+uid≠"üuid is a unique value that identifies this user across time. If this user is deleted and another user by the same name is added, they will have different UIDs.≤
+string
+h
+username\"Ousername is the name that uniquely identifies this user among all active users.≤
+string
 ó
 3io.k8s.api.authorization.v1.FieldSelectorAttributesﬂ"ìFieldSelectorAttributes indicates a field limited access. Webhook authors are encouraged to * ensure rawSelector and requirements are not both set * consider the requirements field if set * not try to parse or consider the rawSelector field if set. This is to avoid another CVE-2022-2880 (i.e. getting different systems to agree on how exactly to parse a query is not something we want), see https://www.oxeye.io/resources/golang-parameter-smuggling-attack for more details. For the *SubjectAccessReview endpoints of the kube-apiserver: * If rawSelector is empty and requirements are empty, the request is not limited. * If rawSelector is present and requirements are empty, the rawSelector will be parsed and limited if the parsing succeeds. * If rawSelector is empty and requirements are present, the requirements should be honored * If rawSelector is present and requirements are present, the request is invalid.≤
 object ∫
@@ -9835,6 +12164,29 @@ K#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.FieldSelectorRequirement˙#
 M
 K#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.LabelSelectorRequirement˙#
 x-kubernetes-list-type	atomic
+
+™
+4io.k8s.api.authorization.v1.LocalSubjectAccessReviewÒ"ÁLocalSubjectAccessReview checks whether or not a user or group can perform an action in a given namespace. Having a namespace scoped resource makes it much easier to grant namespace scoped policy that includes permissions checking.öspec≤
+object ¸	
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+ﬁ
+metadata—
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"èmetadata is the standard list metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
+Ò
+specË
+A#/definitions/io.k8s.api.authorization.v1.SubjectAccessReviewSpec"¢spec holds information about the request being evaluated.  spec.namespace must be equal to the namespace you made the request against.  If empty, it is defaulted.
+ß
+statusú
+C#/definitions/io.k8s.api.authorization.v1.SubjectAccessReviewStatus"Ustatus is filled in by the server and indicates whether the request is allowed or not˙r
+x-kubernetes-group-version-kindOM- group: authorization.k8s.io
+  kind: LocalSubjectAccessReview
+  version: v1
 
 ∞
 1io.k8s.api.authorization.v1.NonResourceAttributes˙"{NonResourceAttributes includes the authorization attributes available for non-resource requests to the Authorizer interface≤
@@ -9985,6 +12337,59 @@ B#/definitions/io.k8s.api.authorization.v1.SubjectRulesReviewStatus"Vstatus is f
 object F
 D
 	namespace7"*namespace to evaluate rules for. Required.≤
+string
+ú
+/io.k8s.api.authorization.v1.SubjectAccessReviewË
+"PSubjectAccessReview checks whether or not a user or group can perform an action.öspec≤
+object ê	
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+ﬁ
+metadata—
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"èmetadata is the standard list metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
+Ö
+spec}
+A#/definitions/io.k8s.api.authorization.v1.SubjectAccessReviewSpec"8spec holds information about the request being evaluated
+ß
+statusú
+C#/definitions/io.k8s.api.authorization.v1.SubjectAccessReviewStatus"Ustatus is filled in by the server and indicates whether the request is allowed or not˙m
+x-kubernetes-group-version-kindJH- group: authorization.k8s.io
+  kind: SubjectAccessReview
+  version: v1
+
+Ã
+3io.k8s.api.authorization.v1.SubjectAccessReviewSpecî"àSubjectAccessReviewSpec is a description of the access request.  Exactly one of resourceAttributes and nonResourceAttributes must be set≤
+object ˙
+∆
+extraº"èextra corresponds to the user.Info.GetExtra() method from the authenticator.  Since that is input to the authorizer it needs a reflection here.™
+≤
+array∫
+≤
+string≤
+object
+t
+groupsj"(groups is the groups you're testing for.≤
+array∫
+≤
+string˙#
+x-kubernetes-list-type	atomic
+
+™
+nonResourceAttributesê
+?#/definitions/io.k8s.api.authorization.v1.NonResourceAttributes"MnonResourceAttributes describes information for a non-resource access request
+ù
+resourceAttributesÜ
+<#/definitions/io.k8s.api.authorization.v1.ResourceAttributes"FresourceAttributes describes information for a resource access request
+>
+uid7"*uid information about the requesting user.≤
+string
+´
+user¢"îuser is the user you're testing for. If you specify "User" but not "Groups", then is it interpreted as "What if User were not a member of any groups≤
 string
 ò
 5io.k8s.api.authorization.v1.SubjectAccessReviewStatusﬁ"SubjectAccessReviewStatusöallowed≤
@@ -10486,6 +12891,74 @@ s
 string˙ 
 x-kubernetes-list-typeset
 
+Ù	
+ io.k8s.api.coordination.v1.Leaseœ	"Lease defines a lease concept.≤
+object ø
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+‡
+metadata”
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"ëmetadata is the standard object metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
+‹
+spec”
+2#/definitions/io.k8s.api.coordination.v1.LeaseSpec"úspec contains the specification of the Lease. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status˙^
+x-kubernetes-group-version-kind;9- group: coordination.k8s.io
+  kind: Lease
+  version: v1
+
+Ö	
+$io.k8s.api.coordination.v1.LeaseList‹"%LeaseList is a list of Lease objects.öitems≤
+object π
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+l
+itemsc""items is a list of schema objects.≤
+array∫2
+0
+.#/definitions/io.k8s.api.coordination.v1.Lease
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+À
+metadataæ
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"Standard list metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata˙b
+x-kubernetes-group-version-kind?=- group: coordination.k8s.io
+  kind: LeaseList
+  version: v1
+
+ü
+$io.k8s.api.coordination.v1.LeaseSpecˆ
+"(LeaseSpec is a specification of a Lease.≤
+object Ω
+
+â
+acquireTimez
+<#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.MicroTime":acquireTime is a time when the current lease was acquired.
+‰
+holderIdentity—"√holderIdentity contains the identity of the holder of a current lease. If Coordinated Leader Election is used, the holder identity must be equal to the elected LeaseCandidate.metadata.name field.≤
+string
+Õ
+leaseDurationSeconds¥int32"ûleaseDurationSeconds is a duration that candidates for a lease need to wait to force acquire it. This is measured against the time of last observed renewTime.≤	
+integer
+r
+leaseTransitions^int32"IleaseTransitions is the number of transitions of a lease between holders.≤	
+integer
+¿
+preferredHolder¨"ûpreferredHolder signals to a lease holder that the lease has a more optimal holder and should be given up. This field can only be set if Strategy is also set.≤
+string
+†
+	renewTimeí
+<#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.MicroTime"RrenewTime is a time when the current holder of a lease has last updated the lease.
+ù
+strategyê"Çstrategy indicates the strategy for picking the leader for coordinated leader election. If the field is not specified, there is no active coordination for this lease. (Alpha) Using this field requires the CoordinatedLeaderElection feature gate to be enabled.≤
+string
 ˝
 
 3io.k8s.api.core.v1.AWSElasticBlockStoreVolumeSource≈
@@ -15864,6 +18337,416 @@ u
 è
 numberÑint32"onumber is the numerical port number (e.g. 80) on the Service. This is a mutually exclusive setting with "Name".≤	
 integer˙"
+x-kubernetes-map-type	atomic
+
+Œ	
+io.k8s.api.policy.v1.Eviction¨	"“Eviction evicts a pod from its node subject to certain policies and safety constraints. This is a subresource of Pod.  A request to cause such an eviction is created by POSTing to .../pods/<pod name>/evictions.≤
+object Ò
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+r
+deleteOptionsa
+@#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.DeleteOptions"deleteOptions may be provided
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+~
+metadatar
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"1metadata describes the pod that is being evicted.˙T
+x-kubernetes-group-version-kind1/- group: policy
+  kind: Eviction
+  version: v1
+
+ñ
+(io.k8s.api.policy.v1.PodDisruptionBudgetÈ
+"hPodDisruptionBudget is an object to define the max disruption that can be caused to a collection of pods≤
+object é	
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+‚
+metadata’
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"ìmetadata is the standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
+î
+specã
+:#/definitions/io.k8s.api.policy.v1.PodDisruptionBudgetSpec"Mspec is the specification of the desired behavior of the PodDisruptionBudget.
+í
+statusá
+<#/definitions/io.k8s.api.policy.v1.PodDisruptionBudgetStatus"Gstatus is the most recently observed status of the PodDisruptionBudget.˙_
+x-kubernetes-group-version-kind<:- group: policy
+  kind: PodDisruptionBudget
+  version: v1
+
+ª	
+,io.k8s.api.policy.v1.PodDisruptionBudgetListä	"@PodDisruptionBudgetList is a collection of PodDisruptionBudgets.öitems≤
+object À
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+y
+itemsp"'Items is a list of PodDisruptionBudgets≤
+array∫:
+8
+6#/definitions/io.k8s.api.policy.v1.PodDisruptionBudget
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+–
+metadata√
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"ÉStandard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata˙c
+x-kubernetes-group-version-kind@>- group: policy
+  kind: PodDisruptionBudgetList
+  version: v1
+
+£
+,io.k8s.api.policy.v1.PodDisruptionBudgetSpecÚ"BPodDisruptionBudgetSpec is a description of a PodDisruptionBudget.≤
+object ü
+é
+maxUnavailable˚
+=#/definitions/io.k8s.apimachinery.pkg.util.intstr.IntOrString"πmaxUnavailable indicates that an eviction is allowed if at most "maxUnavailable" pods selected by "selector" are unavailable after the eviction, i.e. even in absence of the evicted pod. For example, one can prevent all voluntary evictions by specifying 0. This is a mutually exclusive setting with "minAvailable".
+„
+minAvailable“
+=#/definitions/io.k8s.apimachinery.pkg.util.intstr.IntOrString"êminAvailable indicates that an eviction is allowed if at least "minAvailable" pods selected by "selector" will still be available after the eviction, i.e. even in the absence of the evicted pod.  So for example you can prevent all voluntary evictions by specifying "100%".
+√
+selector∂
+@#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.LabelSelector"≈selector is a label query over pods whose evictions are managed by the disruption budget. A null selector will match no pods, while an empty ({}) selector will select all pods within the namespace.˙)
+x-kubernetes-patch-strategy
+replace
+
+ﬂ	
+unhealthyPodEvictionPolicy¿	"≤	unhealthyPodEvictionPolicy defines the criteria for when unhealthy pods should be considered for eviction. Current implementation considers healthy pods, as pods that have status.conditions item with type="Ready",status="True".
+
+Valid policies are IfHealthyBudget and AlwaysAllow. If no policy is specified, the default behavior will be used, which corresponds to the IfHealthyBudget policy.
+
+IfHealthyBudget policy means that running pods (status.phase="Running"), but not yet healthy can be evicted only if the guarded application is not disrupted (status.currentHealthy is at least equal to status.desiredHealthy). Healthy pods will be subject to the PDB for eviction.
+
+AlwaysAllow policy means that all running pods (status.phase="Running"), but not yet healthy are considered disrupted and can be evicted regardless of whether the criteria in a PDB is met. This means perspective running pods of a disrupted application might not get a chance to become healthy. Healthy pods will be subject to the PDB for eviction.
+
+Additional policies may be added in the future. Clients making eviction decisions should disallow eviction of unhealthy pods if they encounter an unrecognized policy in this field.≤
+string
+ê
+.io.k8s.api.policy.v1.PodDisruptionBudgetStatus›"äPodDisruptionBudgetStatus represents information about the status of a PodDisruptionBudget. Status may trail the actual state of a system.≤
+object ¡
+Ù
+
+conditionsÂ"ÙConditions contain conditions for PDB. The disruption controller sets the DisruptionAllowed condition. The following are known values for the reason field (additional reasons could be added in the future): - SyncFailed: The controller encountered an error and wasn't able to compute
+              the number of allowed disruptions. Therefore no disruptions are
+              allowed and the status of the condition will be False.
+- InsufficientPods: The number of pods are either at or below the number
+                    required by the PodDisruptionBudget. No disruptions are
+                    allowed and the status of the condition will be False.
+- SufficientPods: There are more pods than required by the PodDisruptionBudget.
+                  The condition will be True, and the number of allowed
+                  disruptions are provided by the disruptionsAllowed property.≤
+array∫@
+>
+<#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Condition˙'
+x-kubernetes-list-map-keys	- type
+˙ 
+x-kubernetes-list-typemap
+˙'
+x-kubernetes-patch-merge-keytype
+˙'
+x-kubernetes-patch-strategymerge
+
+E
+currentHealthy3int32"current number of healthy pods≤	
+integer
+M
+desiredHealthy;int32"&minimum desired number of healthy pods≤	
+integer
+ç
+disruptedPods˚"ØDisruptedPods contains information about pods whose eviction was processed by the API server eviction subresource handler but has not yet been observed by the PodDisruptionBudget controller. A pod will be in this map from the time when the API server processed the eviction request to the time when the pod is seen by PDB controller as having been marked for deletion (or after a timeout). The key in the map is the name of the pod and the value is the time when the API server processed the eviction request. If the deletion didn't occur and a pod is still there it will be removed from the list automatically by PodDisruptionBudget controller after some time. If everything goes smooth this map should be empty for the most of the time. Large number of entries in the map may indicate problems with pod deletions.™;
+9
+7#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Time≤
+object
+`
+disruptionsAllowedJint32"5Number of pod disruptions that are currently allowed.≤	
+integer
+[
+expectedPodsKint32"6total number of pods counted by this disruption budget≤	
+integer
+‚
+observedGenerationÀint64"µMost recent generation observed when updating this PDB status. DisruptionsAllowed and other status information is valid only if observedGeneration equals to PDB's object generation.≤	
+integer
+‡
+"io.k8s.api.rbac.v1.AggregationRuleπ"VAggregationRule describes how to locate ClusterRoles to aggregate into the ClusterRole≤
+object “
+œ
+clusterRoleSelectors∂"ºclusterRoleSelectors holds a list of selectors which will be used to find ClusterRoles and create the rules. If any of the selectors match, then the ClusterRole's permissions will be added≤
+array∫D
+B
+@#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.LabelSelector˙#
+x-kubernetes-list-type	atomic
+
+Ú
+io.k8s.api.rbac.v1.ClusterRoleœ"àClusterRole is a cluster level, logical grouping of PolicyRules that can be referenced as a unit by a RoleBinding or ClusterRoleBinding.≤
+object »	
+©
+aggregationRuleï
+0#/definitions/io.k8s.api.rbac.v1.AggregationRule"‡aggregationRule is an optional field that describes how to build the Rules for this ClusterRole. If AggregationRule is set, then the Rules are controller managed and direct changes to Rules will be stomped by the controller.
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+x
+metadatal
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"+metadata is the standard object's metadata.
+¢
+rulesò"4rules holds all the PolicyRules for this ClusterRole≤
+array∫/
+-
++#/definitions/io.k8s.api.rbac.v1.PolicyRule˙#
+x-kubernetes-list-type	atomic
+˙j
+x-kubernetes-group-version-kindGE- group: rbac.authorization.k8s.io
+  kind: ClusterRole
+  version: v1
+
+‹
+%io.k8s.api.rbac.v1.ClusterRoleBinding≤"üClusterRoleBinding references a ClusterRole, but not contain it.  It can reference a ClusterRole in the global namespace, and adds who information via Subject.öroleRef≤
+object É	
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+x
+metadatal
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"+metadata is the standard object's metadata.
+€
+roleRefœ
+(#/definitions/io.k8s.api.rbac.v1.RoleRef"¢roleRef can only reference a ClusterRole in the global namespace. If the RoleRef cannot be resolved, the Authorizer must return an error. This field is immutable.
+´
+subjectsû"=subjects holds references to the objects the role applies to.≤
+array∫,
+*
+(#/definitions/io.k8s.api.rbac.v1.Subject˙#
+x-kubernetes-list-type	atomic
+˙q
+x-kubernetes-group-version-kindNL- group: rbac.authorization.k8s.io
+  kind: ClusterRoleBinding
+  version: v1
+
+ÿ
+)io.k8s.api.rbac.v1.ClusterRoleBindingList™"=ClusterRoleBindingList is a collection of ClusterRoleBindingsöitems≤
+object ‹
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+u
+itemsl"&Items is a list of ClusterRoleBindings≤
+array∫7
+5
+3#/definitions/io.k8s.api.rbac.v1.ClusterRoleBinding
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+f
+metadataZ
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"Standard object's metadata.˙u
+x-kubernetes-group-version-kindRP- group: rbac.authorization.k8s.io
+  kind: ClusterRoleBindingList
+  version: v1
+
+Æ
+"io.k8s.api.rbac.v1.ClusterRoleListá"/ClusterRoleList is a collection of ClusterRolesöitems≤
+object Œ
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+g
+items^"Items is a list of ClusterRoles≤
+array∫0
+.
+,#/definitions/io.k8s.api.rbac.v1.ClusterRole
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+f
+metadataZ
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"Standard object's metadata.˙n
+x-kubernetes-group-version-kindKI- group: rbac.authorization.k8s.io
+  kind: ClusterRoleList
+  version: v1
+
+◊
+io.k8s.api.rbac.v1.PolicyRuleµ"°PolicyRule holds information that describes a policy rule, but does not contain information about who the rule applies to or which namespace the rule applies to.överbs≤
+object ˙
+
+›
+	apiGroupsœ"åapiGroups is the name of the APIGroup that contains the resources.  If multiple API groups are specified, any action requested against one of the enumerated resources in any API group will be allowed. "" represents the core API group and "*" represents all API groups.≤
+array∫
+≤
+string˙#
+x-kubernetes-list-type	atomic
+
+‚
+nonResourceURLsŒ"ãnonResourceURLs is a set of partial urls that a user should have access to.  *s are allowed, but only as the full, final step in the path Since non-resource URLs are not namespaced, this field is only applicable for ClusterRoles referenced from a ClusterRoleBinding. Rules can either apply to API resources (such as "pods" or "secrets") or non-resource URL paths (such as "/api"),  but not both.≤
+array∫
+≤
+string˙#
+x-kubernetes-list-type	atomic
+
+Œ
+resourceNamesº"zresourceNames is an optional white list of names that the rule applies to.  An empty set means that everything is allowed.≤
+array∫
+≤
+string˙#
+x-kubernetes-list-type	atomic
+
+§
+	resourcesñ"Tresources is a list of resources this rule applies to. '*' represents all resources.≤
+array∫
+≤
+string˙#
+x-kubernetes-list-type	atomic
+
+∫
+verbs∞"nverbs is a list of Verbs that apply to ALL the ResourceKinds contained in this rule. '*' represents all verbs.≤
+array∫
+≤
+string˙#
+x-kubernetes-list-type	atomic
+
+ê	
+io.k8s.api.rbac.v1.RoleÙ"hRole is a namespaced, logical grouping of PolicyRules that can be referenced as a unit by a RoleBinding.≤
+object ï
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+x
+metadatal
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"+metadata is the standard object's metadata.
+õ
+rulesë"-rules holds all the PolicyRules for this Role≤
+array∫/
+-
++#/definitions/io.k8s.api.rbac.v1.PolicyRule˙#
+x-kubernetes-list-type	atomic
+˙c
+x-kubernetes-group-version-kind@>- group: rbac.authorization.k8s.io
+  kind: Role
+  version: v1
+
+Ñ
+io.k8s.api.rbac.v1.RoleBinding·"∑RoleBinding references a role, but does not contain it.  It can reference a Role in the same namespace or a ClusterRole in the global namespace. It adds who information via Subjects and namespace information by which namespace it exists in.  RoleBindings in a given namespace only have effect in that namespace.öroleRef≤
+object °	
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+x
+metadatal
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"+metadata is the standard object's metadata.
+˘
+roleRefÌ
+(#/definitions/io.k8s.api.rbac.v1.RoleRef"¿roleRef can reference a Role in the current namespace or a ClusterRole in the global namespace. If the RoleRef cannot be resolved, the Authorizer must return an error. This field is immutable.
+´
+subjectsû"=subjects holds references to the objects the role applies to.≤
+array∫,
+*
+(#/definitions/io.k8s.api.rbac.v1.Subject˙#
+x-kubernetes-list-type	atomic
+˙j
+x-kubernetes-group-version-kindGE- group: rbac.authorization.k8s.io
+  kind: RoleBinding
+  version: v1
+
+Æ
+"io.k8s.api.rbac.v1.RoleBindingListá"/RoleBindingList is a collection of RoleBindingsöitems≤
+object Œ
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+g
+items^"Items is a list of RoleBindings≤
+array∫0
+.
+,#/definitions/io.k8s.api.rbac.v1.RoleBinding
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+f
+metadataZ
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"Standard object's metadata.˙n
+x-kubernetes-group-version-kindKI- group: rbac.authorization.k8s.io
+  kind: RoleBindingList
+  version: v1
+
+Ñ
+io.k8s.api.rbac.v1.RoleList‰"!RoleList is a collection of Rolesöitems≤
+object ¿
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+Y
+itemsP"Items is a list of Roles≤
+array∫)
+'
+%#/definitions/io.k8s.api.rbac.v1.Role
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+f
+metadataZ
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"Standard object's metadata.˙g
+x-kubernetes-group-version-kindDB- group: rbac.authorization.k8s.io
+  kind: RoleList
+  version: v1
+
+¸
+io.k8s.api.rbac.v1.RoleRef›"?RoleRef contains information that points to the role being usedökindöname≤
+object ⁄
+P
+apiGroupD"7apiGroup is the group for the resource being referenced≤
+string
+B
+kind:"-kind is the type of resource being referenced≤
+string
+B
+name:"-name is the name of resource being referenced≤
+string˙"
+x-kubernetes-map-type	atomic
+
+‘
+io.k8s.api.rbac.v1.Subjectµ"∆Subject contains a reference to the object or user identities a role binding applies to.  This can either hold a direct API object reference, or a value for non-objects such as user and group names.ökindöname≤
+object ™
+√
+apiGroup∂"®apiGroup holds the API group of the referenced subject. Defaults to "" for ServiceAccount subjects. Defaults to "rbac.authorization.k8s.io" for User and Group subjects.≤
+string
+‡
+kind◊"…kind of object being referenced. Values defined by this API group are "User", "Group", and "ServiceAccount". If the Authorizer does not recognized the kind value, the Authorizer should report an error.≤
+string
+9
+name1"$name of the object being referenced.≤
+string
+√
+	namespaceµ"ßnamespace of the referenced object.  If the object kind is non-namespace, such as "User" or "Group", and this value is not empty the Authorizer should report an error.≤
+string˙"
 x-kubernetes-map-type	atomic
 
 ÷
