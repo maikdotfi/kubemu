@@ -17,7 +17,12 @@ run = [
 
 [tasks.test]
 description = "Run all workspace tests"
-run = "cargo test --workspace"
+# The 100-seed DST test's seeds run in the sweep instead: optimised, with
+# the same debug assertions, as CI does.
+run = [
+  "cargo test --workspace -- --skip tests::invariants_hold_across_seeds",
+  "scripts/dst-sweep.sh 0 100",
+]
 
 [tasks.test-fast]
 description = "Run workspace tests except the 100-seed DST test"
@@ -134,7 +139,8 @@ run = "scripts/check-k8s-pins.sh"
 
 [tasks.ci]
 description = "Everything the PR pipeline runs locally"
-depends = ["lint", "test", "oracle", "pins", "core-deps", "fuzz", "openapi-v2-pb-check", "smoke", "informer", "bench", "image", "real-pods", "reference-app"]
+# test-fast: the sweep below covers the 100-seed DST test's seeds.
+depends = ["lint", "test-fast", "oracle", "pins", "core-deps", "fuzz", "openapi-v2-pb-check", "smoke", "informer", "bench", "image", "real-pods", "reference-app"]
 # bench-reference checks wall-clock budgets, so it runs alone after everything else (issue #27).
 run = [
   "scripts/dst-sweep.sh 0 1000",

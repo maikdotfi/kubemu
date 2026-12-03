@@ -36,9 +36,6 @@ jobs:
       # Seeds are independent, so the sweep is sharded over the runner's
       # cores; optimised, but with debug assertions and overflow checks.
       - name: DST sweep + determinism check
-        env:
-          CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS: "true"
-          CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"
         run: scripts/dst-sweep.sh 0 1000
 
   oracle-go:

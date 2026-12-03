@@ -90,3 +90,10 @@ todo = "warn"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# DST sweeps (scripts/dst-sweep.sh): optimised, but with debug assertions
+# and overflow checks; its own target dir, so release builds stay cached.
+[profile.dst]
+inherits = "release"
+debug-assertions = true
+overflow-checks = true
