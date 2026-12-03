@@ -29,3 +29,4 @@ The decisions in README §14 are written here first. Copy `0000-template.md`, ta
 | [0023](0023-events.md) | Events: emitted as controller actions, correlated by one recorder per cluster in the `Manager` | Accepted |
 | [0024](0024-local-image-load.md) | Loading local images without a registry: `kubemu image load`, OCI layouts and `docker save` archives, from a path or stdin | Accepted |
 | [0025](0025-server-side-apply.md) | Server-side apply: a port of structured-merge-diff in a new core crate, schemas through a lookup, managed fields in the write path | Accepted |
+| [0026](0026-runtime-crd-schemas.md) | Runtime schemas and CEL for custom resources | Accepted |
