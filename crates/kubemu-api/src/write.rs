@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use kubemu_api_types::ResourceInfo;
+use kubemu_api_types::ResourceDescriptor;
 use kubemu_store::{ObjectKey, StoreError};
 use serde_json::{Map, Value, json};
 
@@ -16,7 +16,7 @@ use crate::networking;
 use crate::object::{self as o, key, meta_mut};
 use crate::read::Filter;
 use crate::services;
-use crate::ssa_schema::SchemaType;
+use crate::ssa_schema::{CustomNode, SchemaType};
 use crate::status::{self, ApiError, ApiResult, Cause};
 use crate::storage;
 use crate::strategy;
@@ -141,13 +141,26 @@ impl Api {
             )));
         }
         let fv = FieldValidation::parse(ctx.query.get("fieldValidation"))?;
-        let d = decode(v, r.schema(), r.kind, r.version)?;
+        let d = if let Some(custom) = ctx.custom {
+            let mut value = v;
+            let mut unknown = Vec::new();
+            custom.schema.normalize(&mut value, "", true, &mut unknown);
+            crate::decode::Decoded { value, unknown }
+        } else {
+            let schema = kubemu_api_types::resource(r.group, r.version, r.plural)
+                .expect("builtin route")
+                .schema();
+            decode(v, schema, r.kind, r.version)?
+        };
         let warnings = d.check(fv, r.kind, r.version)?;
         let mut obj = d.value;
         obj["apiVersion"] = json!(want);
         obj["kind"] = json!(r.kind);
         // The scheme's defaulters run as part of decoding.
         kubemu_validation::default(r.group, r.kind, &mut obj);
+        if r.group == crate::crd::GROUP && r.plural == crate::crd::PLURAL {
+            crate::crd::default_definition(&mut obj);
+        }
         if (r.group, r.kind) == ("", "Secret") {
             merge_string_data(&mut obj);
         }
@@ -290,18 +303,23 @@ impl Api {
     /// `sub` the subresource updated.
     fn validate(
         &self,
-        r: &ResourceInfo,
+        ctx: &Ctx<'_>,
         obj: &Value,
         old: Option<&Value>,
         sub: Option<&str>,
     ) -> ApiResult<()> {
-        let causes = match old {
+        let r = ctx.r;
+        let mut causes = match old {
             None => kubemu_validation::validate(r, obj),
             Some(old) if sub == Some("status") => {
                 kubemu_validation::validate_status_update(r, obj, old)
             }
             Some(old) => kubemu_validation::validate_update(r, obj, old),
         };
+        if let Some(v) = ctx.custom {
+            let mut budget = 10_000_000;
+            v.schema.validate(obj, old, "", &mut budget, &mut causes);
+        }
         if causes.is_empty() {
             Ok(())
         } else {
@@ -337,6 +355,78 @@ impl Api {
 
     /// Writes `obj` with its resourceVersion set to the one the store is
     /// about to assign (every write bumps it by one).
+    fn prepare_definition(&self, ctx: &Ctx<'_>, obj: &mut Value) -> ApiResult<()> {
+        if ctx.r.group == crate::crd::GROUP && ctx.r.plural == crate::crd::PLURAL {
+            crate::crd::compile(obj)?;
+            crate::crd::establish(
+                obj,
+                &self.catalogs[ctx.cluster],
+                &meta::now_rfc3339(&self.env),
+            );
+        }
+        Ok(())
+    }
+
+    fn remove_definition(&mut self, ctx: &Ctx<'_>, name: &str) -> ApiResult<()> {
+        if ctx.r.group == crate::crd::GROUP && ctx.r.plural == crate::crd::PLURAL {
+            let cs = self.cluster_mut(ctx.cluster)?;
+            let builtin = kubemu_api_types::RESOURCES
+                .iter()
+                .any(|r| o::storage_resource(r) == name);
+            let keys = cs
+                .list(name, None)
+                .0
+                .into_iter()
+                .map(|(k, _)| k.clone())
+                .collect::<Vec<_>>();
+            for k in keys.into_iter().filter(|_| !builtin) {
+                cs.delete(&k, None)
+                    .map_err(|e| ApiError::internal(e.to_string()))?;
+            }
+            self.catalogs
+                .get_mut(ctx.cluster)
+                .expect("cluster exists")
+                .remove(name);
+            self.reconcile_definitions(ctx)?;
+        }
+        Ok(())
+    }
+
+    fn reconcile_definitions(&mut self, ctx: &Ctx<'_>) -> ApiResult<()> {
+        let pending: Vec<_> = self
+            .cluster(ctx.cluster)?
+            .list(&o::storage_resource(ctx.r), None)
+            .0
+            .into_iter()
+            .filter(|(_, o)| {
+                o.value["status"]["conditions"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|c| c["type"] == "NamesAccepted" && c["status"] == "False")
+            })
+            .map(|(k, o)| (k.clone(), o.value.clone()))
+            .collect();
+        let now = meta::now_rfc3339(&self.env);
+        for (k, old) in pending {
+            let mut def = (*old).clone();
+            crate::crd::establish(&mut def, &self.catalogs[ctx.cluster], &now);
+            if def["status"] == old["status"] {
+                continue;
+            }
+            let versions = crate::crd::served(&def)?;
+            let cs = self.cluster_mut(ctx.cluster)?;
+            o::set_resource_version(&mut def, cs.resource_version() + 1);
+            cs.update(&k, Arc::new(def), None)
+                .map_err(|e| ApiError::internal(e.to_string()))?;
+            self.catalogs
+                .get_mut(ctx.cluster)
+                .expect("cluster exists")
+                .publish(versions);
+        }
+        Ok(())
+    }
+
     fn put(
         &mut self,
         ctx: &Ctx<'_>,
@@ -346,6 +436,14 @@ impl Api {
         create: bool,
     ) -> ApiResult<Value> {
         let name = k.name.clone();
+        let versions = if ctx.r.group == crate::crd::GROUP && ctx.r.plural == crate::crd::PLURAL {
+            Some(crate::crd::served(&obj)?)
+        } else {
+            None
+        };
+        if let Some(custom) = ctx.custom {
+            obj["apiVersion"] = json!(format!("{}/{}", custom.group, custom.storage));
+        }
         let cs = self.cluster_mut(ctx.cluster)?;
         let rv = cs.resource_version() + 1;
         o::set_resource_version(&mut obj, rv);
@@ -358,7 +456,13 @@ impl Api {
         match res {
             Ok(got) => {
                 debug_assert_eq!(got, rv);
-                Ok(obj)
+                if let Some(versions) = versions {
+                    let catalog = self.catalogs.get_mut(ctx.cluster).expect("cluster exists");
+                    catalog.remove(&name);
+                    catalog.publish(versions);
+                    self.reconcile_definitions(ctx)?;
+                }
+                Ok(ctx.present(obj))
             }
             Err(e) => Err(self.store_err(ctx, &name, e)),
         }
@@ -440,20 +544,34 @@ impl Api {
     /// (ADR 0025).
     pub(crate) fn field_manager<'a>(&self, ctx: &'a Ctx<'_>) -> FieldManager<'a> {
         let sub = ctx.subresource.as_deref();
+        let reset = match ctx.custom {
+            Some(v) => {
+                managed::custom_reset_fields(v.descriptor().subresource("status").is_some(), sub)
+            }
+            None => managed::reset_fields(ctx.r.group, ctx.r.kind, sub),
+        };
         FieldManager {
-            ty: self.ssa_type(ctx.r),
+            ty: self.ssa_type(ctx),
             api_version: ctx.r.api_version(),
             kind: ctx.r.kind,
             subresource: sub,
-            reset: managed::reset_fields(ctx.r.group, ctx.r.kind, sub),
+            reset,
             now: meta::now_rfc3339(&self.env),
         }
     }
 
-    /// The schema server-side apply and managed fields read for `r`: the
-    /// lookup CRD schemas plug into (ADR 0025, ADR 0026).
-    pub(crate) fn ssa_type(&self, r: &ResourceInfo) -> SchemaType {
-        SchemaType::Builtin(r.schema())
+    /// The schema server-side apply and managed fields read for `ctx`'s
+    /// resource: the built-in arena, or the CRD version's structural
+    /// schema (ADR 0025, ADR 0026).
+    pub(crate) fn ssa_type(&self, ctx: &Ctx<'_>) -> SchemaType {
+        match ctx.custom {
+            Some(v) => SchemaType::Custom(CustomNode::root(v.source.clone())),
+            None => SchemaType::Builtin(
+                kubemu_api_types::resource(ctx.r.group, ctx.r.version, ctx.r.plural)
+                    .expect("builtin route")
+                    .schema(),
+            ),
+        }
     }
 
     pub(crate) fn create_value(
@@ -532,7 +650,11 @@ impl Api {
         strategy::prepare_for_create(r, &mut obj);
         self.admit_service_account(ctx, &mut obj)?;
         strategy::stamp_phase_transition(r, &mut obj, None, &meta::now_rfc3339(&self.env));
-        self.validate(r, &obj, None, None)?;
+        self.prepare_definition(ctx, &mut obj)?;
+        if ctx.custom.is_some() {
+            obj["metadata"]["generation"] = json!(1);
+        }
+        self.validate(ctx, &obj, None, None)?;
         strategy::canonicalize(r, &mut obj);
         if ctx.dry_run()? {
             return Ok(with_warnings(HttpResponse::json(201, obj), warnings));
@@ -598,6 +720,22 @@ impl Api {
         if conflict {
             return Err(ApiError::modified(ctx.subject(&url_name)));
         }
+        if patched_from.is_none()
+            && sent_rv.as_deref().is_none_or(str::is_empty)
+            && !strategy::allow_unconditional_update(r, ctx.custom.is_some())
+        {
+            // Upstream's store names the resource where the kind goes.
+            return Err(ApiError::invalid(
+                r.plural,
+                r.group,
+                &url_name,
+                vec![kubemu_validation::field::invalid_json(
+                    "metadata.resourceVersion",
+                    &json!(0),
+                    "must be specified for an update",
+                )],
+            ));
+        }
         if let Some(u) = o::uid(&obj)
             && !u.is_empty()
             && Some(u) != o::uid(&old)
@@ -637,6 +775,28 @@ impl Api {
             services::begin_update(&mut obj, &old, &net, &used, ctx.dry_run()?, rng.as_ref())?;
         }
         strategy::prepare_for_update(r, &mut obj, &old, sub);
+        if r.group == crate::crd::GROUP && r.plural == crate::crd::PLURAL && sub.is_none() {
+            for path in [
+                "/spec/group",
+                "/spec/names/plural",
+                "/spec/names/kind",
+                "/spec/scope",
+            ] {
+                if obj.pointer(path) != old.pointer(path) {
+                    let field = path[1..].replace('/', ".");
+                    return Err(ApiError::invalid(
+                        r.kind,
+                        r.group,
+                        &url_name,
+                        vec![kubemu_validation::field::invalid_json(
+                            &field,
+                            obj.pointer(path).unwrap_or(&Value::Null),
+                            "field is immutable",
+                        )],
+                    ));
+                }
+            }
+        }
         if sub == Some("status") {
             let now = meta::now_rfc3339(&self.env);
             strategy::stamp_phase_transition(r, &mut obj, Some(&old), &now);
@@ -656,7 +816,23 @@ impl Api {
                 ));
             }
         }
-        self.validate(r, &obj, Some(&old), sub)?;
+        self.prepare_definition(ctx, &mut obj)?;
+        if ctx.custom.is_some() && sub.is_none() {
+            let changed = obj
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter(|(k, _)| !matches!(k.as_str(), "metadata" | "apiVersion"))
+                .any(|(k, v)| old.get(k) != Some(v))
+                || old
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .any(|(k, _)| obj.get(k).is_none());
+            obj["metadata"]["generation"] =
+                json!(old["metadata"]["generation"].as_i64().unwrap_or(1) + i64::from(changed));
+        }
+        self.validate(ctx, &obj, Some(&old), sub)?;
         strategy::canonicalize(r, &mut obj);
         managed::keep_times_if_unchanged(&mut obj, &old);
         if obj == *old {
@@ -674,6 +850,7 @@ impl Api {
             self.cluster_mut(ctx.cluster)?
                 .delete(&k, expected)
                 .map_err(|e| self.store_err(ctx, &url_name, e))?;
+            self.remove_definition(ctx, &url_name)?;
             return Ok(with_warnings(HttpResponse::json(200, obj), warnings));
         }
         let stored = self.put(ctx, k, obj, expected, false)?;
@@ -681,7 +858,7 @@ impl Api {
     }
 
     /// A deleting pod on a node stays until its kubelet confirms.
-    fn pod_awaits_kubelet(&self, r: &ResourceInfo, obj: &Value) -> bool {
+    fn pod_awaits_kubelet(&self, r: &ResourceDescriptor<'_>, obj: &Value) -> bool {
         r.group.is_empty()
             && r.plural == "pods"
             && obj["metadata"]["deletionGracePeriodSeconds"]
@@ -711,7 +888,7 @@ impl Api {
         let current = self
             .cluster(ctx.cluster)?
             .get(&key(ctx.r, ctx.ns(), &name))
-            .map(|o| (*o.value).clone())
+            .map(|o| ctx.present((*o.value).clone()))
             .ok_or_else(|| ApiError::not_found(ctx.subject(&name)))?;
         let from = o::resource_version(&current).unwrap_or_default().to_owned();
         let patched = match ty.as_str() {
@@ -726,8 +903,19 @@ impl Api {
             }
             "application/merge-patch+json" => kubemu_patch::merge_patch(&current, &patch)
                 .map_err(|e| ApiError::bad_request(e.to_string()))?,
-            _ => kubemu_patch::strategic_merge_patch(&current, &patch, ctx.r.schema())
-                .map_err(|e| ApiError::unprocessable(e.to_string()))?,
+            _ if ctx.custom.is_some() => {
+                return Err(ApiError::unsupported_media_type(
+                    "strategic merge patch is not supported for custom resources",
+                ));
+            }
+            _ => kubemu_patch::strategic_merge_patch(
+                &current,
+                &patch,
+                kubemu_api_types::resource(ctx.r.group, ctx.r.version, ctx.r.plural)
+                    .expect("builtin route")
+                    .schema(),
+            )
+            .map_err(|e| ApiError::unprocessable(e.to_string()))?,
         };
         let (obj, warnings) = self.decode_object(ctx, patched)?;
         self.update_value(ctx, obj, warnings, Some(&from), Fields::Track)
@@ -746,12 +934,17 @@ impl Api {
             .map(|o| (*o.value).clone());
         let fm = self.field_manager(ctx);
         let manager = ctx.query.get("fieldManager").unwrap_or("");
+        // Custom resources are unstructured upstream: no Go zero value to
+        // start from, no omitempty to drop empty maps.
         let live = match &current {
             Some(c) => c.clone(),
+            None if ctx.custom.is_some() => json!({}),
             None => managed::zero_object(&fm.ty),
         };
         let mut obj = fm.apply(&live, &patch, manager, force)?;
-        managed::drop_empty_maps(&mut obj, &fm.ty);
+        if ctx.custom.is_none() {
+            managed::drop_empty_maps(&mut obj, &fm.ty);
+        }
         let (mut obj, warnings) = self.decode_object(ctx, obj)?;
         match current {
             Some(c) => {
@@ -863,6 +1056,9 @@ impl Api {
                     .delete(&k, expected)
                     .map_err(|e| self.store_err(ctx, name, e))?;
             }
+            if !dry {
+                self.remove_definition(ctx, name)?;
+            }
             let body = if strategy::returns_deleted_object(r) {
                 (*old).clone()
             } else {
@@ -965,7 +1161,7 @@ fn review(mut obj: Value) -> Value {
     obj
 }
 
-fn is_service(r: &ResourceInfo) -> bool {
+fn is_service(r: &ResourceDescriptor<'_>) -> bool {
     r.group.is_empty() && r.plural == "services"
 }
 
@@ -1050,7 +1246,7 @@ impl DeleteOptions {
     }
 
     /// The finalizer the requested propagation adds, if any.
-    fn propagation_finalizer(&self, r: &ResourceInfo) -> Option<&'static str> {
+    fn propagation_finalizer(&self, r: &ResourceDescriptor<'_>) -> Option<&'static str> {
         match (self.propagation.as_deref(), self.orphan_dependents) {
             (Some("Orphan"), _) | (None, Some(true)) => Some("orphan"),
             (None, None) if strategy::orphans_by_default(r) => Some("orphan"),

@@ -1,0 +1,340 @@
+//! CEL bindings for structural CRD schemas (ADR 0026).
+pub(super) mod cost;
+mod library;
+mod types;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use cel_core::{
+    BinaryOp, CelType, EvalError, EvaluationMeter, Expr, ListOperations, MapActivation, MapKey,
+    Program, SpannedExpr, Value, ValueList,
+};
+use kubemu_api_types::{SchemaType, SchemaView};
+use serde_json::Value as Json;
+
+#[derive(Clone, Debug)]
+enum ListKind {
+    Set,
+    Map(Vec<MapKey>),
+}
+
+impl ListKind {
+    fn same_key(&self, left: &Value, right: &Value) -> bool {
+        match self {
+            Self::Set => left == right,
+            Self::Map(keys) => match (left, right) {
+                (Value::Map(a), Value::Map(b)) => keys.iter().all(|k| a.get(k) == b.get(k)),
+                _ => false,
+            },
+        }
+    }
+}
+
+impl ListOperations for ListKind {
+    fn equal(&self, left: &[Value], right: &[Value]) -> bool {
+        if left.len() != right.len() {
+            return false;
+        }
+        let mut matched = vec![false; left.len()];
+        for item in right {
+            let Some(i) = left.iter().position(|v| self.same_key(v, item)) else {
+                return false;
+            };
+            if matched[i] || left[i] != *item {
+                return false;
+            }
+            matched[i] = true;
+        }
+        true
+    }
+
+    fn add(&self, left: &[Value], right: &[Value]) -> Value {
+        let mut merged = left.to_vec();
+        for v in right {
+            match self {
+                Self::Set if merged.contains(v) => continue,
+                Self::Map(_) => {
+                    if let Some(i) = left.iter().position(|item| self.same_key(item, v)) {
+                        merged[i] = v.clone();
+                        continue;
+                    }
+                }
+                Self::Set => {}
+            }
+            merged.push(v.clone());
+        }
+        Value::List(ValueList::with_operations(merged, Arc::new(self.clone())))
+    }
+}
+
+fn binding(schema: Option<SchemaView<'_>>, value: &Json) -> Value {
+    match value {
+        Json::Null => Value::Null,
+        Json::Bool(v) => Value::Bool(*v),
+        Json::Number(v) => {
+            if schema.is_some_and(|s| s.ty() == SchemaType::Number) {
+                Value::Double(v.as_f64().unwrap())
+            } else if let Some(i) = v.as_i64() {
+                Value::Int(i)
+            } else {
+                Value::Double(v.as_f64().unwrap())
+            }
+        }
+        Json::String(v) => Value::from(v.as_str()),
+        Json::Object(m) => Value::map(m.iter().filter_map(|(key, value)| {
+            let child = schema.and_then(|s| s.field(key).or_else(|| s.values()));
+            let key =
+                if schema.is_some_and(|s| s.ty() == SchemaType::Object && s.values().is_none()) {
+                    if child.is_none() || value.is_null() {
+                        return None;
+                    }
+                    types::escape(key)?
+                } else {
+                    key.clone()
+                };
+            Some((key, binding(child, value)))
+        })),
+        Json::Array(items) => {
+            let child = schema.and_then(SchemaView::items);
+            let elements = items.iter().map(|v| binding(child, v)).collect::<Vec<_>>();
+            let ops = match schema.and_then(SchemaView::list_type) {
+                Some("set") => ListKind::Set,
+                Some("map") => ListKind::Map(
+                    schema
+                        .into_iter()
+                        .flat_map(SchemaView::map_keys)
+                        .map(|k| {
+                            MapKey::String(types::escape(k).unwrap_or_else(|| k.into()).into())
+                        })
+                        .collect(),
+                ),
+                _ => return Value::list(elements),
+            };
+            Value::List(ValueList::with_operations(elements, Arc::new(ops)))
+        }
+    }
+}
+
+/// A checked validation expression at one location in the structural schema.
+#[derive(Clone, Debug)]
+pub struct Rule {
+    program: Program,
+    pub(super) transition: bool,
+    pub(super) cost: u64,
+    optional: bool,
+}
+
+impl Rule {
+    pub fn compile(schema: SchemaView<'_>, source: &str) -> Result<Self, String> {
+        Self::compile_expression(schema, source, false, CelType::Bool)
+    }
+    pub(super) fn compile_expression(
+        schema: SchemaView<'_>,
+        source: &str,
+        optional: bool,
+        result_type: CelType,
+    ) -> Result<Self, String> {
+        let mut declarations = types::Types::default();
+        let ty = declarations.declare(schema);
+        let env = library::environment()
+            .with_proto_registry(Arc::new(declarations))
+            .with_variable("self", ty.clone())
+            .with_variable("oldSelf", if optional { CelType::optional(ty) } else { ty });
+        let ast = env.compile(source).map_err(|e| e.to_string())?;
+        if ast.result_type() != Some(&result_type) {
+            return Err(format!("expression must evaluate to {result_type}"));
+        }
+        let transition = ast
+            .type_info()
+            .is_some_and(|info| info.reference_map.values().any(|r| r.name == "oldSelf"));
+        let cost = match schema {
+            SchemaView::Custom(doc) => cost::rule_cost(doc, ast.expr()),
+            _ => 0,
+        };
+        Ok(Self {
+            cost,
+            program: env.program(&ast).map_err(|e| e.to_string())?,
+            transition,
+            optional,
+        })
+    }
+
+    pub fn evaluate(
+        &self,
+        schema: SchemaView<'_>,
+        value: &Json,
+        old: Option<&Json>,
+        budget: &mut i64,
+    ) -> Result<bool, String> {
+        if self.transition && old.is_none() && !self.optional {
+            return Ok(true);
+        }
+        match self.eval_value(schema, value, old, budget)? {
+            Value::Bool(valid) => Ok(valid),
+            other => Err(format!("validation rule returned {other}")),
+        }
+    }
+
+    pub(super) fn eval_value(
+        &self,
+        schema: SchemaView<'_>,
+        value: &Json,
+        old: Option<&Json>,
+        budget: &mut i64,
+    ) -> Result<Value, String> {
+        let mut activation = MapActivation::new();
+        activation.insert("self", binding(Some(schema), value));
+        if self.optional {
+            activation.insert(
+                "oldSelf",
+                old.map_or_else(Value::optional_none, |v| {
+                    Value::optional_some(binding(Some(schema), v))
+                }),
+            );
+        } else if let Some(old) = old {
+            activation.insert("oldSelf", binding(Some(schema), old));
+        }
+        let meter = Meter {
+            remaining: Cell::new((*budget).min(1_000_000)),
+            sizes: RefCell::default(),
+        };
+        let result = self.program.eval_metered(&activation, &meter);
+        if meter.remaining.get() < 0 && *budget > 1_000_000 {
+            *budget = -1;
+            return Err(format!(
+                "'operation cancelled: actual cost limit exceeded': no further validation rules will be run due to call cost exceeds limit for rule: {}",
+                self.program.ast().source()
+            ));
+        }
+        let cost = (*budget).min(1_000_000) - meter.remaining.get();
+        *budget = (*budget - cost).max(-1);
+        match result {
+            Value::Error(e) if *budget < 0 => Err(e.message.clone()),
+            Value::Error(e) => Err(format!(
+                "{} evaluating rule: {}",
+                e.message.replace("key not found: ", "no such key: "),
+                self.program.ast().source()
+            )),
+            other => Ok(other),
+        }
+    }
+}
+
+struct Meter {
+    remaining: Cell<i64>,
+    sizes: RefCell<BTreeMap<i64, i64>>,
+}
+
+fn size(v: &Value) -> i64 {
+    match v {
+        Value::String(s) => s.chars().count() as i64,
+        Value::Bytes(b) => b.len() as i64,
+        Value::List(l) => l.len() as i64,
+        Value::Map(m) => m.len() as i64,
+        _ => 1,
+    }
+}
+
+fn literal(expr: &SpannedExpr) -> bool {
+    match &expr.node {
+        Expr::Null
+        | Expr::Bool(_)
+        | Expr::String(_)
+        | Expr::UInt(_)
+        | Expr::Float(_)
+        | Expr::Int(_)
+        | Expr::Bytes(_) => true,
+        Expr::List(l) => l.iter().all(|v| literal(&v.expr)),
+        Expr::Map(m) => m.iter().all(|v| literal(&v.key) && literal(&v.value)),
+        _ => false,
+    }
+}
+
+impl EvaluationMeter for Meter {
+    fn comprehension_guard(&self, condition: &SpannedExpr) {
+        // cel-go wraps all/exists conditions in @not_strictly_false.
+        if !matches!(condition.node, Expr::Bool(true)) {
+            self.remaining.set((self.remaining.get() - 1).max(-1));
+        }
+    }
+
+    fn observe(&self, expr: &SpannedExpr, result: &Value) {
+        if self.remaining.get() < 0 {
+            return;
+        }
+        let mut sizes = self.sizes.borrow_mut();
+        let operand = |v: &SpannedExpr| sizes.get(&v.id).copied().unwrap_or(1);
+        let traversal = |n: i64| n.div_euclid(10) + i64::from(n % 10 != 0);
+        let cost = match &expr.node {
+            _ if literal(expr) => 0,
+            Expr::Comprehension(_) | Expr::Ternary { .. } | Expr::Bind { .. } => 0,
+            Expr::List(_) => 10,
+            Expr::Map(_) => 30,
+            Expr::Struct { .. } => 40,
+            Expr::MemberTestOnly { .. } => 0,
+            Expr::Binary { op, left, right } => match op {
+                BinaryOp::And | BinaryOp::Or => 0,
+                BinaryOp::Eq | BinaryOp::Ne => traversal(operand(left).min(operand(right))),
+                BinaryOp::In => operand(right),
+                BinaryOp::Add if matches!(result, Value::String(_) | Value::Bytes(_)) => {
+                    traversal(size(result))
+                }
+                _ => 1,
+            },
+            Expr::Call { expr, args } => match (&expr.node, args.as_slice()) {
+                (Expr::Member { expr, field, .. }, [arg]) => match field.as_str() {
+                    "matches" => traversal(operand(expr) + 1) * ((operand(arg) + 3) / 4),
+                    "contains" => traversal(operand(expr)) * traversal(operand(arg)),
+                    "startsWith" | "endsWith" => traversal(operand(arg)),
+                    _ => 1,
+                },
+                _ => 1,
+            },
+            _ => 1,
+        };
+        sizes.insert(expr.id, size(result));
+        self.remaining.set((self.remaining.get() - cost).max(-1));
+    }
+
+    fn error(&self) -> Option<EvalError> {
+        (self.remaining.get()<0).then(|| EvalError::invalid_argument("validation failed due to running out of cost budget, no further validation rules will be run"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn pinned_apiextensions_probe() {
+        let doc = json!({"type":"array","x-kubernetes-list-type":"set","items":{"type":"integer"}});
+        let s = SchemaView::Custom(&doc);
+        let object = json!([1, 2]);
+        for (src, cost) in [
+            ("self.all(x,self.all(y,x+y>0))", 40),
+            ("'abcdef'.matches('a.*f')", 1),
+            ("self == [2,1]", 2),
+            ("(self + [2,3]) == [1,2,3]", 3),
+        ] {
+            let rule = Rule::compile(s, src).unwrap();
+            let mut remaining = 100;
+            assert_eq!(
+                rule.evaluate(s, &object, None, &mut remaining),
+                Ok(true),
+                "{src}"
+            );
+            assert_eq!(100 - remaining, cost, "{src}");
+            assert!(rule.evaluate(s, &object, None, &mut (cost - 1)).is_err());
+        }
+        let rule = Rule::compile(s, "!has({'a':{'c':1}}.b.c)").unwrap();
+        assert!(rule.evaluate(s, &object, None, &mut 100).is_err());
+        let rule = Rule::compile(s, "oldSelf == self").unwrap();
+        assert_eq!(rule.evaluate(s, &object, None, &mut 100), Ok(true));
+        assert_eq!(
+            rule.evaluate(s, &object, Some(&json!([3])), &mut 100),
+            Ok(false)
+        );
+    }
+}

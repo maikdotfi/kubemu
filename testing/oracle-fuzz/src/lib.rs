@@ -8,6 +8,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout};
 
+mod crd;
+pub use crd::crd_cel_case;
 mod networking;
 mod proto;
 mod service;

@@ -10,7 +10,7 @@
 
 use std::sync::LazyLock;
 
-use kubemu_api_types::ResourceInfo;
+use kubemu_api_types::ResourceDescriptor;
 use serde_json::{Map, Value, json};
 
 use crate::http::Query;
@@ -58,7 +58,8 @@ impl TableOptions {
 /// The Table of `items` (stored objects): one object's, or a list's when
 /// `list_meta` is set (`asTable` over the TableConvertor's output).
 pub(crate) fn table(
-    r: &ResourceInfo,
+    r: &ResourceDescriptor<'_>,
+    custom: Option<&crate::crd::Version>,
     items: &[&Value],
     list_meta: Option<Value>,
     opts: &TableOptions,
@@ -72,7 +73,36 @@ pub(crate) fn table(
         );
         rv.map_or_else(|| json!({}), |rv| json!({"resourceVersion": rv}))
     });
-    let mut rows = rows(r.group, r.kind, items, list, now);
+    let mut rows = if let Some(v) = custom {
+        items
+            .iter()
+            .map(|o| {
+                let mut cells = vec![json!(crate::object::name(o))];
+                for (path, def) in &v.columns {
+                    let found = path.query(o).all();
+                    let value = found.first().copied();
+                    let cell = match def["type"].as_str() {
+                        Some("date") => value.map(|_| json!(Printer { now }.since(time(value)))),
+                        Some("integer") => value.filter(|v| v.is_i64()).cloned(),
+                        Some("number") => value.filter(|v| v.is_number()).cloned(),
+                        Some("boolean") => value.filter(|v| v.is_boolean()).cloned(),
+                        Some("string") => value.map(|v| {
+                            if v.is_string() {
+                                v.clone()
+                            } else {
+                                json!(v.to_string())
+                            }
+                        }),
+                        _ => None,
+                    };
+                    cells.push(cell.unwrap_or(Value::Null));
+                }
+                json!({"cells":cells})
+            })
+            .collect()
+    } else {
+        rows(r.group, r.kind, items, list, now)
+    };
     for (row, o) in rows.iter_mut().zip(items) {
         // A watch-list's end bookmark always carries metadata only.
         let initial_end = crate::object::meta(o)
@@ -86,7 +116,13 @@ pub(crate) fn table(
             Include::None => Value::Null,
         };
     }
-    let columns = if opts.headers {
+    let columns = if let Some(v) = custom.filter(|_| opts.headers) {
+        let mut cols = vec![
+            json!({"name":"Name","type":"string","format":"name","description":"Name must be unique within a namespace.","priority":0}),
+        ];
+        cols.extend(v.columns.iter().map(|(_, def)| def.clone()));
+        Value::Array(cols)
+    } else if opts.headers {
         columns(r.group, r.kind).cloned().unwrap_or(Value::Null)
     } else {
         Value::Null

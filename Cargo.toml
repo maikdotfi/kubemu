@@ -1,5 +1,6 @@
 [workspace]
 resolver = "3"
+exclude = ["vendor/cel-core"]
 members = ["crates/*", "testing/sim", "testing/oracle-fuzz", "testing/bench", "testing/compat"]
 default-members = ["crates/*", "testing/sim", "testing/oracle-fuzz", "testing/bench", "testing/compat"]
 

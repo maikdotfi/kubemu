@@ -5,6 +5,7 @@
 //! Everything here is a pure function of JSON objects: core code, run under
 //! DST.
 
+pub mod crd_cel;
 pub mod cron;
 pub mod defaults;
 pub mod field;
@@ -14,6 +15,7 @@ pub mod networking;
 mod pod_update;
 pub mod quantity;
 pub mod storage;
+pub mod structural;
 pub mod validation;
 mod workloads;
 

@@ -217,10 +217,8 @@ expect "$(icurl --cacert "$work/tls.crt" --resolve "web.smoke.test:$iport:127.0.
 k -n smoke delete ing web >/dev/null
 expect "$(icurl "http://127.0.0.1:$iport/")" "404 " "no ingress, no route"
 compat_scenario self-subject-access-review
-# --validate=false: for create-only kinds kubectl's validation lists CRDs,
-# which kubemu does not serve yet (M3).
 expect "$(printf '%s' '{"apiVersion":"authorization.k8s.io/v1","kind":"SelfSubjectAccessReview","spec":{"resourceAttributes":{"verb":"create","resource":"pods"}}}' \
-  | k create --validate=false -f - -o jsonpath='{.status.allowed}')" "true" "self-subject access review"
+  | k create -f - -o jsonpath='{.status.allowed}')" "true" "self-subject access review"
 compat_scenario server-side-apply
 # Server-side apply (ADR 0025): two managers, a conflict, --force-conflicts,
 # kubectl diff and a server dry run that change nothing.

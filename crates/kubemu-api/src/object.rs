@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use kubemu_api_types::ResourceInfo;
+use kubemu_api_types::ResourceDescriptor;
 use kubemu_store::ObjectKey;
 use serde_json::{Map, Value, json};
 
@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 pub type Obj = Arc<Value>;
 
 /// The store's resource key: `pods`, or `endpointslices.discovery.k8s.io`.
-pub fn storage_resource(r: &ResourceInfo) -> String {
+pub fn storage_resource(r: &ResourceDescriptor<'_>) -> String {
     if r.group.is_empty() {
         r.plural.to_owned()
     } else {
@@ -19,7 +19,7 @@ pub fn storage_resource(r: &ResourceInfo) -> String {
     }
 }
 
-pub fn key(r: &ResourceInfo, namespace: &str, name: &str) -> ObjectKey {
+pub fn key(r: &ResourceDescriptor<'_>, namespace: &str, name: &str) -> ObjectKey {
     ObjectKey::new(storage_resource(r), namespace, name)
 }
 
@@ -98,7 +98,12 @@ pub fn as_list_item(v: &Value) -> Value {
 }
 
 /// The URL path of a resource collection, object or subresource.
-pub fn path(r: &ResourceInfo, namespace: &str, name: Option<&str>, sub: Option<&str>) -> String {
+pub fn path(
+    r: &ResourceDescriptor<'_>,
+    namespace: &str,
+    name: Option<&str>,
+    sub: Option<&str>,
+) -> String {
     let mut p = if r.group.is_empty() {
         format!("/api/{}", r.version)
     } else {

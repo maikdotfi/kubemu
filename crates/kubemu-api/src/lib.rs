@@ -20,6 +20,9 @@
 //! every write (ADR 0025). Not yet: Table output.
 
 pub mod base64;
+mod crd;
+mod crd_openapi;
+mod crd_openapi_pb;
 mod decode;
 mod discovery;
 mod http;
@@ -85,6 +88,7 @@ pub struct Api {
     log_capacity: usize,
     trace: Vec<String>,
     /// Each cluster's CIDRs; forks copy their parent's.
+    catalogs: BTreeMap<String, crd::Catalog>,
     networks: BTreeMap<String, ClusterNetwork>,
     /// Clusters created with default CIDRs so far.
     defaulted: usize,
@@ -93,7 +97,8 @@ pub struct Api {
 /// One request, resolved against the resource table.
 pub(crate) struct Ctx<'a> {
     pub cluster: &'a str,
-    pub r: &'static ResourceInfo,
+    pub r: &'a kubemu_api_types::ResourceDescriptor<'a>,
+    pub custom: Option<&'a crd::Version>,
     pub namespace: Option<String>,
     pub name: Option<String>,
     pub subresource: Option<String>,
@@ -103,6 +108,14 @@ pub(crate) struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
+    fn present(&self, obj: Value) -> Value {
+        if let Some(v) = self.custom {
+            v.convert(obj)
+        } else {
+            obj
+        }
+    }
+
     pub fn subject<'s>(&'s self, name: &'s str) -> Subject<'s> {
         Subject {
             group: self.r.group,
@@ -188,6 +201,7 @@ impl Api {
             store: Store::new(),
             log_capacity,
             trace: Vec::new(),
+            catalogs: BTreeMap::new(),
             networks: BTreeMap::new(),
             defaulted: 0,
         }
@@ -195,6 +209,10 @@ impl Api {
 
     pub fn env(&self) -> &Env {
         &self.env
+    }
+
+    pub fn schemas(&self, cluster: &str) -> Option<&kubemu_api_types::SchemaRegistry> {
+        self.catalogs.get(cluster).map(|c| &c.schemas)
     }
 
     pub fn store(&self) -> &Store<Obj> {
@@ -228,6 +246,8 @@ impl Api {
             return false;
         }
         *self.store.add_cluster(name) = ClusterStore::new(self.log_capacity);
+        self.catalogs
+            .insert(name.to_owned(), crd::Catalog::default());
         self.networks.insert(name.to_owned(), net);
         let ns = resource("", "v1", "namespaces").expect("namespaces are served");
         for n in strategy::SYSTEM_NAMESPACES {
@@ -262,6 +282,7 @@ impl Api {
         let ctx = Ctx {
             cluster,
             r,
+            custom: None,
             namespace: namespace.map(str::to_owned),
             name: None,
             subresource: None,
@@ -282,6 +303,9 @@ impl Api {
             .fork(from, to)
             .map(|_| ())
             .map_err(|e| ApiError::bad_request(e.to_string()))?;
+        if let Some(catalog) = self.catalogs.get(from).cloned() {
+            self.catalogs.insert(to.into(), catalog);
+        }
         if let Some(net) = self.networks.get(from).copied() {
             self.networks.insert(to.to_owned(), net);
         }
@@ -357,13 +381,36 @@ impl Api {
                 closed: true,
             },
         };
-        if let Some(t) = &mut c.table {
+        if let Some(custom) = &c.custom {
+            for event in &mut batch.events {
+                if event["type"] != "ERROR" {
+                    event["object"]["apiVersion"] = json!(c.api_version);
+                }
+            }
+            if self
+                .catalogs
+                .get(&c.cluster)
+                .and_then(|cat| cat.lookup(&custom.group, &custom.version, &custom.plural))
+                .is_none()
+            {
+                batch.closed = true;
+                c.done = true;
+            }
+        }
+        let custom_descriptor = c.custom.as_ref().map(|v| v.descriptor());
+        if let (Some(t), Some(info)) = (
+            &mut c.table,
+            c.resource_info
+                .map(|r| &r.descriptor)
+                .or(custom_descriptor.as_ref()),
+        ) {
             let wall = i128::from(self.env.clock.wall().0);
             for e in &mut batch.events {
                 if e["type"] == "ERROR" {
                     continue;
                 }
-                e["object"] = table::table(c.resource_info, &[&e["object"]], None, t, wall);
+                e["object"] =
+                    table::table(info, c.custom.as_deref(), &[&e["object"]], None, t, wall);
                 t.headers = false;
             }
         }
@@ -382,12 +429,19 @@ impl Api {
                         req.method, req.path
                     )));
                 }
-                return self.non_resource(other, req).map(Reply::Response);
+                return self.non_resource(cluster, other, req).map(Reply::Response);
             }
         };
         let (table_version, json_ok) = negotiate_table(req.accept.as_deref())?;
         self.cluster(cluster)?;
+        let custom = self
+            .catalogs
+            .get(cluster)
+            .and_then(|c| c.lookup(&p.group, &p.version, &p.resource));
+        let descriptor = custom.as_ref().map(|v| v.descriptor());
         let r = resource(&p.group, &p.version, &p.resource)
+            .map(|r| &r.descriptor)
+            .or(descriptor.as_ref())
             .ok_or_else(|| ApiError::not_found_path(format!("{} {}", req.method, req.path)))?;
         if p.namespace.is_some() && !r.namespaced {
             return Err(ApiError::not_found_path(format!(
@@ -406,6 +460,7 @@ impl Api {
         let mut ctx = Ctx {
             cluster,
             r,
+            custom: custom.as_deref(),
             namespace: p.namespace.clone(),
             name: p.name.clone(),
             subresource: p.subresource.clone(),
@@ -453,7 +508,7 @@ impl Api {
             Some(v)
                 if matches!(verb, "get" | "list" | "watch")
                     && ctx.subresource.is_none()
-                    && table::columns(r.group, r.kind).is_some() =>
+                    && (ctx.custom.is_some() || table::columns(r.group, r.kind).is_some()) =>
             {
                 Some(table::TableOptions::parse(v, &ctx.query)?)
             }
@@ -478,7 +533,10 @@ impl Api {
             "get" => {
                 let obj = self.get(&ctx)?;
                 match table {
-                    Some(t) => ok_table(table::table(r, &[&obj], None, &t, self.wall_ns()), t),
+                    Some(t) => ok_table(
+                        table::table(r, ctx.custom, &[&obj], None, &t, self.wall_ns()),
+                        t,
+                    ),
                     None => ok(200, obj),
                 }
             }
@@ -486,7 +544,10 @@ impl Api {
                 Some(t) => {
                     let (items, meta) = self.list_page(&ctx)?;
                     let items: Vec<&Value> = items.iter().map(|v| &**v).collect();
-                    ok_table(table::table(r, &items, Some(meta), &t, self.wall_ns()), t)
+                    ok_table(
+                        table::table(r, ctx.custom, &items, Some(meta), &t, self.wall_ns()),
+                        t,
+                    )
                 }
                 None => ok(200, self.list(&ctx)?),
             },
@@ -507,6 +568,7 @@ impl Api {
                     ));
                 }
                 let mut c = self.watch(&ctx)?;
+                c.custom = custom;
                 c.table = table;
                 Ok(Reply::Watch(c))
             }
@@ -519,15 +581,17 @@ impl Api {
         }
     }
 
-    fn non_resource(&self, t: Target, req: &HttpRequest) -> ApiResult<HttpResponse> {
+    fn non_resource(&self, cluster: &str, t: Target, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        let empty = crd::Catalog::default();
+        let catalog = self.catalogs.get(cluster).unwrap_or(&empty);
         let accept = req.accept.as_deref();
         if let Target::RootDiscovery { core } = t
             && wants_aggregated_discovery(accept)
         {
-            return Ok(discovery::aggregated(core));
+            return Ok(discovery::aggregated(catalog, core));
         }
         if matches!(t, Target::OpenApiV2) && wants_openapi_v2_protobuf(accept) {
-            return Ok(discovery::openapi_v2_protobuf());
+            return Ok(crd_openapi::v2_protobuf(catalog));
         }
         if !matches!(t, Target::Health) {
             accepts_json(accept)?;
@@ -537,14 +601,15 @@ impl Api {
                 HttpResponse::json(200, discovery::api_versions())
             }
             Target::RootDiscovery { core: false } => {
-                HttpResponse::json(200, discovery::api_group_list())
+                HttpResponse::json(200, discovery::api_group_list(catalog))
             }
             Target::GroupDiscovery { group } => {
-                HttpResponse::json(200, discovery::api_group(&group)?)
+                HttpResponse::json(200, discovery::api_group(catalog, &group)?)
             }
-            Target::ResourceList { group, version } => {
-                HttpResponse::json(200, discovery::api_resource_list(&group, &version)?)
-            }
+            Target::ResourceList { group, version } => HttpResponse::json(
+                200,
+                discovery::api_resource_list(catalog, &group, &version)?,
+            ),
             Target::Version => HttpResponse::json(200, discovery::version()),
             Target::Health => HttpResponse {
                 status: 200,
@@ -552,8 +617,8 @@ impl Api {
                 body: Body::Text("ok".into()),
                 warnings: Vec::new(),
             },
-            Target::OpenApiV2 => discovery::openapi_v2(),
-            Target::OpenApiV3(p) => discovery::openapi_v3(p.as_deref())?,
+            Target::OpenApiV2 => crd_openapi::v2(catalog),
+            Target::OpenApiV3(p) => crd_openapi::v3(catalog, p.as_deref())?,
             Target::Resource(_) => unreachable!("handled by the caller"),
         })
     }
@@ -570,17 +635,17 @@ impl Api {
         }
         let name = ctx.name.as_deref().unwrap_or_default();
         cs.get(&key(ctx.r, ctx.ns(), name))
-            .map(|o| (*o.value).clone())
+            .map(|o| ctx.present((*o.value).clone()))
             .ok_or_else(|| ApiError::not_found(ctx.subject(name)))
     }
 
     fn list(&self, ctx: &Ctx<'_>) -> ApiResult<Value> {
         let (items, meta) = self.list_page(ctx)?;
         Ok(json!({
-            "kind": format!("{}List", ctx.r.kind),
+            "kind": ctx.custom.map_or_else(||format!("{}List",ctx.r.kind),|v| v.list_kind.clone()),
             "apiVersion": ctx.r.api_version(),
             "metadata": meta,
-            "items": items.iter().map(|v| as_list_item(v)).collect::<Vec<_>>(),
+            "items": items.iter().map(|v| if ctx.custom.is_some() { ctx.present((**v).clone()) } else { as_list_item(v) }).collect::<Vec<_>>(),
         }))
     }
 
@@ -642,7 +707,8 @@ impl Api {
             last_bookmark: now,
             deadline: MonoTime(now.0.saturating_add(timeout.as_nanos() as u64)),
             done: false,
-            resource_info: ctx.r,
+            custom: None,
+            resource_info: kubemu_api_types::resource(ctx.r.group, ctx.r.version, ctx.r.plural),
             table: None,
         };
         if send_initial || matches!(rv, None | Some(0)) {

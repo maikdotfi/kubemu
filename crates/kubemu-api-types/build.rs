@@ -331,7 +331,7 @@ fn resources(swagger: &Value, schemas: &SchemaGen) -> String {
             .collect();
         writeln!(
             code,
-            "    ResourceInfo {{ group: {:?}, version: {:?}, kind: {:?}, plural: {:?}, singular: {:?}, namespaced: {namespaced}, short_names: &{:?}, categories: &{:?}, verbs: &{:?}, subresources: &[{}], schema: SchemaId({schema}) }},",
+            "    ResourceInfo {{ descriptor: ResourceDescriptor {{ group: {:?}, version: {:?}, kind: {:?}, plural: {:?}, singular: {:?}, namespaced: {namespaced}, short_names: &{:?}, categories: &{:?}, verbs: &{:?}, subresources: &[{}] }}, schema: SchemaId({schema}) }},",
             s.group,
             s.version,
             s.kind,
@@ -444,12 +444,13 @@ impl SchemaGen {
             None => "None".into(),
         };
         format!(
-            "Node {{ ty: {ty}, ext: Ext {{ patch_strategy: {}, merge_key: {}, list_type: {}, map_keys: &{map_keys:?}, map_type: {}, format: {}, preserve_unknown_fields: {preserve}, default: {default} }} }}",
+            "Node {{ ty: {ty}, ext: Ext {{ patch_strategy: {}, merge_key: {}, list_type: {}, map_keys: &{map_keys:?}, map_type: {}, format: {}, preserve_unknown_fields: {preserve}, embedded_resource: {}, default: {default} }} }}",
             opt("x-kubernetes-patch-strategy"),
             opt("x-kubernetes-patch-merge-key"),
             opt("x-kubernetes-list-type"),
             opt("x-kubernetes-map-type"),
             opt("format"),
+            v["x-kubernetes-embedded-resource"] == true,
         )
     }
 

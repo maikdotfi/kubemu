@@ -1941,3 +1941,175 @@ fn managed_fields_on_create_status_and_scale() {
         "Apply failed with 1 conflict: conflict with \"kubectl\" with subresource \"scale\" using apps/v1: .spec.replicas"
     );
 }
+
+#[test]
+fn crd_lifecycle_serves_validates_and_removes_objects() {
+    let mut t = T::new();
+    let defs = "/apis/apiextensions.k8s.io/v1/customresourcedefinitions";
+    let versions = json!([{"name":"v1","storage":true,"served":true,"subresources":{"status":{}},"schema":{"openAPIV3Schema":{"type":"object","properties":{
+        "metadata":{"type":"object"},"spec":{"type":"object","properties":{"count":{"type":"integer","default":2,"x-kubernetes-validations":[{"rule":"self > 0","message":"must be positive"}]}}},
+        "status":{"type":"object","x-kubernetes-preserve-unknown-fields":true}}}}}]);
+    let definition = json!({"metadata":{"name":"widgets.example.org"},"spec":{"group":"example.org","names":{"kind":"Widget","plural":"widgets"},"scope":"Namespaced","versions":versions}});
+    let (s, created) = t.post(defs, definition.clone());
+    assert_eq!(s, 201, "{created}");
+    assert_eq!(created["status"]["acceptedNames"]["listKind"], "WidgetList");
+    let path = "/apis/example.org/v1/namespaces/default/widgets";
+    let (s, obj) = t.post(
+        path,
+        json!({"metadata":{"name":"one"},"spec":{"extra":1},"status":{"ready":true}}),
+    );
+    assert_eq!(s, 201, "{obj}");
+    assert_eq!(obj["spec"], json!({"count":2}));
+    assert!(obj.get("status").is_none());
+    let one = format!("{path}/one");
+    assert_eq!(
+        t.patch(
+            &one,
+            "application/merge-patch+json",
+            json!({"spec":{"count":0}})
+        )
+        .0,
+        422
+    );
+    assert_eq!(
+        t.patch(&one, "application/strategic-merge-patch+json", json!({}))
+            .0,
+        415
+    );
+    // Custom resources and CRDs refuse unconditional updates (upstream's
+    // AllowUnconditionalUpdate is false for both).
+    let (s, refused) = t.put(&one, json!({"metadata":{"name":"one"},"spec":{"count":3}}));
+    assert_eq!(s, 422, "{refused}");
+    assert_eq!(
+        refused["details"]["causes"][0],
+        json!({"reason":"FieldValueInvalid","field":"metadata.resourceVersion","message":"Invalid value: 0: must be specified for an update"})
+    );
+    let (_, current) = t.get(&one);
+    let mut update = current.clone();
+    update["spec"]["count"] = json!(3);
+    assert_eq!(t.put(&one, update).0, 200);
+    let def_path = format!("{defs}/widgets.example.org");
+    let (_, mut def) = t.get(&def_path);
+    def["metadata"]
+        .as_object_mut()
+        .unwrap()
+        .remove("resourceVersion");
+    assert_eq!(t.put(&def_path, def).0, 422);
+    assert_eq!(t.delete(&format!("{defs}/widgets.example.org")).0, 200);
+    assert_eq!(t.get(path).0, 404);
+    assert_eq!(t.post(defs, definition).0, 201);
+    assert_eq!(t.get(&one).0, 404);
+}
+
+#[test]
+fn server_side_apply_on_custom_resources() {
+    let mut t = T::new();
+    let defs = "/apis/apiextensions.k8s.io/v1/customresourcedefinitions";
+    let schema = json!({"type":"object","properties":{
+        "spec":{"type":"object","properties":{
+            "size":{"type":"integer"},
+            "labels":{"type":"object","additionalProperties":{"type":"string"}},
+            "ports":{"type":"array","x-kubernetes-list-type":"map","x-kubernetes-list-map-keys":["name","protocol"],
+                "items":{"type":"object","required":["name"],"properties":{
+                    "name":{"type":"string"},"protocol":{"type":"string","default":"TCP"},"port":{"type":"integer"}}}}}},
+        "status":{"type":"object","properties":{"ready":{"type":"boolean"}}}}});
+    let definition = json!({"metadata":{"name":"gadgets.example.org"},"spec":{"group":"example.org",
+        "names":{"kind":"Gadget","plural":"gadgets"},"scope":"Namespaced","versions":[{"name":"v1","served":true,"storage":true,
+        "subresources":{"status":{},"scale":{"specReplicasPath":".spec.size","statusReplicasPath":".status.size"}},
+        "schema":{"openAPIV3Schema":schema}}]}});
+    assert_eq!(t.post(defs, definition).0, 201);
+    let p = "/apis/example.org/v1/namespaces/default/gadgets/g";
+    let gadget = |spec: Value| json!({"apiVersion":"example.org/v1","kind":"Gadget","metadata":{"name":"g"},"spec":spec});
+    // Apply creates the object; the omitted list key takes its default,
+    // and an empty map stays (custom resources have no omitempty).
+    let (s, v) = apply(
+        &mut t,
+        p,
+        "fieldManager=alice",
+        gadget(json!({"size": 1, "labels": {}, "ports": [{"name": "http", "port": 80}]})),
+    );
+    assert_eq!(s, 201, "{v}");
+    assert_eq!(v["spec"]["labels"], json!({}));
+    assert_eq!(
+        managers(&v),
+        vec![(
+            "alice".into(),
+            "Apply".into(),
+            String::new(),
+            json!({"f:spec": {"f:labels": {}, "f:ports": {"k:{\"name\":\"http\",\"protocol\":\"TCP\"}": {".": {}, "f:name": {}, "f:port": {}}}, "f:size": {}}})
+        )]
+    );
+    let rv = v["metadata"]["resourceVersion"].clone();
+    let (s, v) = apply(
+        &mut t,
+        p,
+        "fieldManager=alice",
+        gadget(json!({"size": 1, "labels": {}, "ports": [{"name": "http", "port": 80}]})),
+    );
+    assert_eq!((s, &v["metadata"]["resourceVersion"]), (200, &rv));
+    // Another manager changing alice's port conflicts; adding its own
+    // list entry does not.
+    let (s, e) = apply(
+        &mut t,
+        p,
+        "fieldManager=bob",
+        gadget(json!({"ports": [{"name": "http", "port": 81}]})),
+    );
+    assert_eq!(s, 409, "{e}");
+    assert_eq!(
+        e["message"],
+        "Apply failed with 1 conflict: conflict with \"alice\": .spec.ports[name=\"http\",protocol=\"TCP\"].port"
+    );
+    let (s, v) = apply(
+        &mut t,
+        p,
+        "fieldManager=bob",
+        gadget(json!({"ports": [{"name": "dns", "protocol": "UDP", "port": 53}]})),
+    );
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["spec"]["ports"].as_array().unwrap().len(), 2);
+    // The main resource resets status; /status resets spec and metadata.
+    let (s, v) = apply(
+        &mut t,
+        p,
+        "fieldManager=alice",
+        json!({"apiVersion":"example.org/v1","kind":"Gadget","metadata":{"name":"g"},"spec":{"size":1,"labels":{},"ports":[{"name":"http","port":80}]},"status":{"ready":true}}),
+    );
+    assert_eq!((s, v.get("status")), (200, None), "{v}");
+    let (s, v) = apply(
+        &mut t,
+        &format!("{p}/status"),
+        "fieldManager=ctrl",
+        json!({"apiVersion":"example.org/v1","kind":"Gadget","metadata":{"name":"g","labels":{"x":"y"}},"spec":{"size":9},"status":{"ready":true}}),
+    );
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(
+        (
+            &v["status"]["ready"],
+            &v["spec"]["size"],
+            v["metadata"].get("labels")
+        ),
+        (&json!(true), &json!(1), None)
+    );
+    let ctrl = managers(&v).into_iter().find(|e| e.0 == "ctrl").unwrap();
+    assert_eq!(
+        (ctrl.2.as_str(), &ctrl.3),
+        ("status", &json!({"f:status": {"f:ready": {}}}))
+    );
+    // /scale writes `.spec.size`, and its manager owns that field.
+    let (s, v) = t.patch(
+        &format!("{p}/scale?fieldManager=hpa"),
+        "application/merge-patch+json",
+        json!({"spec": {"replicas": 3}}),
+    );
+    assert_eq!(s, 200, "{v}");
+    let (_, v) = t.get(p);
+    assert_eq!(v["spec"]["size"], 3);
+    let hpa = managers(&v).into_iter().find(|e| e.0 == "hpa").unwrap();
+    assert_eq!(
+        (hpa.2.as_str(), &hpa.3),
+        ("scale", &json!({"f:spec": {"f:size": {}}}))
+    );
+    let alice = managers(&v).into_iter().find(|e| e.0 == "alice").unwrap();
+    assert!(alice.3["f:spec"].get("f:size").is_none(), "{}", alice.3);
+}

@@ -81,7 +81,7 @@ pub enum Body {
     Static(&'static str),
     Text(String),
     /// Pre-rendered binary (the protobuf OpenAPI v2, ADR 0014).
-    Bytes(&'static [u8]),
+    Bytes(std::borrow::Cow<'static, [u8]>),
 }
 
 impl Body {

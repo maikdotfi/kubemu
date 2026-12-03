@@ -400,6 +400,41 @@ impl Quantity {
         a.cmp(&b)
     }
 
+    pub(crate) fn exact_integer(&self) -> Option<i64> {
+        let scale = self.fast_scale?;
+        if scale < 0 {
+            return None;
+        }
+        if self.value.unscaled.is_zero() {
+            return Some(0);
+        }
+        i64::try_from(&self.value.unscaled)
+            .ok()?
+            .checked_mul(10i64.checked_pow(u32::try_from(scale).ok()?)?)
+    }
+
+    pub(crate) fn approximate_float(&self) -> f64 {
+        use num_traits::ToPrimitive;
+        self.value.unscaled.to_f64().unwrap_or(f64::INFINITY) * 10f64.powf(-self.value.scale as f64)
+    }
+
+    pub(crate) fn combine(&self, other: &Self, subtract: bool) -> Self {
+        let scale = self.value.scale.max(other.value.scale);
+        let lhs = &self.value.unscaled * pow10(scale - self.value.scale);
+        let rhs = &other.value.unscaled * pow10(scale - other.value.scale);
+        let unscaled = if subtract { lhs - rhs } else { lhs + rhs };
+        let fast_scale = (self.fast_scale.is_some()
+            && other.fast_scale.is_some()
+            && i64::try_from(&unscaled).is_ok())
+        .then_some(-scale);
+        Self {
+            value: Dec { unscaled, scale },
+            fast_scale,
+            cached: None,
+            format: self.format,
+        }
+    }
+
     /// `Quantity.Value()`: rounded away from zero to an integer
     /// (saturating at the `i64` range).
     pub fn int_value(&self) -> i64 {

@@ -309,6 +309,7 @@ pub fn reset_fields(group: &str, kind: &str, sub: Option<&str>) -> Option<Set> {
             "DaemonSet" | "Deployment" | "ReplicaSet" | "StatefulSet"
         ) | ("batch", "CronJob" | "Job")
             | ("networking.k8s.io", "Ingress")
+            | ("apiextensions.k8s.io", "CustomResourceDefinition")
     );
     if !has_status {
         return None;
@@ -325,6 +326,25 @@ pub fn reset_fields(group: &str, kind: &str, sub: Option<&str>) -> Option<Set> {
                 }
                 _ => {}
             }
+        }
+        Some(_) => return None,
+    }
+    Some(s)
+}
+
+/// A custom resource's reset fields (`customResourceStrategy` and its
+/// `statusStrategy`): only with a `/status` subresource.
+pub fn custom_reset_fields(has_status: bool, sub: Option<&str>) -> Option<Set> {
+    let f = PathElement::field;
+    if !has_status {
+        return None;
+    }
+    let mut s = Set::new();
+    match sub {
+        None => s.insert(&[f("status")]),
+        Some("status") => {
+            s.insert(&[f("metadata")]);
+            s.insert(&[f("spec")]);
         }
         Some(_) => return None,
     }
@@ -805,20 +825,35 @@ pub fn keep_times_if_unchanged(new: &mut Value, old: &Value) {
     }
 }
 
-/// `ScaleHandler.ToSubresource`: the parent's owners of `spec.replicas`,
-/// as owners of the Scale's.
-pub fn scale_to_subresource(parent: &Value, parent_version: &str) -> Value {
+/// The Scale's own replicas field.
+fn scale_replicas() -> [PathElement; 2] {
+    [PathElement::field("spec"), PathElement::field("replicas")]
+}
+
+fn parent_replicas(path: &[String]) -> Vec<PathElement> {
+    path.iter().map(|k| PathElement::field(k)).collect()
+}
+
+/// `ScaleHandler.ToSubresource`: the parent's owners of its replicas
+/// field (`spec.replicas`, or a custom resource's `specReplicasPath`), as
+/// owners of the Scale's `spec.replicas`.
+pub fn scale_to_subresource(
+    parent: &Value,
+    parent_version: &str,
+    replicas_path: &[String],
+) -> Value {
     let Ok(m) = decode(parent) else {
         return Value::Null;
     };
-    let replicas = [PathElement::field("spec"), PathElement::field("replicas")];
+    let replicas = parent_replicas(replicas_path);
+    let scale = scale_replicas();
     let mut out = Managed::default();
     for (id, vs) in &m.fields {
         if vs.api_version == parent_version && vs.set.has(&replicas) {
             out.fields.insert(
                 id.clone(),
                 VersionedSet {
-                    set: Set::from_paths([&replicas[..]]),
+                    set: Set::from_paths([&scale[..]]),
                     api_version: "autoscaling/v1".into(),
                     applied: vs.applied,
                 },
@@ -831,11 +866,17 @@ pub fn scale_to_subresource(parent: &Value, parent_version: &str) -> Value {
 }
 
 /// `ScaleHandler.ToParent`.
-pub fn scale_to_parent(parent: &Value, scale: &Value, parent_version: &str) -> Value {
+pub fn scale_to_parent(
+    parent: &Value,
+    scale: &Value,
+    parent_version: &str,
+    replicas_path: &[String],
+) -> Value {
     let (Ok(p), Ok(s)) = (decode(parent), decode(scale)) else {
         return parent.clone();
     };
-    let replicas = [PathElement::field("spec"), PathElement::field("replicas")];
+    let replicas = parent_replicas(replicas_path);
+    let scale_path = scale_replicas();
     let mut scale_fields = s.fields;
     let mut out = Managed::default();
     for (id, vs) in &p.fields {
@@ -861,7 +902,7 @@ pub fn scale_to_parent(parent: &Value, scale: &Value, parent_version: &str) -> V
         }
     }
     for (id, vs) in scale_fields {
-        if !vs.set.has(&replicas) {
+        if !vs.set.has(&scale_path) {
             continue;
         }
         out.fields.insert(

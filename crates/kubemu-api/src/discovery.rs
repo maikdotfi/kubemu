@@ -3,22 +3,40 @@
 
 use std::collections::BTreeMap;
 
-use kubemu_api_types::{KUBERNETES_VERSION, OPENAPI_V2, OPENAPI_V3, RESOURCES, ResourceInfo};
+use crate::crd::Catalog;
+use kubemu_api_types::{KUBERNETES_VERSION, OPENAPI_V2, OPENAPI_V3, RESOURCES, ResourceDescriptor};
 use serde_json::{Value, json};
 
 use crate::http::{AGGREGATED_DISCOVERY_CONTENT_TYPE, Body, HttpResponse};
 use crate::status::{ApiError, ApiResult};
 
 /// Served groups (non-core) and their versions, in table order.
-fn groups() -> BTreeMap<&'static str, Vec<&'static str>> {
-    let mut g: BTreeMap<&'static str, Vec<&'static str>> = BTreeMap::new();
-    for r in RESOURCES.iter().filter(|r| !r.group.is_empty()) {
-        let vs = g.entry(r.group).or_default();
+fn resources(catalog: &Catalog) -> impl Iterator<Item = (ResourceDescriptor<'_>, Option<&Value>)> {
+    RESOURCES
+        .iter()
+        .map(|r| (r.descriptor, None))
+        .chain(catalog.versions().map(|v| (v.descriptor(), Some(&v.names))))
+}
+
+fn groups(catalog: &Catalog) -> BTreeMap<&str, Vec<&str>> {
+    let mut groups = BTreeMap::<_, Vec<_>>::new();
+    for (r, _) in resources(catalog).filter(|(r, _)| !r.group.is_empty()) {
+        let vs = groups.entry(r.group).or_default();
         if !vs.contains(&r.version) {
             vs.push(r.version);
         }
     }
-    g
+    groups
+}
+
+fn custom_names(entry: &mut Value, names: Option<&Value>) {
+    if let Some(names) = names {
+        for key in ["categories", "shortNames"] {
+            if let Some(v) = names.get(key) {
+                entry[key] = v.clone();
+            }
+        }
+    }
 }
 
 fn group_json(name: &str, versions: &[&str]) -> Value {
@@ -39,14 +57,17 @@ pub fn api_versions() -> Value {
 }
 
 /// `GET /apis` (legacy).
-pub fn api_group_list() -> Value {
-    let gs: Vec<Value> = groups().iter().map(|(n, vs)| group_json(n, vs)).collect();
+pub fn api_group_list(catalog: &Catalog) -> Value {
+    let gs: Vec<Value> = groups(catalog)
+        .iter()
+        .map(|(n, vs)| group_json(n, vs))
+        .collect();
     json!({"kind": "APIGroupList", "apiVersion": "v1", "groups": gs})
 }
 
 /// `GET /apis/<group>`.
-pub fn api_group(group: &str) -> ApiResult<Value> {
-    let gs = groups();
+pub fn api_group(catalog: &Catalog, group: &str) -> ApiResult<Value> {
+    let gs = groups(catalog);
     let vs = gs
         .get(group)
         .ok_or_else(|| ApiError::not_found_path(format!("get /apis/{group}")))?;
@@ -57,16 +78,15 @@ pub fn api_group(group: &str) -> ApiResult<Value> {
 }
 
 /// `GET /api/v1`, `GET /apis/<group>/<version>`.
-pub fn api_resource_list(group: &str, version: &str) -> ApiResult<Value> {
-    let rs: Vec<&ResourceInfo> = RESOURCES
-        .iter()
-        .filter(|r| r.group == group && r.version == version)
+pub fn api_resource_list(catalog: &Catalog, group: &str, version: &str) -> ApiResult<Value> {
+    let rs: Vec<_> = resources(catalog)
+        .filter(|(r, _)| r.group == group && r.version == version)
         .collect();
     if rs.is_empty() {
         return Err(ApiError::not_found_path(format!("get {group}/{version}")));
     }
     let mut out = Vec::new();
-    for r in rs {
+    for (r, names) in rs {
         let mut e = json!({
             "name": r.plural,
             "singularName": r.singular,
@@ -80,6 +100,7 @@ pub fn api_resource_list(group: &str, version: &str) -> ApiResult<Value> {
         if !r.categories.is_empty() {
             e["categories"] = json!(r.categories);
         }
+        custom_names(&mut e, names);
         out.push(e);
         for s in r.subresources {
             let mut e = json!({
@@ -127,7 +148,7 @@ fn subresource_kind(name: &str) -> Option<(&'static str, &'static str, &'static 
     }
 }
 
-fn aggregated_resource(r: &ResourceInfo) -> Value {
+fn aggregated_resource(r: &ResourceDescriptor<'_>) -> Value {
     let kind = json!({"group": r.group, "version": r.version, "kind": r.kind});
     let mut e = json!({
         "resource": r.plural,
@@ -161,15 +182,17 @@ fn aggregated_resource(r: &ResourceInfo) -> Value {
 
 /// Aggregated discovery (`apidiscovery.k8s.io/v2`) for `/api` (`core`)
 /// or `/apis`.
-pub fn aggregated(core: bool) -> HttpResponse {
+pub fn aggregated(catalog: &Catalog, core: bool) -> HttpResponse {
     let mut by_group: BTreeMap<&str, BTreeMap<&str, Vec<Value>>> = BTreeMap::new();
-    for r in RESOURCES.iter().filter(|r| r.group.is_empty() == core) {
+    for (r, names) in resources(catalog).filter(|(r, _)| r.group.is_empty() == core) {
+        let mut entry = aggregated_resource(&r);
+        custom_names(&mut entry, names);
         by_group
             .entry(r.group)
             .or_default()
             .entry(r.version)
             .or_default()
-            .push(aggregated_resource(r));
+            .push(entry);
     }
     let items: Vec<Value> = by_group
         .into_iter()
@@ -230,7 +253,7 @@ pub fn openapi_v2_protobuf() -> HttpResponse {
     HttpResponse {
         status: 200,
         content_type: crate::http::OPENAPI_V2_PROTOBUF.into(),
-        body: Body::Bytes(kubemu_api_types::OPENAPI_V2_PB),
+        body: Body::Bytes(kubemu_api_types::OPENAPI_V2_PB.into()),
         warnings: Vec::new(),
     }
 }
@@ -271,7 +294,7 @@ mod tests {
 
     #[test]
     fn legacy_documents() {
-        let core = api_resource_list("", "v1").unwrap();
+        let core = api_resource_list(&Catalog::default(), "", "v1").unwrap();
         let names: Vec<&str> = core["resources"]
             .as_array()
             .unwrap()
@@ -280,7 +303,7 @@ mod tests {
             .collect();
         assert!(names.contains(&"pods") && names.contains(&"pods/status"));
         assert!(!names.contains(&"deployments"));
-        let apps = api_resource_list("apps", "v1").unwrap();
+        let apps = api_resource_list(&Catalog::default(), "apps", "v1").unwrap();
         let scale = apps["resources"]
             .as_array()
             .unwrap()
@@ -291,7 +314,7 @@ mod tests {
             (&scale["group"], &scale["version"], &scale["kind"]),
             (&json!("autoscaling"), &json!("v1"), &json!("Scale"))
         );
-        let groups = api_group_list();
+        let groups = api_group_list(&Catalog::default());
         let names: Vec<&str> = groups["groups"]
             .as_array()
             .unwrap()
@@ -301,6 +324,7 @@ mod tests {
         assert_eq!(
             names,
             [
+                "apiextensions.k8s.io",
                 "apps",
                 "authorization.k8s.io",
                 "batch",
@@ -309,13 +333,13 @@ mod tests {
                 "storage.k8s.io"
             ]
         );
-        assert!(api_group("policy").is_err());
-        assert!(api_resource_list("apps", "v2").is_err());
+        assert!(api_group(&Catalog::default(), "policy").is_err());
+        assert!(api_resource_list(&Catalog::default(), "apps", "v2").is_err());
     }
 
     #[test]
     fn aggregated_documents() {
-        let core = aggregated(true).value().unwrap();
+        let core = aggregated(&Catalog::default(), true).value().unwrap();
         assert_eq!(core["items"].as_array().unwrap().len(), 1);
         assert_eq!(core["items"][0]["metadata"]["name"], "");
         let pods = core["items"][0]["versions"][0]["resources"]
@@ -340,7 +364,7 @@ mod tests {
         assert_eq!(sub("exec")["responseKind"]["kind"], "PodExecOptions");
         assert_eq!(sub("exec")["verbs"], json!(["create", "get"]));
         assert_eq!(sub("log")["responseKind"]["kind"], "Pod");
-        let apis = aggregated(false).value().unwrap();
+        let apis = aggregated(&Catalog::default(), false).value().unwrap();
         assert!(
             apis["items"]
                 .as_array()

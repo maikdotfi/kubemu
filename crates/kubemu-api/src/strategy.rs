@@ -5,7 +5,7 @@
 //! Field defaulting and per-resource validation are ADR 0013 work and live
 //! elsewhere; this is only what shapes the write itself.
 
-use kubemu_api_types::ResourceInfo;
+use kubemu_api_types::ResourceDescriptor;
 use serde_json::{Value, json};
 
 use crate::object::meta_mut;
@@ -15,31 +15,38 @@ pub const SYSTEM_NAMESPACES: [&str; 4] =
     ["default", "kube-system", "kube-public", "kube-node-lease"];
 pub const UNDELETABLE_NAMESPACES: [&str; 3] = ["default", "kube-system", "kube-public"];
 
-fn is(r: &ResourceInfo, group: &str, plural: &str) -> bool {
+fn is(r: &ResourceDescriptor<'_>, group: &str, plural: &str) -> bool {
     r.group == group && r.plural == plural
 }
 
-pub fn has_status(r: &ResourceInfo) -> bool {
+pub fn has_status(r: &ResourceDescriptor<'_>) -> bool {
     r.subresource("status").is_some()
 }
 
 /// `AllowCreateOnUpdate`: PUT to a missing object creates it. Checked
 /// against the registry strategies by the oracle (`strategy` op).
-pub fn allow_create_on_update(r: &ResourceInfo) -> bool {
+pub fn allow_create_on_update(r: &ResourceDescriptor<'_>) -> bool {
     matches!(
         (r.group, r.plural),
         ("", "endpoints" | "events" | "services")
     )
 }
 
+/// `AllowUnconditionalUpdate`: PUT without a resourceVersion updates the
+/// latest object. CRDs and custom resources refuse it upstream. Checked
+/// against the registry strategies by the oracle (`strategy` op).
+pub fn allow_unconditional_update(r: &ResourceDescriptor<'_>, custom: bool) -> bool {
+    !custom && !is(r, crate::crd::GROUP, crate::crd::PLURAL)
+}
+
 /// Whether DELETE answers with the deleted object rather than a `Status`.
-pub fn returns_deleted_object(r: &ResourceInfo) -> bool {
+pub fn returns_deleted_object(r: &ResourceDescriptor<'_>) -> bool {
     is(r, "", "pods")
 }
 
 /// Whether `metadata.generation` is maintained: set to 1 on create, bumped
 /// when [`generation_changes`] says so.
-pub fn tracks_generation(r: &ResourceInfo) -> bool {
+pub fn tracks_generation(r: &ResourceDescriptor<'_>) -> bool {
     is(r, "", "pods")
         || is(r, "discovery.k8s.io", "endpointslices")
         || r.group == "networking.k8s.io"
@@ -47,14 +54,14 @@ pub fn tracks_generation(r: &ResourceInfo) -> bool {
 }
 
 /// The `apps/v1` and `batch/v1` kinds with a spec and a status.
-pub fn is_workload(r: &ResourceInfo) -> bool {
+pub fn is_workload(r: &ResourceDescriptor<'_>) -> bool {
     matches!(r.group, "apps" | "batch") && r.plural != "controllerrevisions"
 }
 
 /// `DefaultGarbageCollectionPolicy`: a DELETE without a propagation policy
 /// orphans a Job's pods (batch/v1 kept the old default); everything else
 /// deletes dependents in the background.
-pub fn orphans_by_default(r: &ResourceInfo) -> bool {
+pub fn orphans_by_default(r: &ResourceDescriptor<'_>) -> bool {
     is(r, "batch", "jobs")
 }
 
@@ -65,7 +72,7 @@ pub const DAEMONSET_TEMPLATE_GENERATION: &str = "deprecated.daemonset.template.g
 /// workload, an Ingress or an IngressClass changed (or a Deployment's annotations, which it copies to its
 /// ReplicaSets); an endpoint slice changed anywhere outside metadata, or
 /// in its labels.
-fn generation_changes(r: &ResourceInfo, new: &Value, old: &Value) -> bool {
+fn generation_changes(r: &ResourceDescriptor<'_>, new: &Value, old: &Value) -> bool {
     if is(r, "apps", "deployments")
         && new["metadata"].get("annotations") != old["metadata"].get("annotations")
     {
@@ -144,7 +151,7 @@ pub fn mount_service_account_token(pod: &mut Value, suffix: &str) {
 }
 
 /// `PrepareForCreate`: the parts of a new object the client does not set.
-pub fn prepare_for_create(r: &ResourceInfo, obj: &mut Value) {
+pub fn prepare_for_create(r: &ResourceDescriptor<'_>, obj: &mut Value) {
     if tracks_generation(r) {
         meta_mut(obj).insert("generation".into(), json!(1));
     }
@@ -216,7 +223,12 @@ fn set_template_generation(obj: &mut Value, g: i64) {
 
 /// A PersistentVolume's `status.lastPhaseTransitionTime`: set on create,
 /// and by a `/status` update that changes the phase without moving it.
-pub fn stamp_phase_transition(r: &ResourceInfo, obj: &mut Value, old: Option<&Value>, now: &str) {
+pub fn stamp_phase_transition(
+    r: &ResourceDescriptor<'_>,
+    obj: &mut Value,
+    old: Option<&Value>,
+    now: &str,
+) {
     if !is(r, "", "persistentvolumes") || !obj["status"].is_object() {
         return;
     }
@@ -285,7 +297,7 @@ fn generate_job_selector(obj: &mut Value) {
 /// defaulting could not set while a `generateName` was still pending; and
 /// what the Service store's read decorator (`defaultOnRead`) does to every
 /// Service it returns, stored here so reads need nothing.
-pub fn canonicalize(r: &ResourceInfo, obj: &mut Value) {
+pub fn canonicalize(r: &ResourceDescriptor<'_>, obj: &mut Value) {
     if is(r, "", "services")
         && let Some(spec) = obj.get_mut("spec").and_then(Value::as_object_mut)
     {
@@ -318,7 +330,7 @@ pub fn canonicalize(r: &ResourceInfo, obj: &mut Value) {
 
 /// Whether nothing holds a deleting object back any more: no finalizers,
 /// and for namespaces no `spec.finalizers` either.
-pub fn finalized(r: &ResourceInfo, obj: &Value) -> bool {
+pub fn finalized(r: &ResourceDescriptor<'_>, obj: &Value) -> bool {
     crate::object::finalizers(obj).is_empty()
         && !(is(r, "", "namespaces")
             && obj["spec"]["finalizers"]
@@ -329,7 +341,12 @@ pub fn finalized(r: &ResourceInfo, obj: &Value) -> bool {
 /// `PrepareForUpdate`: `new` becomes what is stored. The main resource
 /// cannot change status; `/status` changes nothing but status; a
 /// namespace's `/finalize` changes nothing but `spec.finalizers`.
-pub fn prepare_for_update(r: &ResourceInfo, new: &mut Value, old: &Value, sub: Option<&str>) {
+pub fn prepare_for_update(
+    r: &ResourceDescriptor<'_>,
+    new: &mut Value,
+    old: &Value,
+    sub: Option<&str>,
+) {
     // Managed fields are the field manager's, never the strategy's.
     let fields = new["metadata"].get("managedFields").cloned();
     reset_for_update(r, new, old, sub);
@@ -340,7 +357,7 @@ pub fn prepare_for_update(r: &ResourceInfo, new: &mut Value, old: &Value, sub: O
     };
 }
 
-fn reset_for_update(r: &ResourceInfo, new: &mut Value, old: &Value, sub: Option<&str>) {
+fn reset_for_update(r: &ResourceDescriptor<'_>, new: &mut Value, old: &Value, sub: Option<&str>) {
     if sub == Some("finalize") {
         let f = new["spec"].get("finalizers").cloned();
         *new = old.clone();

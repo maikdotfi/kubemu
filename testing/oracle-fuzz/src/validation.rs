@@ -354,7 +354,7 @@ pub fn strategy_case(oracle: &mut Oracle, seed: u64) -> CaseResult {
     let ours = json!({
         "namespaceScoped": r.namespaced,
         "allowCreateOnUpdate": kubemu_api::strategy::allow_create_on_update(r),
-        "allowUnconditionalUpdate": true,
+        "allowUnconditionalUpdate": kubemu_api::strategy::allow_unconditional_update(r, false),
     });
     Ok(if ours == theirs {
         Ok(true)

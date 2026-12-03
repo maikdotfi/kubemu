@@ -41,7 +41,8 @@ pub struct WatchCursor {
     pub(crate) last_bookmark: MonoTime,
     pub(crate) deadline: MonoTime,
     pub(crate) done: bool,
-    pub(crate) resource_info: &'static kubemu_api_types::ResourceInfo,
+    pub(crate) custom: Option<std::sync::Arc<crate::crd::Version>>,
+    pub(crate) resource_info: Option<&'static kubemu_api_types::ResourceInfo>,
     /// Events carry Tables (`kubectl get -w`).
     pub(crate) table: Option<crate::table::TableOptions>,
 }

@@ -11,6 +11,11 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+cel-core = { path = "../../vendor/cel-core", version = "=0.5.1" }
+regex = "1"
+url = "2"
+base64 = "0.23"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 kubemu-api-types.workspace = true
 kubemu-proto.workspace = true
 num-bigint.workspace = true

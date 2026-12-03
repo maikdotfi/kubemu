@@ -30,7 +30,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/strategicpatch"
-	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/klog/v2"
 	kjson "sigs.k8s.io/json"
 )
@@ -79,6 +78,8 @@ func handle(req Request) (resp Response) {
 		})
 	case "smp":
 		return withPayload(req, smp)
+	case "crd-cel":
+		return raw(req, crdCEL)
 	case "quantity":
 		return raw(req, quantity)
 	case "default":
@@ -135,7 +136,7 @@ func smp(p patchPayload) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	ref, err := scheme.Scheme.New(gv.WithKind(p.Kind))
+	ref, err := smpScheme.New(gv.WithKind(p.Kind))
 	if err != nil {
 		return nil, err
 	}

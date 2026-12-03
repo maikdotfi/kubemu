@@ -18,7 +18,7 @@
 use std::collections::BTreeSet;
 use std::net::IpAddr;
 
-use kubemu_api_types::ResourceInfo;
+use kubemu_api_types::ResourceDescriptor;
 use serde_json::{Map, Value};
 
 use crate::field::{
@@ -118,19 +118,19 @@ pub const UNPORTED: &[(&str, &str)] = &[
 
 /// Validates `obj`, an object of `r` about to be created: metadata first,
 /// then the kind's own rules, in upstream order.
-pub fn validate(r: &ResourceInfo, obj: &Value) -> Vec<Cause> {
+pub fn validate(r: &ResourceDescriptor<'_>, obj: &Value) -> Vec<Cause> {
     validate_with(r, obj, None, false)
 }
 
 /// Validates `obj` replacing `old`: the create rules, plus what may not
 /// change (only Services' cluster IPs and families so far).
-pub fn validate_update(r: &ResourceInfo, obj: &Value, old: &Value) -> Vec<Cause> {
+pub fn validate_update(r: &ResourceDescriptor<'_>, obj: &Value, old: &Value) -> Vec<Cause> {
     validate_with(r, obj, Some(old), false)
 }
 
 /// Validates a `/status` update of `obj` replacing `old`. Kinds without
 /// a ported status validation get [`validate_update`].
-pub fn validate_status_update(r: &ResourceInfo, obj: &Value, old: &Value) -> Vec<Cause> {
+pub fn validate_status_update(r: &ResourceDescriptor<'_>, obj: &Value, old: &Value) -> Vec<Cause> {
     match (r.group, r.kind) {
         ("networking.k8s.io", "Ingress") => {
             let mut c = Vec::new();
@@ -143,7 +143,12 @@ pub fn validate_status_update(r: &ResourceInfo, obj: &Value, old: &Value) -> Vec
     }
 }
 
-fn validate_with(r: &ResourceInfo, obj: &Value, old: Option<&Value>, status: bool) -> Vec<Cause> {
+fn validate_with(
+    r: &ResourceDescriptor<'_>,
+    obj: &Value,
+    old: Option<&Value>,
+    status: bool,
+) -> Vec<Cause> {
     let mut c = Vec::new();
     // Pod, PVC, PV and StorageClass updates run the create validation again,
     // name included.
@@ -190,7 +195,7 @@ fn validate_with(r: &ResourceInfo, obj: &Value, old: Option<&Value>, status: boo
 
 /// `ValidateObjectMeta`; an update (`ValidateObjectMetaUpdate`) does not
 /// check the name again, as it cannot change.
-fn object_meta(r: &ResourceInfo, obj: &Value, check_name: bool, c: &mut Vec<Cause>) {
+fn object_meta(r: &ResourceDescriptor<'_>, obj: &Value, check_name: bool, c: &mut Vec<Cause>) {
     let m = obj.get("metadata").and_then(Value::as_object);
     let s = |k: &str| {
         m.and_then(|m| m.get(k))

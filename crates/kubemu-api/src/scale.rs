@@ -52,7 +52,13 @@ pub fn selector_string(sel: &Value) -> String {
 }
 
 /// The Scale of a stored object.
-fn to_scale(obj: &Value) -> Value {
+fn scale_path<'a>(obj: &'a Value, path: &str) -> Option<&'a Value> {
+    path.strip_prefix('.')?
+        .split('.')
+        .try_fold(obj, |v, k| v.get(k))
+}
+
+fn to_scale(obj: &Value, custom: Option<&crate::crd::Version>) -> ApiResult<Value> {
     let m = &obj["metadata"];
     let mut meta = json!({});
     for f in [
@@ -67,17 +73,36 @@ fn to_scale(obj: &Value) -> Value {
         }
     }
     let mut status = json!({"replicas": obj["status"]["replicas"].as_i64().unwrap_or(0)});
-    let sel = selector_string(&obj["spec"]["selector"]);
+    let mut replicas = obj["spec"]["replicas"].as_i64().unwrap_or(0);
+    let sel = if let Some(v) = custom {
+        let path = v.scale["specReplicasPath"].as_str().unwrap_or("");
+        replicas = scale_path(obj, path)
+            .and_then(Value::as_i64)
+            .ok_or_else(|| {
+                ApiError::internal(format!("the spec replicas field {path} does not exist"))
+            })?;
+        status["replicas"] = json!(
+            scale_path(obj, v.scale["statusReplicasPath"].as_str().unwrap_or(""))
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
+        );
+        scale_path(obj, v.scale["labelSelectorPath"].as_str().unwrap_or(""))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned()
+    } else {
+        selector_string(&obj["spec"]["selector"])
+    };
     if !sel.is_empty() {
         status["selector"] = json!(sel);
     }
-    json!({
+    Ok(json!({
         "kind": "Scale",
         "apiVersion": "autoscaling/v1",
         "metadata": meta,
-        "spec": {"replicas": obj["spec"]["replicas"].as_i64().unwrap_or(0)},
+        "spec": {"replicas": replicas},
         "status": status,
-    })
+    }))
 }
 
 impl Api {
@@ -94,15 +119,25 @@ impl Api {
             .get(&key(ctx.r, ctx.ns(), &name))
             .map(|o| (*o.value).clone())
             .ok_or_else(|| ApiError::not_found(ctx.subject(&name)))?;
-        let mut old = to_scale(&current);
+        let mut old = to_scale(&current, ctx.custom)?;
         if verb == "get" {
             return Ok(HttpResponse::json(200, old));
         }
-        // The parent's owners of `spec.replicas` own the Scale's
-        // (`ScaleHandler`, ADR 0025).
+        // The parent's owners of its replicas field own the Scale's
+        // (`ScaleHandler`, ADR 0025): `spec.replicas`, or a custom
+        // resource's `specReplicasPath`.
+        let replicas_path: Vec<String> = ctx
+            .custom
+            .and_then(|v| v.scale["specReplicasPath"].as_str())
+            .unwrap_or(".spec.replicas")
+            .trim_start_matches('.')
+            .split('.')
+            .map(str::to_owned)
+            .collect();
         let parent_version = ctx.r.api_version();
         let parent_fields = current["metadata"]["managedFields"].clone();
-        let sub_fields = managed::scale_to_subresource(&parent_fields, &parent_version);
+        let sub_fields =
+            managed::scale_to_subresource(&parent_fields, &parent_version, &replicas_path);
         if !sub_fields.is_null() {
             old["metadata"]["managedFields"] = sub_fields;
         }
@@ -185,24 +220,31 @@ impl Api {
             ));
         }
         let mut obj = current;
-        obj["spec"]["replicas"] = json!(n);
+        let mut dest = &mut obj;
+        for k in &replicas_path {
+            dest = &mut dest[k.as_str()];
+        }
+        *dest = json!(n);
         let fields = managed::scale_to_parent(
             &parent_fields,
             &scale["metadata"]["managedFields"],
             &parent_version,
+            &replicas_path,
         );
         match fields {
             Value::Null => o::meta_mut(&mut obj).remove("managedFields"),
             f => o::meta_mut(&mut obj).insert("managedFields".into(), f),
         };
-        // The Scale's resourceVersion, if any, is the update's precondition.
-        match o::resource_version(&scale).filter(|s| !s.is_empty()) {
-            Some(rv) => o::meta_mut(&mut obj).insert("resourceVersion".into(), json!(rv)),
-            None => o::meta_mut(&mut obj).remove("resourceVersion"),
-        };
+        // The Scale's resourceVersion, if any, is the update's precondition;
+        // without one the stored object's stays, so custom resources (which
+        // refuse unconditional updates) still scale, as upstream.
+        if let Some(rv) = o::resource_version(&scale).filter(|s| !s.is_empty()) {
+            o::meta_mut(&mut obj).insert("resourceVersion".into(), json!(rv));
+        }
         let main = Ctx {
             cluster: ctx.cluster,
             r: ctx.r,
+            custom: ctx.custom,
             namespace: ctx.namespace.clone(),
             name: ctx.name.clone(),
             subresource: None,
@@ -211,7 +253,7 @@ impl Api {
         };
         let resp = self.update_value(&main, obj, Vec::new(), None, Fields::Keep)?;
         let stored = resp.value().unwrap_or_default();
-        Ok(HttpResponse::json(200, to_scale(&stored)))
+        Ok(HttpResponse::json(200, to_scale(&stored, ctx.custom)?))
     }
 }
 

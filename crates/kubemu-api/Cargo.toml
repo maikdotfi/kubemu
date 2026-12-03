@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+serde_json_path = { version = "0.7.2", default-features = false }
 kubemu-api-types.workspace = true
 kubemu-env.workspace = true
 kubemu-net.workspace = true

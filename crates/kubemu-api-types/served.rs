@@ -138,6 +138,15 @@ pub const SERVED: &[Served] = &[
         categories: &[],
         subresources: &[],
     },
+    Served {
+        group: "apiextensions.k8s.io",
+        version: "v1",
+        kind: "CustomResourceDefinition",
+        plural: "customresourcedefinitions",
+        short_names: &["crd", "crds"],
+        categories: &["api-extensions"],
+        subresources: &["status"],
+    },
     // T1 (M2).
     apps("ControllerRevision", "controllerrevisions", &[], &[]),
     apps("DaemonSet", "daemonsets", &["ds"], &["status"]),

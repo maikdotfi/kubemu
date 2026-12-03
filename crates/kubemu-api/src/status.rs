@@ -116,15 +116,21 @@ impl ApiError {
         )
     }
 
-    /// `Kind "name" is invalid: <causes>` (422).
+    /// `Kind.group "name" is invalid: <causes>` (422), the kind qualified
+    /// as `schema.GroupKind.String()` qualifies it.
     pub fn invalid(kind: &str, group: &str, name: &str, causes: Vec<Cause>) -> Self {
         let list: Vec<String> = causes
             .iter()
             .map(|c| format!("{}: {}", c.field, c.message))
             .collect();
+        let qualified = if group.is_empty() {
+            kind.to_owned()
+        } else {
+            format!("{kind}.{group}")
+        };
         let message = match list.as_slice() {
-            [one] => format!("{kind} {name:?} is invalid: {one}"),
-            many => format!("{kind} {name:?} is invalid: [{}]", many.join(", ")),
+            [one] => format!("{qualified} {name:?} is invalid: {one}"),
+            many => format!("{qualified} {name:?} is invalid: [{}]", many.join(", ")),
         };
         Self::new(422, "Invalid", message).with(Details {
             name: name.to_owned(),

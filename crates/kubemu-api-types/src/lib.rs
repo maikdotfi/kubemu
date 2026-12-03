@@ -9,7 +9,10 @@
 //!   patch metadata (`x-kubernetes-patch-*`, list types) for strategic merge
 //!   patch and the types for pruning and structural validation.
 //!
-//! Everything is static data: nothing is parsed at runtime.
+//! Installed custom resources share a traversal API with built-ins through [`SchemaRegistry`].
+
+mod registry;
+pub use registry::{CustomVersion, SchemaRegistry, SchemaType, SchemaView};
 
 mod generated {
     use super::*;
@@ -28,19 +31,31 @@ pub static OPENAPI_V2_PB: &[u8] = include_bytes!("../openapi-v2.pb");
 /// A served resource, as discovery reports it.
 #[derive(Debug)]
 pub struct ResourceInfo {
-    /// Empty for the core group.
-    pub group: &'static str,
-    pub version: &'static str,
-    pub kind: &'static str,
-    pub plural: &'static str,
-    pub singular: &'static str,
-    pub namespaced: bool,
-    pub short_names: &'static [&'static str],
-    pub categories: &'static [&'static str],
-    /// Sorted, as the apiserver lists them.
-    pub verbs: &'static [&'static str],
-    pub subresources: &'static [Subresource],
+    pub descriptor: ResourceDescriptor<'static>,
     pub schema: SchemaId,
+}
+
+impl std::ops::Deref for ResourceInfo {
+    type Target = ResourceDescriptor<'static>;
+    fn deref(&self) -> &Self::Target {
+        &self.descriptor
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ResourceDescriptor<'a> {
+    /// Empty for the core group.
+    pub group: &'a str,
+    pub version: &'a str,
+    pub kind: &'a str,
+    pub plural: &'a str,
+    pub singular: &'a str,
+    pub namespaced: bool,
+    pub short_names: &'a [&'a str],
+    pub categories: &'a [&'a str],
+    /// Sorted, as the apiserver lists them.
+    pub verbs: &'a [&'a str],
+    pub subresources: &'a [Subresource],
 }
 
 #[derive(Debug)]
@@ -49,7 +64,7 @@ pub struct Subresource {
     pub verbs: &'static [&'static str],
 }
 
-impl ResourceInfo {
+impl<'a> ResourceDescriptor<'a> {
     /// `v1` or `apps/v1`.
     pub fn api_version(&self) -> String {
         if self.group.is_empty() {
@@ -59,16 +74,18 @@ impl ResourceInfo {
         }
     }
 
-    pub fn schema(&self) -> Schema {
-        Schema(self.schema)
-    }
-
     pub fn has_verb(&self, verb: &str) -> bool {
         self.verbs.contains(&verb)
     }
 
-    pub fn subresource(&self, name: &str) -> Option<&'static Subresource> {
+    pub fn subresource(&self, name: &str) -> Option<&'a Subresource> {
         self.subresources.iter().find(|s| s.name == name)
+    }
+}
+
+impl ResourceInfo {
+    pub fn schema(&self) -> Schema {
+        Schema(self.schema)
     }
 }
 
@@ -142,6 +159,7 @@ pub struct Ext {
     pub map_type: Option<&'static str>,
     pub format: Option<&'static str>,
     pub preserve_unknown_fields: bool,
+    pub embedded_resource: bool,
     /// The field's `default`, as JSON text (from the v3 documents).
     pub default: Option<&'static str>,
 }
@@ -414,6 +432,7 @@ mod tests {
             paths,
             [
                 "api/v1",
+                "apis/apiextensions.k8s.io/v1",
                 "apis/apps/v1",
                 "apis/authorization.k8s.io/v1",
                 "apis/batch/v1",
