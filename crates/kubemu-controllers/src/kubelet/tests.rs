@@ -569,8 +569,8 @@ fn config_refs_gate_containers_and_updates_reach_files() {
     {
         let r = record.lock();
         assert_eq!(
-            r.containers[&env_uid]["c"]["env"],
-            json!([{"name": "K", "value": "v1"}])
+            r.containers[&env_uid]["c"]["env"][0],
+            json!({"name": "K", "value": "v1"})
         );
         let vs = &r.volumes[&vol_uid];
         assert_eq!(vs["s"].files["pw"].data, b"x");
@@ -610,8 +610,8 @@ fn config_refs_gate_containers_and_updates_reach_files() {
     let r = record.lock();
     assert_eq!(r.volumes[&vol_uid]["cm"].files["k"].data, b"v2");
     assert_eq!(
-        r.containers[&env_uid]["c"]["env"],
-        json!([{"name": "K", "value": "v1"}])
+        r.containers[&env_uid]["c"]["env"][0],
+        json!({"name": "K", "value": "v1"})
     );
 }
 

@@ -7,8 +7,9 @@
 //!
 //! Not resolved: `fileKeyRef` (reads a file the pod wrote; refused),
 //! `clusterTrustBundle` and `podCertificate` projections (refused), and
-//! Service environment variables (`enableServiceLinks`, which kubemu does
-//! not inject yet).
+//! Service environment variables other than the `kubernetes` Service's
+//! (`enableServiceLinks`; upstream sets the `kubernetes` Service's in every
+//! container, ADR 0027).
 
 use std::collections::BTreeMap;
 
@@ -275,11 +276,64 @@ fn find_container<'a>(pod: &'a Value, name: &str) -> Result<&'a Value, String> {
         .ok_or_else(|| format!("container {name} not found"))
 }
 
-/// Upstream `makeEnvironmentVariables` (without Service variables): the
-/// container's environment, sorted by name, or the error that becomes its
-/// `CreateContainerConfigError`.
+/// Upstream `envvars.FromServices` for one Service: `<NAME>_SERVICE_HOST`,
+/// `_SERVICE_PORT`, one `_SERVICE_PORT_<PORT NAME>` per named port, and the
+/// Docker-link `<NAME>_PORT*` variables. None for a headless Service.
+pub fn service_env(svc: &Value) -> Vec<(String, String)> {
+    let ip = svc["spec"]["clusterIP"].as_str().unwrap_or("");
+    if ip.is_empty() || ip == "None" {
+        return Vec::new();
+    }
+    let prefix = object::name(svc).to_ascii_uppercase().replace('-', "_");
+    let host = if ip.contains(':') {
+        format!("[{ip}]")
+    } else {
+        ip.to_owned()
+    };
+    let ports: Vec<&Value> = svc["spec"]["ports"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .collect();
+    let mut out = vec![(format!("{prefix}_SERVICE_HOST"), ip.to_owned())];
+    for (i, p) in ports.iter().enumerate() {
+        let port = p["port"].as_i64().unwrap_or(0);
+        if i == 0 {
+            out.push((format!("{prefix}_SERVICE_PORT"), port.to_string()));
+        }
+        if let Some(n) = p["name"].as_str().filter(|n| !n.is_empty()) {
+            let n = n.to_ascii_uppercase().replace('-', "_");
+            out.push((format!("{prefix}_SERVICE_PORT_{n}"), port.to_string()));
+        }
+    }
+    for (i, p) in ports.iter().enumerate() {
+        let port = p["port"].as_i64().unwrap_or(0);
+        let proto = p["protocol"].as_str().unwrap_or("TCP");
+        let url = format!("{}://{host}:{port}", proto.to_ascii_lowercase());
+        if i == 0 {
+            out.push((format!("{prefix}_PORT"), url.clone()));
+        }
+        let base = format!("{prefix}_PORT_{port}_{}", proto.to_ascii_uppercase());
+        out.push((format!("{base}_PROTO"), proto.to_ascii_lowercase()));
+        out.push((format!("{base}_PORT"), port.to_string()));
+        out.push((format!("{base}_ADDR"), ip.to_owned()));
+        out.push((base, url));
+    }
+    out
+}
+
+/// Upstream `makeEnvironmentVariables`, with the `kubernetes` Service's
+/// variables as the only Service ones: the container's environment, sorted
+/// by name, or the error that becomes its `CreateContainerConfigError`.
 pub fn container_env(cx: &PodContext<'_>, c: &Value) -> Result<Vec<(String, String)>, String> {
     let ns = object::namespace(cx.pod);
+    let service: BTreeMap<String, String> = cx
+        .view
+        .get(res("", "services"), "default", "kubernetes")
+        .map(service_env)
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
     let mut cache: BTreeMap<(&str, String), Option<Data>> = BTreeMap::new();
     let mut get = |plural: &'static str, name: &str| {
         cache
@@ -316,7 +370,7 @@ pub fn container_env(cx: &PodContext<'_>, c: &Value) -> Result<Vec<(String, Stri
         let value = e["value"].as_str().unwrap_or("");
         let vf = &e["valueFrom"];
         let v = if !value.is_empty() {
-            let lookup = |n: &str| env.get(n).cloned();
+            let lookup = |n: &str| env.get(n).or_else(|| service.get(n)).cloned();
             expand(value, &lookup)
         } else if vf.is_object() {
             if let Some(path) = vf["fieldRef"]["fieldPath"].as_str() {
@@ -364,6 +418,9 @@ pub fn container_env(cx: &PodContext<'_>, c: &Value) -> Result<Vec<(String, Stri
             String::new()
         };
         env.insert(name, v);
+    }
+    for (k, v) in service {
+        env.entry(k).or_insert(v);
     }
     Ok(env.into_iter().collect())
 }

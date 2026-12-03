@@ -25,6 +25,7 @@ mod crd_openapi;
 mod crd_openapi_pb;
 mod decode;
 mod discovery;
+pub mod eviction;
 mod http;
 mod managed;
 pub mod meta;
@@ -35,6 +36,7 @@ mod read;
 mod reviews;
 mod scale;
 mod selector;
+pub use selector::selector_matches;
 mod services;
 mod ssa_schema;
 mod status;
@@ -96,6 +98,9 @@ pub struct Api {
     pkis: BTreeMap<String, pki::Pki>,
     /// Each cluster's DNS domain, for the serving certificate's names.
     domain: String,
+    /// Where each served cluster's API server is reached from pods, set by
+    /// the shell serving it (ADR 0027); forks do not inherit it.
+    advertised: BTreeMap<String, std::net::SocketAddr>,
     /// Clusters created with default CIDRs so far.
     defaulted: usize,
 }
@@ -213,6 +218,7 @@ impl Api {
             networks: BTreeMap::new(),
             pkis: BTreeMap::new(),
             domain: "cluster.local".to_owned(),
+            advertised: BTreeMap::new(),
             defaulted: 0,
         }
     }
@@ -266,6 +272,10 @@ impl Api {
         for n in strategy::SYSTEM_NAMESPACES {
             let body = json!({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": n}});
             self.create_system(name, ns, None, &body);
+        }
+        for (r, obj) in bootstrap_rbac() {
+            let ns = object::namespace(obj);
+            self.create_system(name, r, (!ns.is_empty()).then_some(ns), obj);
         }
         let svc = resource("", "v1", "services").expect("services are served");
         self.create_system(name, svc, Some("default"), &kubernetes_service(&net));
@@ -343,6 +353,18 @@ impl Api {
         token::authenticate(p, cs, tok, &[], now)
             .map(|(u, _)| u)
             .map_err(|_| ApiError::unauthorized())
+    }
+
+    /// Sets the address the `kubernetes` Service's endpoints point at: the
+    /// API server's, as pods reach it (ADR 0027). The bootstrap controller
+    /// writes them.
+    pub fn advertise(&mut self, cluster: &str, addr: std::net::SocketAddr) {
+        self.advertised.insert(cluster.to_owned(), addr);
+    }
+
+    /// The address set by [`Api::advertise`].
+    pub fn advertised(&self, cluster: &str) -> Option<std::net::SocketAddr> {
+        self.advertised.get(cluster).copied()
     }
 
     /// A cluster's CIDRs.
@@ -810,6 +832,43 @@ pub fn kubernetes_service(net: &ClusterNetwork) -> Value {
             "clusterIP": net.service_cidr.first_host().to_string(),
             "ports": [{"name": "https", "port": 443, "protocol": "TCP", "targetPort": 6443}],
         },
+    })
+}
+
+/// Upstream's bootstrap RBAC policy (ADR 0027), as kube-apiserver's
+/// `rbac/bootstrap-roles` post-start hook creates it: the default
+/// ClusterRoles (`cluster-admin`, `admin`, `edit`, `view`, `system:*`,
+/// the controllers' roles), their bindings, and the Roles in `kube-system`
+/// and `kube-public`. Vendored from `bootstrappolicy/testdata`
+/// (`bootstrap-rbac/VERSION`); stored, not enforced.
+fn bootstrap_rbac() -> &'static [(&'static ResourceInfo, Value)] {
+    static OBJECTS: std::sync::OnceLock<Vec<(&'static ResourceInfo, Value)>> =
+        std::sync::OnceLock::new();
+    OBJECTS.get_or_init(|| {
+        let files = [
+            include_str!("../bootstrap-rbac/cluster-roles.yaml"),
+            include_str!("../bootstrap-rbac/cluster-role-bindings.yaml"),
+            include_str!("../bootstrap-rbac/controller-roles.yaml"),
+            include_str!("../bootstrap-rbac/controller-role-bindings.yaml"),
+            include_str!("../bootstrap-rbac/namespace-roles.yaml"),
+            include_str!("../bootstrap-rbac/namespace-role-bindings.yaml"),
+        ];
+        let mut out = Vec::new();
+        for f in files {
+            let list = yaml::to_json(f.as_bytes()).expect("vendored RBAC is valid YAML");
+            for obj in list["items"].as_array().expect("a List").iter() {
+                let plural = match obj["kind"].as_str() {
+                    Some("ClusterRole") => "clusterroles",
+                    Some("ClusterRoleBinding") => "clusterrolebindings",
+                    Some("Role") => "roles",
+                    Some("RoleBinding") => "rolebindings",
+                    k => panic!("unexpected kind {k:?} in the bootstrap RBAC policy"),
+                };
+                let r = resource("rbac.authorization.k8s.io", "v1", plural).expect("served");
+                out.push((r, obj.clone()));
+            }
+        }
+        out
     })
 }
 

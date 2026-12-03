@@ -2,6 +2,7 @@
 # Real pods (README §12.3 step 5, ADR 0016, 0017): `kubemu up --executor real`
 # runs busybox pods as containers. Run as root after building as the user:
 #   cargo build -q -p kubemu-cli
+#   (cd testing/informer-go && CGO_ENABLED=0 go build -o ../../target/incluster ./incluster)
 #   sudo -E KUBECTL="$(mise which kubectl)" scripts/real-pod-check.sh
 # Checks: a run-to-completion pod goes Running, Ready (exec probe), then
 # Succeeded with its output in a CRI log; a failing one reports its exit
@@ -26,7 +27,10 @@
 # while a running kubemu's stay; and nothing (mounts, pod dirs, cgroups,
 # links) is left after the pods are deleted and after shutdown. Ingress (README §12.3 step 8, ADR 0022): a request through the
 # ingress host port reaches a real pod by host, by path, and over TLS
-# with the certificate from a Secret.
+# with the certificate from a Secret. In-cluster API access (README §12.3
+# step 3, ADR 0027): the kubernetes Service's endpoints are the bridge
+# gateway, and a client-go program in a pod lists, watches and holds a
+# leader-election Lease through it over HTTPS, and a forged token gets 401.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/compat.sh
@@ -37,6 +41,10 @@ if [[ $(id -u) != 0 ]]; then
 fi
 KUBECTL=${KUBECTL:-kubectl}
 KUBEMU=${KUBEMU:-target/debug/kubemu}
+# The in-cluster client, built static as the user:
+#   (cd testing/informer-go && CGO_ENABLED=0 go build -o ../../target/incluster ./incluster)
+INCLUSTER=${INCLUSTER:-target/incluster}
+[ -x "$INCLUSTER" ] || { echo "build the in-cluster client first: $INCLUSTER" >&2; exit 1; }
 IMAGE=ghcr.io/containerd/busybox:1.36
 work=$(mktemp -d)
 state="$work/state"
@@ -73,6 +81,32 @@ for _ in $(seq 100); do grep -q serving "$log" && break; sleep 0.1; done
 grep -q serving "$log" || { cat "$log"; exit 1; }
 
 k() { "$KUBECTL" "$@"; }
+# oci_layout <dir> <name> <file>: an OCI image layout named <name> whose one
+# layer holds <file> at / as its entrypoint, for `kubemu image load`.
+oci_layout() {
+  local dir=$1 name=$2 file=$3 base arch diff layer cfg man
+  base=$(basename "$file")
+  case $(uname -m) in aarch64) arch=arm64 ;; *) arch=amd64 ;; esac
+  mkdir -p "$dir/blobs/sha256" "$dir/root"
+  cp "$file" "$dir/root/$base"
+  tar -C "$dir/root" --owner=0 --group=0 --numeric-owner -cf "$dir/layer.tar" "$base"
+  diff=$(sha256sum "$dir/layer.tar" | cut -d' ' -f1)
+  gzip -n "$dir/layer.tar"
+  layer=$(sha256sum "$dir/layer.tar.gz" | cut -d' ' -f1)
+  mv "$dir/layer.tar.gz" "$dir/blobs/sha256/$layer"
+  printf '{"architecture":"%s","os":"linux","config":{"Entrypoint":["/%s"]},"rootfs":{"type":"layers","diff_ids":["sha256:%s"]}}' \
+    "$arch" "$base" "$diff" >"$dir/config.json"
+  cfg=$(sha256sum "$dir/config.json" | cut -d' ' -f1)
+  printf '{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:%s","size":%s},"layers":[{"mediaType":"application/vnd.oci.image.layer.v1.tar+gzip","digest":"sha256:%s","size":%s}]}' \
+    "$cfg" "$(stat -c %s "$dir/config.json")" "$layer" "$(stat -c %s "$dir/blobs/sha256/$layer")" >"$dir/manifest.json"
+  mv "$dir/config.json" "$dir/blobs/sha256/$cfg"
+  man=$(sha256sum "$dir/manifest.json" | cut -d' ' -f1)
+  printf '{"schemaVersion":2,"manifests":[{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"sha256:%s","size":%s,"annotations":{"io.containerd.image.name":"%s"}}]}' \
+    "$man" "$(stat -c %s "$dir/manifest.json")" "$name" >"$dir/index.json"
+  mv "$dir/manifest.json" "$dir/blobs/sha256/$man"
+  echo '{"imageLayoutVersion":"1.0.0"}' >"$dir/oci-layout"
+  rm -rf "$dir/root"
+}
 fail() { echo "REAL POD FAIL: $*"; cat "$log"; k get pods -o yaml || true; exit 1; }
 expect() { [ "$1" = "$2" ] || fail "$3: got '$1', want '$2'"; }
 # wait_for <seconds> <description> <command...>: until the command succeeds.
@@ -523,6 +557,26 @@ wait_for 60 "the loaded image's pod Succeeded" is loaded '{.status.phase}' Succe
 expect "$(jp loaded '{.status.containerStatuses[0].imageID}')" "local.test/app@$digest" "loaded imageID"
 k delete pod loaded --wait=true --timeout=30s >/dev/null
 
+compat_scenario real-in-cluster-client
+# In-cluster API access (README §12.3 step 3, ADR 0027): a static client-go
+# program (testing/informer-go/incluster), loaded as a one-layer image,
+# reaches the API server through the kubernetes Service over HTTPS with its
+# ServiceAccount token and the CA from kube-root-ca.crt, lists and watches,
+# holds a leader-election Lease, and gets 401 with a forged token.
+gateway=$(sed -n 's/.*gateway and cluster DNS \([0-9.]*\),.*/\1/p' "$log")
+expect "$(k get endpoints kubernetes -o jsonpath='{.subsets[0].addresses[0].ip}:{.subsets[0].ports[0].port}')" \
+  "$gateway:6443" "the kubernetes Service's endpoints"
+oci_layout "$work/incluster-oci" local.test/incluster:dev "$INCLUSTER"
+tar -C "$work/incluster-oci" -c . | "$KUBEMU" image load --state-dir "$state" - >/dev/null ||
+  fail "image load of the in-cluster client"
+k run incluster --image=local.test/incluster:dev --image-pull-policy=Never --restart=Never >/dev/null
+finished() { [[ $(jp incluster '{.status.phase}') =~ ^(Succeeded|Failed)$ ]]; }
+wait_for 120 "the in-cluster client to finish" finished
+out=$(k logs incluster)
+[ "$(jp incluster '{.status.phase}')" = Succeeded ] && grep -q '^incluster: ok$' <<<"$out" ||
+  fail "in-cluster client: $out"
+k delete pod incluster --wait=true --timeout=30s >/dev/null
+
 compat_scenario real-killed-kubemu-sweep
 # A kubemu and its zygote killed with SIGKILL leave a running container,
 # its pod dir, mounts and cgroup; the next kubemu in that state dir
@@ -585,4 +639,4 @@ no_links() { ! ip -o link show | grep -q "kmu${pid}[: v@]"; }
 wait_for 10 "links kmu$pid* removed after shutdown" no_links
 zygote_gone() { [ ! -d "/proc/$zpid" ]; }
 wait_for 10 "the zygote to exit after shutdown" zygote_gone
-echo "real pod check passed: run to completion, exit codes, logs, kubectl logs/exec/attach/port-forward, probes, emptyDir, config env and volumes with updates, tokens, SIGKILL after grace, pod IPs, Service by DNS and cluster IP, NodePort, ingress by host, path and TLS, image pull secrets, image load from stdin, concurrent kubemus, a SIGKILLed kubemu swept, cleanup"
+echo "real pod check passed: run to completion, exit codes, logs, kubectl logs/exec/attach/port-forward, probes, emptyDir, config env and volumes with updates, tokens, SIGKILL after grace, pod IPs, Service by DNS and cluster IP, NodePort, ingress by host, path and TLS, image pull secrets, image load from stdin, in-cluster client-go over the kubernetes Service, concurrent kubemus, a SIGKILLed kubemu swept, cleanup"

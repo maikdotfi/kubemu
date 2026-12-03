@@ -19,6 +19,11 @@
 //!   `team` namespace is deleted and recreated; Deployments are created
 //!   (random strategies and history limits), rolled, scaled through
 //!   `/scale` and deleted with every propagation policy;
+//! - ServiceAccount tokens are minted (some bound to pods) and sent as
+//!   bearer tokens and to TokenReview, as they are, forged, or to another
+//!   cluster; PodDisruptionBudgets come and go over the Deployments' pods,
+//!   which are evicted at random; three leader-election candidates contend
+//!   for a Lease from stale copies (ADR 0027);
 //! - the built-in controllers (`kubemu-controllers`, `kubemu-scheduler`)
 //!   are actors too, stepped one at a time between client requests.
 //!
@@ -33,7 +38,12 @@
 //! Running, Endpoints list exactly the ready pods, every Deployment is
 //! rolled out (observed, and all its replicas updated, ready and
 //! available), every ReplicaSet controls exactly its replicas, and no pod
-//! made from a template is left without its controller.
+//! made from a template is left without its controller, every
+//! PodDisruptionBudget's status is current, the `kubernetes` Service's
+//! endpoints point at the advertised address, and the aggregated
+//! ClusterRoles hold their parts. Throughout: tokens authenticate exactly
+//! while valid, evictions never take more disruptions than a budget
+//! allows, and Lease writes from stale copies are refused.
 
 pub mod fixture;
 
@@ -88,6 +98,12 @@ fn network(i: u8) -> ClusterNetwork {
         c(format!("10.{}.0.0/29", 128 + i)),
     )
     .expect("disjoint")
+}
+
+/// Where root cluster `i`'s API server is advertised for the `kubernetes`
+/// Service's endpoints (ADR 0027); forks advertise nothing.
+fn advertised(i: u8) -> std::net::SocketAddr {
+    std::net::SocketAddr::from(([192, 0, 2, 1 + i], 6443))
 }
 
 /// A cluster's (fake) volume root: the core never touches it.
@@ -219,6 +235,11 @@ struct Sim<'a> {
     restarts: BTreeMap<(String, String, String), i64>,
     /// Each cluster's kubelet executors' records.
     records: BTreeMap<String, Vec<SimRecord>>,
+    /// ServiceAccount tokens minted so far (the latest 16).
+    tokens: Vec<Minted>,
+    /// Each leader-election candidate's last copy of its Lease, by
+    /// (cluster, namespace, candidate); null when it saw none.
+    leases: BTreeMap<(String, String, String), Value>,
 }
 
 impl Sim<'_> {
@@ -375,6 +396,8 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         step: 0,
         restarts: BTreeMap::new(),
         records: BTreeMap::new(),
+        tokens: Vec::new(),
+        leases: BTreeMap::new(),
     };
     let mut informers: BTreeMap<String, Informer> = BTreeMap::new();
     let mut pagers: BTreeMap<String, Pager> = BTreeMap::new();
@@ -382,6 +405,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
     let mut tables: BTreeMap<String, Applied> = BTreeMap::new();
     for (i, c) in CLUSTERS.into_iter().enumerate() {
         sim.api.add_cluster_with(c, network(i as u8));
+        sim.api.advertise(c, advertised(i as u8));
         let (m, t, rec) = controllers(&simenv, &sim.api, c);
         managers.insert(c.to_owned(), m);
         tables.insert(c.to_owned(), t);
@@ -409,7 +433,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         let path = format!("{}/{name}", cms(ns));
         let faults_before = faults.injected().len();
 
-        let what = match rng.below(42) {
+        let what = match rng.below(48) {
             0..=4 => {
                 let mut body =
                     json!({"metadata": {"name": name}, "data": {"v": rng.next_u64().to_string()}});
@@ -688,6 +712,9 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
             39 if rng.chance(0.5) => storage_client(&mut sim, c, ns),
             39 => ingress_client(&mut sim, c, ns),
             40..=41 => apply_client(&mut sim, c, ns),
+            42..=43 => auth_client(&mut sim, c, ns),
+            44..=45 => pdb_client(&mut sim, c, ns),
+            46..=47 => lease_client(&mut sim, c, ns),
             30..=33 => {
                 let m = managers.get_mut(c).expect("manager exists");
                 let i = rng.below(m.len() as u64) as usize;
@@ -850,6 +877,392 @@ fn deployment_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
             format!("delete deployment {ns}/{name} {policy} -> {s}")
         }
     }
+}
+
+/// A token a client minted: the cluster it came from and the JWT.
+type Minted = (String, String);
+
+/// The fork lineage a cluster belongs to: forks share their root's keys
+/// (ADR 0027).
+fn root_of(c: &str) -> &str {
+    c.split('.').next().unwrap_or(c)
+}
+
+fn now_secs(sim: &Sim<'_>) -> u64 {
+    sim.api.env().clock.wall().0 / 1_000_000_000
+}
+
+/// Whether `token`, minted in `from`, should authenticate in `c` now, as
+/// upstream's validator decides: same keys, unexpired (60 s leeway), its
+/// ServiceAccount and bound pod still there with the same UIDs. `None`
+/// when the answer depends on a boundary second or a pod mid-deletion.
+fn token_should_work(sim: &Sim<'_>, c: &str, from: &str, token: &str) -> Option<bool> {
+    if root_of(c) != root_of(from) {
+        return Some(false);
+    }
+    let claims = kubemu_api::token::claims(token)?;
+    let k8s = &claims["kubernetes.io"];
+    let ns = k8s["namespace"].as_str().unwrap_or("");
+    let exp = claims["exp"].as_u64().unwrap_or(0) + 60;
+    let now = now_secs(sim);
+    if now.abs_diff(exp) <= 1 {
+        return None;
+    }
+    if now > exp {
+        return Some(false);
+    }
+    let cs = sim.api.store().cluster(c).ok()?;
+    let get = |plural: &str, name: &str| {
+        let r = kubemu_controllers::res("", plural);
+        cs.get(&object::key(r, ns, name))
+            .map(|o| (*o.value).clone())
+    };
+    let sa = &k8s["serviceaccount"];
+    let sa_ok = get("serviceaccounts", sa["name"].as_str().unwrap_or(""))
+        .is_some_and(|o| object::uid(&o) == sa["uid"].as_str());
+    if !sa_ok {
+        return Some(false);
+    }
+    let pod = &k8s["pod"];
+    if pod.is_null() {
+        return Some(true);
+    }
+    match get("pods", pod["name"].as_str().unwrap_or("")) {
+        Some(p) if object::uid(&p) == pod["uid"].as_str() => {
+            if object::is_deleting(&p) {
+                None
+            } else {
+                Some(true)
+            }
+        }
+        _ => Some(false),
+    }
+}
+
+/// ServiceAccount tokens (ADR 0027): minted through TokenRequest, some
+/// bound to a pod, then sent as they are, forged, or to another cluster,
+/// as a bearer token and to TokenReview. Invariant: a token authenticates
+/// exactly when [`token_should_work`] says so; a forged one never does.
+fn auth_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
+    if sim.tokens.is_empty() || sim.rng.chance(0.3) {
+        let mut spec = json!({"expirationSeconds": 600 + sim.rng.below(600)});
+        let pods = sim
+            .call(
+                c,
+                HttpRequest::new("GET", &format!("/api/v1/namespaces/{ns}/pods")),
+                &[200],
+            )
+            .1;
+        let pods = pods["items"].as_array().cloned().unwrap_or_default();
+        if !pods.is_empty() && sim.rng.chance(0.5) {
+            let p = &pods[sim.rng.below(pods.len() as u64) as usize];
+            spec["boundObjectRef"] = json!({"kind": "Pod", "apiVersion": "v1",
+                "name": object::name(p), "uid": object::uid(p)});
+        }
+        let body =
+            json!({"apiVersion": "authentication.k8s.io/v1", "kind": "TokenRequest", "spec": spec});
+        let path = format!("/api/v1/namespaces/{ns}/serviceaccounts/default/token");
+        let (s, v) = sim.call(
+            c,
+            HttpRequest::new("POST", &path).json(&body),
+            &[201, 403, 404, 409],
+        );
+        if let Some(t) = v["status"]["token"].as_str() {
+            if sim.tokens.len() >= 16 {
+                sim.tokens.remove(0);
+            }
+            sim.tokens.push((c.to_owned(), t.to_owned()));
+        }
+        return format!("mint token {ns}/default -> {s}");
+    }
+    let (from, mut token) = sim.tokens[sim.rng.below(sim.tokens.len() as u64) as usize].clone();
+    let forged = sim.rng.chance(0.25);
+    if forged {
+        // Another signature: a flipped character in its last part, not
+        // the very last, whose low bits are padding a decoder ignores.
+        let i = token.len() - 2 - sim.rng.below(10) as usize;
+        let ch = if token.as_bytes()[i] == b'A' {
+            "B"
+        } else {
+            "A"
+        };
+        token.replace_range(i..=i, ch);
+    }
+    let want = if forged {
+        Some(false)
+    } else {
+        token_should_work(sim, c, &from, &token)
+    };
+    if sim.rng.chance(0.5) {
+        let req = HttpRequest {
+            authorization: Some(format!("Bearer {token}")),
+            ..HttpRequest::new("GET", &format!("/api/v1/namespaces/{ns}/configmaps"))
+        };
+        let ok: &[u16] = match want {
+            Some(true) => &[200],
+            Some(false) => &[401],
+            None => &[200, 401],
+        };
+        let (s, _) = sim.call(c, req, ok);
+        format!("request with a token from {from} (forged {forged}) -> {s}")
+    } else {
+        let body = json!({"apiVersion": "authentication.k8s.io/v1", "kind": "TokenReview", "spec": {"token": token}});
+        let req =
+            HttpRequest::new("POST", "/apis/authentication.k8s.io/v1/tokenreviews").json(&body);
+        let (s, v) = sim.call(c, req, &[201]);
+        let got = v["status"]["authenticated"] == true;
+        if want.is_some_and(|w| w != got) {
+            sim.violations.push(format!(
+                "step {}: {c} TokenReview of a token from {from} (forged {forged}) answered authenticated={got}: {}",
+                sim.step, v["status"]
+            ));
+        }
+        format!("review a token from {from} (forged {forged}) -> {s} {got}")
+    }
+}
+
+/// Budgets over the Deployments' pods (one per Deployment, and one over
+/// every `app: web` pod, so a pod may have two) and evictions of random
+/// pods. Invariant: each eviction gets what upstream's rules give for the
+/// state it met: never more disruptions than `disruptionsAllowed` (ADR
+/// 0027).
+fn pdb_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
+    let coll = format!("/apis/policy/v1/namespaces/{ns}/poddisruptionbudgets");
+    let pods_path = format!("/api/v1/namespaces/{ns}/pods");
+    match sim.rng.below(6) {
+        0 | 1 => {
+            let (name, selector) = if sim.rng.chance(0.25) {
+                ("pdb-web".to_owned(), json!({"matchLabels": {"app": "web"}}))
+            } else {
+                let d = sim.pick(&DEPLOYMENTS);
+                (format!("pdb-{d}"), json!({"matchLabels": {"deploy": d}}))
+            };
+            let mut spec = json!({"selector": selector});
+            match sim.rng.below(4) {
+                0 => spec["minAvailable"] = json!(sim.rng.below(3)),
+                1 => spec["minAvailable"] = json!("50%"),
+                2 => spec["maxUnavailable"] = json!(1),
+                _ => spec["maxUnavailable"] = json!("50%"),
+            }
+            if sim.rng.chance(0.3) {
+                spec["unhealthyPodEvictionPolicy"] =
+                    json!(sim.pick(&["IfHealthyBudget", "AlwaysAllow"]));
+            }
+            let body = json!({"metadata": {"name": name}, "spec": spec});
+            let (s, _) = sim.call(c, HttpRequest::new("POST", &coll).json(&body), CREATE_OK);
+            format!("create pdb {ns}/{name} -> {s}")
+        }
+        2 => {
+            let name = sim.pick(&["pdb-app-0", "pdb-app-1", "pdb-web"]);
+            let (s, _) = sim.call(
+                c,
+                HttpRequest::new("DELETE", &format!("{coll}/{name}")),
+                &[200, 404],
+            );
+            format!("delete pdb {ns}/{name} -> {s}")
+        }
+        _ => {
+            let pods = sim.call(c, HttpRequest::new("GET", &pods_path), &[200]).1;
+            let pods = pods["items"].as_array().cloned().unwrap_or_default();
+            if pods.is_empty() {
+                return format!("evict in {ns} -> no pods");
+            }
+            let pod = pods[sim.rng.below(pods.len() as u64) as usize].clone();
+            let name = object::name(&pod).to_owned();
+            let budgets: Vec<Value> =
+                sim.call(c, HttpRequest::new("GET", &coll), &[200]).1["items"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|b| {
+                        kubemu_api::selector_matches(
+                            &b["spec"]["selector"],
+                            object::labels(&pod).and_then(Value::as_object),
+                        )
+                    })
+                    .collect();
+            let phase = pod["status"]["phase"].as_str().unwrap_or("");
+            let ready = pod["status"]["conditions"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|c| c["type"] == "Ready" && c["status"] == "True");
+            let int = |v: &Value| v.as_i64().unwrap_or(0);
+            // (status, Status.status, the budget it must take one from)
+            let (want, failure, decrement) = if matches!(phase, "Pending" | "Succeeded" | "Failed")
+                || object::is_deleting(&pod)
+            {
+                (201, false, None)
+            } else if budgets.len() > 1 {
+                (201, true, None)
+            } else if let Some(b) = budgets.first() {
+                let st = &b["status"];
+                let (h, d) = (int(&st["currentHealthy"]), int(&st["desiredHealthy"]));
+                if !ready
+                    && (b["spec"]["unhealthyPodEvictionPolicy"] == "AlwaysAllow"
+                        || (h >= d && d > 0))
+                {
+                    (201, false, None)
+                } else if int(&st["observedGeneration"]) < int(&b["metadata"]["generation"])
+                    || int(&st["disruptionsAllowed"]) <= 0
+                {
+                    (429, false, None)
+                } else {
+                    (
+                        201,
+                        false,
+                        Some((object::name(b).to_owned(), int(&st["disruptionsAllowed"]))),
+                    )
+                }
+            } else {
+                (201, false, None)
+            };
+            let body =
+                json!({"apiVersion": "policy/v1", "kind": "Eviction", "metadata": {"name": name}});
+            let req = HttpRequest::new("POST", &format!("{pods_path}/{name}/eviction")).json(&body);
+            let (s, v) = sim.call(c, req, &[want]);
+            let got_failure = v["status"] == "Failure";
+            if s == 201 && got_failure != failure {
+                sim.violations.push(format!(
+                    "step {}: {c} eviction of {ns}/{name} answered {v}, want failure={failure}",
+                    sim.step
+                ));
+            }
+            if s == 201 && !failure {
+                let (gs, after) = sim.call(
+                    c,
+                    HttpRequest::new("GET", &format!("{pods_path}/{name}")),
+                    &[200, 404],
+                );
+                if gs == 200 && !object::is_deleting(&after) {
+                    sim.violations.push(format!(
+                        "step {}: {c} evicted pod {ns}/{name} is not being deleted",
+                        sim.step
+                    ));
+                }
+            }
+            if let (201, Some((b, before))) = (s, decrement) {
+                let (_, after) =
+                    sim.call(c, HttpRequest::new("GET", &format!("{coll}/{b}")), &[200]);
+                let st = &after["status"];
+                if int(&st["disruptionsAllowed"]) != before - 1
+                    || !st["disruptedPods"][&name].is_string()
+                {
+                    sim.violations.push(format!("step {}: {c} eviction of {ns}/{name} did not take a disruption from {b}: {st}", sim.step));
+                }
+            }
+            format!("evict pod {ns}/{name} -> {s}")
+        }
+    }
+}
+
+/// Leader-election candidates.
+const CANDIDATES: [&str; 3] = ["cand-a", "cand-b", "cand-c"];
+
+/// RFC 3339 with microseconds, as a Lease's `MicroTime`s.
+fn micro_time(sim: &Sim<'_>) -> String {
+    let ns = sim.api.env().clock.wall().0;
+    let s = kubemu_api::meta::rfc3339(ns / 1_000_000_000);
+    format!(
+        "{}.{:06}Z",
+        s.trim_end_matches('Z'),
+        (ns % 1_000_000_000) / 1000
+    )
+}
+
+/// Leader election as client-go's `LeaseLock` does it: three candidates
+/// contend for one Lease per namespace, each acting on the copy it read
+/// last, often a stale one. Invariants: a write from a stale copy is
+/// refused (409) and one from the current copy succeeds; a candidate
+/// takes over only an expired lease, and the holder changes only with
+/// `leaseTransitions` + 1.
+fn lease_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
+    let me = sim.pick(&CANDIDATES);
+    let coll = format!("/apis/coordination.k8s.io/v1/namespaces/{ns}/leases");
+    let one = format!("{coll}/leader");
+    let key = (c.to_owned(), ns.to_owned(), me.to_owned());
+    if sim.rng.chance(0.4) || !sim.leases.contains_key(&key) {
+        let (s, v) = sim.call(c, HttpRequest::new("GET", &one), &[200, 404]);
+        sim.leases
+            .insert(key, if s == 200 { v } else { Value::Null });
+        return format!("{me} reads lease {ns}/leader -> {s}");
+    }
+    let copy = sim.leases[&key].clone();
+    let (gs, current) = sim.call(c, HttpRequest::new("GET", &one), &[200, 404]);
+    let current = if gs == 200 { current } else { Value::Null };
+    let now = micro_time(sim);
+    let now_s = now_secs(sim);
+    if copy.is_null() {
+        let body = json!({"metadata": {"name": "leader"}, "spec": {"holderIdentity": me,
+            "leaseDurationSeconds": 15, "acquireTime": now, "renewTime": now, "leaseTransitions": 0}});
+        // A terminating namespace refuses creates (403) before the store
+        // could answer 409.
+        let want: &[u16] = if current.is_object() {
+            &[403, 409]
+        } else {
+            &[201, 403, 404]
+        };
+        let (s, v) = sim.call(c, HttpRequest::new("POST", &coll).json(&body), want);
+        sim.leases
+            .insert(key, if s == 201 { v } else { Value::Null });
+        return format!("{me} creates lease {ns}/leader -> {s}");
+    }
+    let spec = &copy["spec"];
+    let holder = spec["holderIdentity"].as_str().unwrap_or("");
+    let renewed = spec["renewTime"]
+        .as_str()
+        .and_then(kubemu_api::meta::parse_rfc3339)
+        .unwrap_or(0);
+    let expired = renewed + spec["leaseDurationSeconds"].as_u64().unwrap_or(0) < now_s;
+    let mut next = copy.clone();
+    let what = if holder == me {
+        next["spec"]["renewTime"] = json!(now);
+        "renews"
+    } else if expired {
+        next["spec"]["holderIdentity"] = json!(me);
+        next["spec"]["acquireTime"] = json!(now);
+        next["spec"]["renewTime"] = json!(now);
+        next["spec"]["leaseTransitions"] =
+            json!(spec["leaseTransitions"].as_i64().unwrap_or(0) + 1);
+        "takes over"
+    } else {
+        return format!("{me} waits for lease {ns}/leader held by {holder}");
+    };
+    let fresh = current.is_object()
+        && current["metadata"]["resourceVersion"] == copy["metadata"]["resourceVersion"];
+    // A PUT to a deleted Lease is a create-on-update: 409 for its stale
+    // resourceVersion, or 403 in a terminating namespace.
+    let want: &[u16] = if fresh {
+        &[200]
+    } else if current.is_object() {
+        &[409]
+    } else {
+        &[403, 404, 409]
+    };
+    let (s, v) = sim.call(c, HttpRequest::new("PUT", &one).json(&next), want);
+    if s == 200 {
+        let before = &current["spec"];
+        let changed = before["holderIdentity"] != v["spec"]["holderIdentity"];
+        let t = |x: &Value| x["leaseTransitions"].as_i64().unwrap_or(0);
+        if changed && t(&v["spec"]) != t(before) + 1 {
+            sim.violations.push(format!(
+                "step {}: {c} lease {ns}/leader changed holder without a transition: {}",
+                sim.step, v["spec"]
+            ));
+        }
+        sim.leases.insert(key, v);
+    } else {
+        sim.leases.insert(
+            key,
+            if current.is_object() {
+                current
+            } else {
+                Value::Null
+            },
+        );
+    }
+    format!("{me} {what} lease {ns}/leader -> {s}")
 }
 
 /// Field managers that server-side apply (ADR 0025).
@@ -2190,6 +2603,71 @@ fn check_settled(sim: &mut Sim<'_>, c: &str) {
                 object::name(p)
             ));
         }
+    }
+    // Budgets (ADR 0027): synced, counting the Ready pods they select,
+    // with the disruptions upstream would allow and no pending evictions.
+    let int = |v: &Value| v.as_i64().unwrap_or(0);
+    for b in of(&all, "poddisruptionbudgets") {
+        let st = &b["status"];
+        let ns = object::namespace(b);
+        let healthy = of(&all, "pods")
+            .filter(|p| object::namespace(p) == ns && !object::is_deleting(p))
+            .filter(|p| {
+                kubemu_api::selector_matches(
+                    &b["spec"]["selector"],
+                    object::labels(p).and_then(Value::as_object),
+                )
+            })
+            .filter(|p| {
+                p["status"]["conditions"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|c| c["type"] == "Ready" && c["status"] == "True")
+            })
+            .count() as i64;
+        let allowed = if int(&st["expectedPods"]) <= 0 {
+            0
+        } else {
+            (healthy - int(&st["desiredHealthy"])).max(0)
+        };
+        if st["observedGeneration"] != b["metadata"]["generation"]
+            || int(&st["currentHealthy"]) != healthy
+            || int(&st["disruptionsAllowed"]) != allowed
+            || st["disruptedPods"]
+                .as_object()
+                .is_some_and(|m| !m.is_empty())
+        {
+            bad.push(format!(
+                "pdb {ns}/{} has {healthy} healthy pods, {allowed} disruptions allowed: {st}",
+                object::name(b)
+            ));
+        }
+    }
+    // The kubernetes Service's endpoints point at the advertised address.
+    if let Some(addr) = sim.api.advertised(c) {
+        let ep = of(&all, "endpoints")
+            .find(|e| object::namespace(e) == "default" && object::name(e) == "kubernetes");
+        let ip = ep.map(|e| &e["subsets"][0]["addresses"][0]["ip"]);
+        if ip.and_then(Value::as_str) != Some(addr.ip().to_string().as_str()) {
+            bad.push(format!(
+                "endpoints default/kubernetes are {ip:?}, want {addr}"
+            ));
+        }
+    }
+    // Aggregated ClusterRoles: view within edit within admin.
+    let rules = |n: &str| -> Vec<Value> {
+        of(&all, "clusterroles")
+            .find(|r| object::name(r) == n)
+            .and_then(|r| r["rules"].as_array().cloned())
+            .unwrap_or_default()
+    };
+    let (view, edit, admin) = (rules("view"), rules("edit"), rules("admin"));
+    if view.is_empty()
+        || !view.iter().all(|r| edit.contains(r))
+        || !edit.iter().all(|r| admin.contains(r))
+    {
+        bad.push("clusterroles view, edit and admin are not aggregated".to_owned());
     }
     for b in bad {
         sim.violations.push(format!("{c} settled: {b}"));

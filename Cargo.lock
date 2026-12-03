@@ -1215,8 +1215,11 @@ dependencies = [
  "kubemu-controllers",
  "kubemu-env",
  "kubemu-env-real",
+ "rustls",
+ "rustls-pki-types",
  "serde_json",
  "tokio",
+ "tokio-rustls",
  "tokio-tungstenite",
 ]
 
@@ -1243,6 +1246,7 @@ dependencies = [
  "kubemu-image",
  "kubemu-runtime",
  "kubemu-scheduler",
+ "serde_json",
  "tokio",
 ]
 

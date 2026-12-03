@@ -34,40 +34,7 @@ pub fn controller_ref(owner: &Value, r: &ResourceInfo) -> Value {
     })
 }
 
-/// A `metav1.LabelSelector` against labels: none matches nothing, `{}`
-/// matches everything.
-pub fn selector_matches(sel: &Value, labels: Option<&Map<String, Value>>) -> bool {
-    if !sel.is_object() {
-        return false;
-    }
-    let empty = Map::new();
-    let l = labels.unwrap_or(&empty);
-    let by_labels = sel["matchLabels"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .all(|(k, v)| l.get(k) == Some(v));
-    let by_exprs = sel["matchExpressions"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .all(|e| {
-            let k = e["key"].as_str().unwrap_or("");
-            let has = |v: &Value| {
-                e["values"]
-                    .as_array()
-                    .is_some_and(|vs| vs.iter().any(|x| x == v))
-            };
-            match e["operator"].as_str().unwrap_or("") {
-                "In" => l.get(k).is_some_and(has),
-                "NotIn" => !l.get(k).is_some_and(has),
-                "Exists" => l.contains_key(k),
-                "DoesNotExist" => !l.contains_key(k),
-                _ => false,
-            }
-        });
-    by_labels && by_exprs
-}
+pub use kubemu_api::selector_matches;
 
 pub fn labels_of(obj: &Value) -> Option<&Map<String, Value>> {
     object::labels(obj).and_then(Value::as_object)

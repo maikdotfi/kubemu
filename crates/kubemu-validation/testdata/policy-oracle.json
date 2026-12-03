@@ -1,0 +1,344 @@
+[
+ {
+  "name": "lease_spec",
+  "group": "coordination.k8s.io",
+  "plural": "leases",
+  "object": {
+   "apiVersion": "coordination.k8s.io/v1",
+   "kind": "Lease",
+   "metadata": {
+    "name": "l",
+    "namespace": "default"
+   },
+   "spec": {
+    "leaseDurationSeconds": 0,
+    "leaseTransitions": -1,
+    "strategy": "Bogus"
+   }
+  },
+  "old": null,
+  "want": [
+   [
+    "FieldValueInvalid",
+    "spec.leaseDurationSeconds",
+    "Invalid value: 0: must be greater than 0"
+   ],
+   [
+    "FieldValueInvalid",
+    "spec.leaseTransitions",
+    "Invalid value: -1: must be greater than or equal to 0"
+   ]
+  ]
+ },
+ {
+  "name": "pdb_spec",
+  "group": "policy",
+  "plural": "poddisruptionbudgets",
+  "object": {
+   "apiVersion": "policy/v1",
+   "kind": "PodDisruptionBudget",
+   "metadata": {
+    "name": "p",
+    "namespace": "default"
+   },
+   "spec": {
+    "minAvailable": "150%",
+    "maxUnavailable": -1,
+    "unhealthyPodEvictionPolicy": "Never",
+    "selector": {
+     "matchExpressions": [
+      {
+       "key": "a",
+       "operator": "Bogus"
+      }
+     ]
+    }
+   }
+  },
+  "old": null,
+  "want": [
+   [
+    "FieldValueInvalid",
+    "spec",
+    "Invalid value: {\"MinAvailable\":\"150%\",\"Selector\":{\"matchExpressions\":[{\"key\":\"a\",\"operator\":\"Bogus\"}]},\"MaxUnavailable\":-1,\"UnhealthyPodEvictionPolicy\":\"Never\"}: minAvailable and maxUnavailable cannot be both set"
+   ],
+   [
+    "FieldValueInvalid",
+    "spec.maxUnavailable",
+    "Invalid value: -1: must be greater than or equal to 0"
+   ],
+   [
+    "FieldValueInvalid",
+    "spec.minAvailable",
+    "Invalid value: \"150%\": must not be greater than 100%"
+   ],
+   [
+    "FieldValueInvalid",
+    "spec.selector.matchExpressions[0].operator",
+    "Invalid value: \"Bogus\": not a valid selector operator"
+   ],
+   [
+    "FieldValueNotSupported",
+    "spec.unhealthyPodEvictionPolicy",
+    "Unsupported value: \"Never\": supported values: \"AlwaysAllow\", \"IfHealthyBudget\""
+   ]
+  ]
+ },
+ {
+  "name": "clusterrole",
+  "group": "rbac.authorization.k8s.io",
+  "plural": "clusterroles",
+  "object": {
+   "apiVersion": "rbac.authorization.k8s.io/v1",
+   "kind": "ClusterRole",
+   "metadata": {
+    "name": "r"
+   },
+   "rules": [
+    {
+     "apiGroups": [
+      ""
+     ],
+     "resources": [
+      "pods"
+     ]
+    },
+    {
+     "verbs": [
+      "get"
+     ],
+     "nonResourceURLs": [
+      "/healthz"
+     ],
+     "apiGroups": [
+      ""
+     ]
+    },
+    {
+     "verbs": [
+      "get"
+     ]
+    }
+   ],
+   "aggregationRule": {
+    "clusterRoleSelectors": []
+   }
+  },
+  "old": null,
+  "want": [
+   [
+    "FieldValueInvalid",
+    "rules[1].nonResourceURLs",
+    "Invalid value: [\"/healthz\"]: rules cannot apply to both regular resources and non-resource URLs"
+   ],
+   [
+    "FieldValueRequired",
+    "aggregationRule.clusterRoleSelectors",
+    "Required value: at least one clusterRoleSelector required if aggregationRule is non-nil"
+   ],
+   [
+    "FieldValueRequired",
+    "rules[0].verbs",
+    "Required value"
+   ],
+   [
+    "FieldValueRequired",
+    "rules[2].apiGroups",
+    "Required value: resource rules must supply at least one api group"
+   ],
+   [
+    "FieldValueRequired",
+    "rules[2].resources",
+    "Required value: resource rules must supply at least one resource"
+   ]
+  ]
+ },
+ {
+  "name": "role",
+  "group": "rbac.authorization.k8s.io",
+  "plural": "roles",
+  "object": {
+   "apiVersion": "rbac.authorization.k8s.io/v1",
+   "kind": "Role",
+   "metadata": {
+    "name": "r",
+    "namespace": "default"
+   },
+   "rules": [
+    {
+     "verbs": [
+      "get"
+     ],
+     "nonResourceURLs": [
+      "/healthz"
+     ]
+    }
+   ]
+  },
+  "old": null,
+  "want": [
+   [
+    "FieldValueInvalid",
+    "rules[0].nonResourceURLs",
+    "Invalid value: [\"/healthz\"]: namespaced rules cannot apply to non-resource URLs"
+   ]
+  ]
+ },
+ {
+  "name": "rolebinding",
+  "group": "rbac.authorization.k8s.io",
+  "plural": "rolebindings",
+  "object": {
+   "apiVersion": "rbac.authorization.k8s.io/v1",
+   "kind": "RoleBinding",
+   "metadata": {
+    "name": "b",
+    "namespace": "default"
+   },
+   "roleRef": {
+    "apiGroup": "example.com",
+    "kind": "Foo",
+    "name": ""
+   },
+   "subjects": [
+    {
+     "kind": "ServiceAccount",
+     "name": "Bad_Name",
+     "apiGroup": "x"
+    },
+    {
+     "kind": "User",
+     "name": "u",
+     "apiGroup": ""
+    },
+    {
+     "kind": "Robot",
+     "name": "r"
+    },
+    {
+     "kind": "Group",
+     "apiGroup": "rbac.authorization.k8s.io"
+    }
+   ]
+  },
+  "old": null,
+  "want": [
+   [
+    "FieldValueInvalid",
+    "subjects[0].name",
+    "Invalid value: \"Bad_Name\": a lowercase RFC 1123 subdomain must consist of lower case alphanumeric characters, '-' or '.', and must start and end with an alphanumeric character (e.g. 'example.com', regex used for validation is '[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*')"
+   ],
+   [
+    "FieldValueNotSupported",
+    "roleRef.apiGroup",
+    "Unsupported value: \"example.com\": supported values: \"rbac.authorization.k8s.io\""
+   ],
+   [
+    "FieldValueNotSupported",
+    "roleRef.kind",
+    "Unsupported value: \"Foo\": supported values: \"Role\", \"ClusterRole\""
+   ],
+   [
+    "FieldValueNotSupported",
+    "subjects[0].apiGroup",
+    "Unsupported value: \"x\": supported values: \"\""
+   ],
+   [
+    "FieldValueNotSupported",
+    "subjects[2].kind",
+    "Unsupported value: \"Robot\": supported values: \"ServiceAccount\", \"User\", \"Group\""
+   ],
+   [
+    "FieldValueRequired",
+    "roleRef.name",
+    "Required value"
+   ],
+   [
+    "FieldValueRequired",
+    "subjects[3].name",
+    "Required value"
+   ]
+  ]
+ },
+ {
+  "name": "clusterrolebinding",
+  "group": "rbac.authorization.k8s.io",
+  "plural": "clusterrolebindings",
+  "object": {
+   "apiVersion": "rbac.authorization.k8s.io/v1",
+   "kind": "ClusterRoleBinding",
+   "metadata": {
+    "name": "b"
+   },
+   "roleRef": {
+    "apiGroup": "rbac.authorization.k8s.io",
+    "kind": "Role",
+    "name": "a/b"
+   },
+   "subjects": [
+    {
+     "kind": "ServiceAccount",
+     "name": "sa"
+    }
+   ]
+  },
+  "old": null,
+  "want": [
+   [
+    "FieldValueInvalid",
+    "roleRef.name",
+    "Invalid value: \"a/b\": may not contain '/'"
+   ],
+   [
+    "FieldValueNotSupported",
+    "roleRef.kind",
+    "Unsupported value: \"Role\": supported values: \"ClusterRole\""
+   ],
+   [
+    "FieldValueRequired",
+    "subjects[0].namespace",
+    "Required value"
+   ]
+  ]
+ },
+ {
+  "name": "rolebinding_update",
+  "group": "rbac.authorization.k8s.io",
+  "plural": "rolebindings",
+  "object": {
+   "apiVersion": "rbac.authorization.k8s.io/v1",
+   "kind": "RoleBinding",
+   "metadata": {
+    "name": "b",
+    "namespace": "default",
+    "resourceVersion": "1"
+   },
+   "roleRef": {
+    "apiGroup": "rbac.authorization.k8s.io",
+    "kind": "ClusterRole",
+    "name": "edit"
+   }
+  },
+  "old": {
+   "apiVersion": "rbac.authorization.k8s.io/v1",
+   "kind": "RoleBinding",
+   "metadata": {
+    "name": "b",
+    "namespace": "default",
+    "resourceVersion": "1"
+   },
+   "roleRef": {
+    "apiGroup": "rbac.authorization.k8s.io",
+    "kind": "ClusterRole",
+    "name": "view"
+   }
+  },
+  "want": [
+   [
+    "FieldValueInvalid",
+    "roleRef",
+    "Invalid value: {\"APIGroup\":\"rbac.authorization.k8s.io\",\"Kind\":\"ClusterRole\",\"Name\":\"edit\"}: field is immutable"
+   ]
+  ]
+ }
+]

@@ -11,16 +11,23 @@ use tokio::net::TcpStream;
 use super::*;
 
 async fn start() -> (SocketAddr, tokio::sync::oneshot::Sender<()>) {
+    let (addr, tx, _) = start_with_ca().await;
+    (addr, tx)
+}
+
+/// A served cluster, its address and its CA (PEM).
+async fn start_with_ca() -> (SocketAddr, tokio::sync::oneshot::Sender<()>, String) {
     let (env, _) = kubemu_env_real::real_env(Some(1));
     let mut api = Api::new(env);
     api.add_cluster("test");
+    let ca = api.pki("test").unwrap().ca_pem().to_owned();
     let l = kubemu_env_real::net::bind_tcp("127.0.0.1:0").unwrap();
     let addr = l.local_addr().unwrap();
     let (tx, rx) = tokio::sync::oneshot::channel::<()>();
-    tokio::spawn(serve(l, Shared::new(api, "test"), async {
+    tokio::spawn(serve(vec![l], Shared::new(api, "test"), async {
         let _ = rx.await;
     }));
-    (addr, tx)
+    (addr, tx, ca)
 }
 
 async fn connect(addr: SocketAddr) -> TcpStream {
@@ -161,8 +168,71 @@ async fn watch_streams_changes() {
 }
 
 #[test]
-fn kubeconfig_names_the_server() {
-    let k = kubeconfig("dev", "http://127.0.0.1:6443");
-    assert!(k.contains("server: http://127.0.0.1:6443"));
+fn kubeconfig_names_the_server_and_its_ca() {
+    let k = kubeconfig("dev", "https://127.0.0.1:6443", "PEM\n");
+    assert!(k.contains("server: https://127.0.0.1:6443"));
+    assert!(k.contains("certificate-authority-data: UEVNCg=="));
     assert!(k.contains("current-context: kubemu-dev"));
+}
+
+/// One HTTPS request trusting only `ca`, to `name`; returns the status
+/// line and the negotiated ALPN protocol.
+async fn call_tls(
+    addr: SocketAddr,
+    ca: &str,
+    name: &str,
+    auth: Option<&str>,
+) -> std::io::Result<(String, Option<Vec<u8>>)> {
+    use rustls_pki_types::pem::PemObject;
+    let mut roots = rustls::RootCertStore::empty();
+    for c in rustls_pki_types::CertificateDer::pem_slice_iter(ca.as_bytes()) {
+        roots.add(c.unwrap()).unwrap();
+    }
+    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let mut cfg = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    cfg.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    let tls = tokio_rustls::TlsConnector::from(std::sync::Arc::new(cfg));
+    let server = rustls_pki_types::ServerName::try_from(name.to_owned()).unwrap();
+    let mut s = tls.connect(server, connect(addr).await).await?;
+    let alpn = s.get_ref().1.alpn_protocol().map(<[u8]>::to_vec);
+    let auth = auth.map_or(String::new(), |a| format!("Authorization: {a}\r\n"));
+    let req = format!(
+        "GET /api/v1/namespaces/default HTTP/1.1\r\nHost: x\r\n{auth}Connection: close\r\n\r\n"
+    );
+    s.write_all(req.as_bytes()).await?;
+    let mut raw = Vec::new();
+    let _ = s.read_to_end(&mut raw).await;
+    let raw = String::from_utf8_lossy(&raw).into_owned();
+    Ok((raw.lines().next().unwrap_or("").to_owned(), alpn))
+}
+
+#[tokio::test]
+async fn serves_https_and_plain_http_on_one_port() {
+    let (addr, _stop, ca) = start_with_ca().await;
+    // Verified against the cluster's CA, by IP and by the Service's names.
+    for name in ["127.0.0.1", "kubernetes.default.svc", "localhost"] {
+        let (status, alpn) = call_tls(addr, &ca, name, None).await.unwrap();
+        assert_eq!(status, "HTTP/1.1 200 OK", "{name}");
+        assert_eq!(alpn.as_deref(), Some(&b"http/1.1"[..]), "HTTP/1.1 only");
+    }
+    // A name the certificate does not cover fails the handshake.
+    assert!(call_tls(addr, &ca, "example.com", None).await.is_err());
+    // Another cluster's CA does not verify this one.
+    let (env, _) = kubemu_env_real::real_env(Some(2));
+    let mut other = Api::new(env);
+    other.add_cluster("other");
+    let other_ca = other.pki("other").unwrap().ca_pem().to_owned();
+    assert!(call_tls(addr, &other_ca, "127.0.0.1", None).await.is_err());
+    // The core authenticates what the shell passes through.
+    let (status, _) = call_tls(addr, &ca, "127.0.0.1", Some("Bearer forged.token.x"))
+        .await
+        .unwrap();
+    assert_eq!(status, "HTTP/1.1 401 Unauthorized");
+    // Plain HTTP on the same port still works.
+    let (s, _, _) = call(addr, "GET", "/api/v1/namespaces/default", "", "").await;
+    assert_eq!(s, 200);
 }

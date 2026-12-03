@@ -93,6 +93,9 @@ fn env_resolves_refs_in_upstream_order() {
         {"name": "CPU_LIM", "valueFrom": {"resourceFieldRef": {"resource": "limits.cpu", "divisor": "1m"}}},
         {"name": "OPT", "valueFrom": {"configMapKeyRef": {"name": "nope", "key": "k", "optional": true}}},
         {"name": "OPTKEY", "valueFrom": {"secretKeyRef": {"name": "sec", "key": "k", "optional": true}}},
+        // The kubernetes Service's variables expand, and the container's own win.
+        {"name": "API", "value": "https://$(KUBERNETES_SERVICE_HOST):$(KUBERNETES_SERVICE_PORT_HTTPS)"},
+        {"name": "KUBERNETES_SERVICE_PORT", "value": "8443"},
     ]});
     let got: BTreeMap<String, String> = env(&api, c).unwrap().into_iter().collect();
     let want = [
@@ -116,6 +119,16 @@ fn env_resolves_refs_in_upstream_order() {
         // 250m rounds up to 1 CPU; the cpu limit defaults to allocatable.
         ("CPU_REQ", "1"),
         ("CPU_LIM", "8000"),
+        ("API", "https://10.128.0.1:443"),
+        // As upstream's envvars.FromServices, whatever enableServiceLinks says.
+        ("KUBERNETES_SERVICE_HOST", "10.128.0.1"),
+        ("KUBERNETES_SERVICE_PORT", "8443"),
+        ("KUBERNETES_SERVICE_PORT_HTTPS", "443"),
+        ("KUBERNETES_PORT", "tcp://10.128.0.1:443"),
+        ("KUBERNETES_PORT_443_TCP", "tcp://10.128.0.1:443"),
+        ("KUBERNETES_PORT_443_TCP_PROTO", "tcp"),
+        ("KUBERNETES_PORT_443_TCP_PORT", "443"),
+        ("KUBERNETES_PORT_443_TCP_ADDR", "10.128.0.1"),
     ];
     let want: BTreeMap<String, String> = want
         .iter()
@@ -170,6 +183,15 @@ fn resolved_containers_are_literal() {
     let p = pod(json!({"containers": [c.clone()]}));
     let r = with_cx(&api, &p, |cx| resolve_container(cx, &c)).unwrap();
     assert!(r.get("envFrom").is_none());
+    let mut r = r;
+    r["env"] = json!(
+        r["env"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| { !e["name"].as_str().unwrap().starts_with("KUBERNETES_") })
+            .collect::<Vec<_>>()
+    );
     assert_eq!(
         r["env"],
         json!([{"name": "KEY", "value": "1"}, {"name": "a", "value": "1"}, {"name": "b", "value": "two"}])

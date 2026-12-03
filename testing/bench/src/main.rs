@@ -212,7 +212,7 @@ fn wait_ready(stderr: Option<&mut BufReader<ChildStderr>>) -> Result<SocketAddr,
         if stderr.read_line(&mut line).map_err(|e| e.to_string())? == 0 {
             return Err("kubemu up exited before serving".into());
         }
-        if let Some(url) = line.split("serving on http://").nth(1) {
+        if let Some(url) = line.split("serving on https://").nth(1) {
             let addr = url.split_whitespace().next().unwrap_or_default();
             break addr
                 .parse()

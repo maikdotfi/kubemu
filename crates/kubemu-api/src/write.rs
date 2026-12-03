@@ -20,7 +20,7 @@ use crate::ssa_schema::{CustomNode, SchemaType};
 use crate::status::{self, ApiError, ApiResult, Cause};
 use crate::storage;
 use crate::strategy;
-use crate::{Api, Ctx};
+use crate::{Api, Ctx, Query};
 
 fn parse_json(body: &[u8]) -> ApiResult<Value> {
     serde_json::from_slice(body).map_err(|e| {
@@ -427,7 +427,7 @@ impl Api {
         Ok(())
     }
 
-    fn put(
+    pub(crate) fn put(
         &mut self,
         ctx: &Ctx<'_>,
         k: ObjectKey,
@@ -528,6 +528,9 @@ impl Api {
     pub(crate) fn create(&mut self, ctx: &Ctx<'_>, req: &HttpRequest) -> ApiResult<HttpResponse> {
         if ctx.subresource.as_deref() == Some("binding") {
             return self.bind(ctx, req);
+        }
+        if ctx.subresource.as_deref() == Some("eviction") {
+            return self.evict(ctx, req);
         }
         let body = body_value(req, &ctx.r.api_version(), ctx.r.kind)?;
         let (obj, warnings) = self.decode_object(ctx, body)?;
@@ -984,7 +987,7 @@ impl Api {
         self.delete_one(ctx, &name, &opts)
     }
 
-    fn delete_one(
+    pub(crate) fn delete_one(
         &mut self,
         ctx: &Ctx<'_>,
         name: &str,
@@ -1150,13 +1153,13 @@ fn with_warnings(mut r: HttpResponse, w: Vec<String>) -> HttpResponse {
 }
 
 /// `DeleteOptions`, from the body and the query.
-#[derive(Debug, Default)]
-struct DeleteOptions {
+#[derive(Clone, Debug, Default)]
+pub(crate) struct DeleteOptions {
     grace_period: Option<i64>,
     propagation: Option<String>,
     orphan_dependents: Option<bool>,
-    uid: Option<String>,
-    resource_version: Option<String>,
+    pub uid: Option<String>,
+    pub resource_version: Option<String>,
 }
 
 impl DeleteOptions {
@@ -1169,7 +1172,10 @@ impl DeleteOptions {
                 _ => return Err(ApiError::bad_request("DeleteOptions must be an object")),
             }
         };
-        let q = &ctx.query;
+        Self::from_body(&b, &ctx.query)
+    }
+
+    pub(crate) fn from_body(b: &Map<String, Value>, q: &Query) -> ApiResult<Self> {
         let s = |k: &str| b.get(k).and_then(Value::as_str).map(str::to_owned);
         let o = Self {
             grace_period: b

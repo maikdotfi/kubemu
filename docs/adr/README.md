@@ -14,7 +14,7 @@ The decisions in README §14 are written here first. Copy `0000-template.md`, ta
 | [0008](0008-ci-forge.md) | Forge choice for CI | Accepted; root trigger amended by 0004 |
 | [0009](0009-license-and-naming.md) | License and naming | Accepted |
 | [0010](0010-object-model-and-wire-format.md) | Object model and wire format | Accepted; wire format amended by 0014 |
-| [0011](0011-api-server-shell.md) | API server layering: synchronous frontend, thin HTTP shell | Accepted |
+| [0011](0011-api-server-shell.md) | API server layering: synchronous frontend, thin HTTP shell | Accepted; transport and authentication amended by 0027 |
 | [0012](0012-schema-source.md) | Source of schemas, discovery and OpenAPI | Accepted |
 | [0013](0013-validation-and-defaulting.md) | Validation and defaulting | Accepted |
 | [0014](0014-protobuf-request-bodies.md) | Protobuf request bodies for built-in types (amends 0010) | Accepted |

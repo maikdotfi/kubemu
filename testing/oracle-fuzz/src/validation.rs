@@ -305,6 +305,11 @@ pub(crate) fn stored_kind(g: &mut Gen) -> &'static kubemu_api_types::ResourceInf
         ("networking.k8s.io", "ingresses"),
         ("networking.k8s.io", "ingressclasses"),
         ("networking.k8s.io", "ingressclasses"),
+        ("coordination.k8s.io", "leases"),
+        ("policy", "poddisruptionbudgets"),
+        ("rbac.authorization.k8s.io", "roles"),
+        ("rbac.authorization.k8s.io", "rolebindings"),
+        ("rbac.authorization.k8s.io", "clusterrolebindings"),
     ]);
     kubemu_api_types::resource(group, "v1", plural).expect("served")
 }

@@ -4,8 +4,9 @@
 //! (names included: RBAC names are path segments) is checked by the
 //! caller.
 //!
-//! - Lease: `leaseDurationSeconds`, `leaseTransitions`, `strategy`,
-//!   `preferredHolder`.
+//! - Lease: `leaseDurationSeconds`, `leaseTransitions` (`strategy` and
+//!   `preferredHolder` are dropped by the strategy while
+//!   CoordinatedLeaderElection is off, so never validated).
 //! - PodDisruptionBudget: `minAvailable`/`maxUnavailable`, the selector,
 //!   `unhealthyPodEvictionPolicy`; on `/status`, non-negative counts.
 //! - Roles, ClusterRoles and bindings: policy rules, aggregation rules,
@@ -13,8 +14,10 @@
 
 use serde_json::{Map, Value};
 
-use crate::field::{Cause, forbidden, invalid, invalid_json, not_supported, required};
-use crate::meta::{NameRule, name_errors, qualified_name_errors};
+use crate::field::{
+    Cause, invalid, invalid_json, invalid_num, invalid_raw, not_supported, required,
+};
+use crate::meta::{NameRule, name_errors};
 use crate::workloads::{at_most_100_percent, label_selector, positive_int_or_percent};
 
 type Obj = Map<String, Value>;
@@ -58,11 +61,16 @@ pub(crate) fn validate(
             if let Some(old) = old
                 && obj.get("roleRef") != old.get("roleRef")
             {
-                c.push(invalid_json(
-                    "roleRef",
-                    obj.get("roleRef").unwrap_or(&Value::Null),
-                    "field is immutable",
-                ));
+                // Go prints the internal RoleRef struct.
+                let rr = &obj["roleRef"];
+                let f = |k: &str| rr.get(k).and_then(Value::as_str).unwrap_or("");
+                let raw = format!(
+                    "{{\"APIGroup\":{:?},\"Kind\":{:?},\"Name\":{:?}}}",
+                    f("apiGroup"),
+                    f("kind"),
+                    f("name")
+                );
+                c.push(invalid_raw("roleRef", &raw, "field is immutable"));
             }
         }
         _ => {}
@@ -73,43 +81,19 @@ fn lease(spec: &Obj, c: &mut Vec<Cause>) {
     if let Some(d) = spec.get("leaseDurationSeconds").and_then(Value::as_i64)
         && d <= 0
     {
-        c.push(invalid(
+        c.push(invalid_num(
             "spec.leaseDurationSeconds",
-            &d.to_string(),
+            d,
             "must be greater than 0",
         ));
     }
     if let Some(t) = spec.get("leaseTransitions").and_then(Value::as_i64)
         && t < 0
     {
-        c.push(invalid(
+        c.push(invalid_num(
             "spec.leaseTransitions",
-            &t.to_string(),
+            t,
             "must be greater than or equal to 0",
-        ));
-    }
-    let strategy = spec.get("strategy").and_then(Value::as_str);
-    if let Some(s) = strategy {
-        if s.contains('/') {
-            for m in qualified_name_errors(s) {
-                c.push(invalid("spec.strategy", s, &m));
-            }
-        } else if s != "OldestEmulationVersion" {
-            c.push(not_supported(
-                "spec.strategy",
-                s,
-                &["OldestEmulationVersion"],
-            ));
-        }
-    }
-    let preferred = spec
-        .get("preferredHolder")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    if !preferred.is_empty() && strategy.is_none_or(str::is_empty) {
-        c.push(forbidden(
-            "spec.preferredHolder",
-            "may only be specified if `strategy` is defined",
         ));
     }
 }
@@ -117,10 +101,59 @@ fn lease(spec: &Obj, c: &mut Vec<Cause>) {
 fn pdb_spec(spec: &Obj, c: &mut Vec<Cause>) {
     let min = spec.get("minAvailable").filter(|v| !v.is_null());
     let max = spec.get("maxUnavailable").filter(|v| !v.is_null());
-    if min.is_some() && max.is_some() {
-        c.push(invalid_json(
+    if let (Some(min), Some(max)) = (min, max) {
+        // Go prints the internal spec struct: its field names, in order.
+        let opt = |k: &str| {
+            spec.get(k)
+                .filter(|v| !v.is_null())
+                .map_or("null".to_owned(), Value::to_string)
+        };
+        let sel = match spec.get("selector").filter(|v| v.is_object()) {
+            Some(s) => {
+                let mut parts = Vec::new();
+                for k in ["matchLabels", "matchExpressions"] {
+                    if let Some(v) = s.get(k).filter(|v| !v.is_null()) {
+                        let v = match v.as_array() {
+                            Some(reqs) => {
+                                let reqs: Vec<String> =
+                                    reqs.iter()
+                                        .map(|r| {
+                                            let mut f = vec![
+                                                format!(
+                                                    "\"key\":{}",
+                                                    r.get("key").unwrap_or(&Value::Null)
+                                                ),
+                                                format!(
+                                                    "\"operator\":{}",
+                                                    r.get("operator").unwrap_or(&Value::Null)
+                                                ),
+                                            ];
+                                            if let Some(vs) = r.get("values").filter(|v| {
+                                                v.as_array().is_some_and(|a| !a.is_empty())
+                                            }) {
+                                                f.push(format!("\"values\":{vs}"));
+                                            }
+                                            format!("{{{}}}", f.join(","))
+                                        })
+                                        .collect();
+                                format!("[{}]", reqs.join(","))
+                            }
+                            None => v.to_string(),
+                        };
+                        parts.push(format!("\"{k}\":{v}"));
+                    }
+                }
+                format!("{{{}}}", parts.join(","))
+            }
+            None => "null".to_owned(),
+        };
+        let raw = format!(
+            "{{\"MinAvailable\":{min},\"Selector\":{sel},\"MaxUnavailable\":{max},\"UnhealthyPodEvictionPolicy\":{}}}",
+            opt("unhealthyPodEvictionPolicy")
+        );
+        c.push(invalid_raw(
             "spec",
-            &Value::Object(spec.clone()),
+            &raw,
             "minAvailable and maxUnavailable cannot be both set",
         ));
     }
@@ -156,9 +189,9 @@ fn pdb_status(obj: &Value, c: &mut Vec<Cause>) {
         if let Some(n) = st[k].as_i64()
             && n < 0
         {
-            c.push(invalid(
+            c.push(invalid_num(
                 &format!("status.{k}"),
-                &n.to_string(),
+                n,
                 "must be greater than or equal to 0",
             ));
         }
@@ -168,11 +201,9 @@ fn pdb_status(obj: &Value, c: &mut Vec<Cause>) {
 fn rules(obj: &Value, namespaced: bool, c: &mut Vec<Cause>) {
     for (i, r) in obj["rules"].as_array().into_iter().flatten().enumerate() {
         let p = format!("rules[{i}]");
+        // Declarative validation's message, which upstream now reports.
         if !non_empty_list(r, "verbs") {
-            c.push(required(
-                &format!("{p}.verbs"),
-                "verbs must contain at least one value",
-            ));
+            c.push(required(&format!("{p}.verbs"), ""));
         }
         if non_empty_list(r, "nonResourceURLs") {
             let urls = &r["nonResourceURLs"];
@@ -289,5 +320,58 @@ fn binding(obj: &Value, namespaced: bool, c: &mut Vec<Cause>) {
                 &["ServiceAccount", "User", "Group"],
             )),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+
+    /// Lease, PodDisruptionBudget and RBAC objects with mistakes, and the
+    /// causes the Go oracle (`testing/oracle-go`'s `validate` op, v1.37.3)
+    /// answered for them, after defaulting.
+    #[test]
+    fn matches_the_oracle() {
+        let cases: Vec<Value> =
+            serde_json::from_str(include_str!("../testdata/policy-oracle.json")).unwrap();
+        for c in &cases {
+            let r = kubemu_api_types::resource(
+                c["group"].as_str().unwrap(),
+                "v1",
+                c["plural"].as_str().unwrap(),
+            )
+            .unwrap();
+            let defaulted = |v: &Value| {
+                let mut v = v.clone();
+                crate::default(r.group, r.kind, &mut v);
+                v
+            };
+            let obj = defaulted(&c["object"]);
+            let causes = match c["old"].is_object() {
+                true => crate::validate_update(r, &obj, &defaulted(&c["old"])),
+                false => crate::validate(r, &obj),
+            };
+            let mut got: Vec<(String, String, String)> = causes
+                .into_iter()
+                .map(|c| (c.reason.to_owned(), c.field, c.message))
+                .collect();
+            got.sort();
+            let want: Vec<(String, String, String)> =
+                serde_json::from_value(c["want"].clone()).unwrap();
+            assert_eq!(got, want, "{}", c["name"]);
+        }
+    }
+
+    #[test]
+    fn status_counts_are_not_negative() {
+        let r = kubemu_api_types::resource("policy", "v1", "poddisruptionbudgets").unwrap();
+        let old = serde_json::json!({"metadata": {"name": "p", "namespace": "d"}, "spec": {"minAvailable": 1}});
+        let mut new = old.clone();
+        new["status"] = serde_json::json!({"disruptionsAllowed": -1, "currentHealthy": 0, "desiredHealthy": 0, "expectedPods": -3});
+        let fields: Vec<String> = crate::validate_status_update(r, &new, &old)
+            .into_iter()
+            .map(|c| c.field)
+            .collect();
+        assert_eq!(fields, ["status.disruptionsAllowed", "status.expectedPods"]);
     }
 }

@@ -14,3 +14,7 @@
 
 88 500  # a foreground-deleted StatefulSet recreated its revision (db7c597)
 0 500  # an apply of data: {} stored it, so the identical re-apply changed the object (ADR 0025; kubemu-api's server_side_apply test)
+# The cluster PKI's rng draws (ADR 0027) shifted every stream, so 88 and 0
+# no longer reach their bugs; these do, checked by reintroducing each bug.
+166 500  # as 88: the foreground-deleted StatefulSet stays in foregroundDeletion
+56 500  # as 0: the apply client's data: {} conflicts on .data with another manager

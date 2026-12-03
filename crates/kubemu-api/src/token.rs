@@ -25,6 +25,12 @@ pub const WARN_ONLY_EXPIRATION: u64 = 3607;
 /// `ExpirationExtensionSeconds`: one year.
 pub const EXTENDED_EXPIRATION: u64 = 24 * 365 * 60 * 60;
 
+/// The bearer token kubeconfigs carry for the admin (ADR 0027 amendment),
+/// as an entry of kube-apiserver's `--token-auth-file`. Not a secret:
+/// requests without credentials are the admin too, but client-go prompts
+/// for a password when an https kubeconfig's user has no credentials.
+pub const ADMIN_TOKEN: &str = "kubemu-admin";
+
 /// go-jose's `jwt.DefaultLeeway`.
 const LEEWAY: u64 = 60;
 
@@ -56,8 +62,8 @@ pub struct User {
 }
 
 impl User {
-    /// Who a request without credentials is (ADR 0027): an admin, as a
-    /// kind kubeconfig's client certificate.
+    /// Who a request without credentials, or with [`ADMIN_TOKEN`], is
+    /// (ADR 0027): an admin, as a kind kubeconfig's client certificate.
     pub fn admin() -> Self {
         Self {
             name: "kubernetes-admin".into(),
@@ -163,6 +169,14 @@ pub fn authenticate(
     audiences: &[String],
     now: u64,
 ) -> Result<(User, Vec<String>), String> {
+    // The static admin token, audience-agnostic as upstream's token file
+    // (`WrapAudienceAgnosticToken`): only for the API server's audience.
+    if token == ADMIN_TOKEN {
+        if audiences.is_empty() || audiences.iter().any(|a| a == API_AUDIENCE) {
+            return Ok((User::admin(), vec![API_AUDIENCE.to_owned()]));
+        }
+        return Err(String::new());
+    }
     // Not a ServiceAccount token at all: no error, as upstream.
     if !has_our_issuer(token) {
         return Err(String::new());

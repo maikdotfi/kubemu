@@ -364,6 +364,18 @@
       "baseline": {"type": "real-pods", "ref": "host mounts, cgroups and links"}
     },
     {
+      "id": "real-in-cluster-client",
+      "title": "A client-go program in a pod lists, watches and holds a leader-election Lease through the kubernetes Service over HTTPS with its ServiceAccount token; a forged token gets 401",
+      "kinds": ["Pod", "ConfigMap", "Lease", "Endpoints"],
+      "verbs": ["list", "watch", "get", "create", "update"],
+      "executor": "real",
+      "requires": ["root", "network"],
+      "support": "supported",
+      "test": "scripts/real-pod-check.sh",
+      "run": "mise run real-pods",
+      "baseline": {"type": "real-pods", "ref": "client-go rest.InClusterConfig and leaderelection"}
+    },
+    {
       "id": "reference-app-serve",
       "title": "helm install of the reference chart (PostgREST over a Postgres StatefulSet with a PVC, an Ingress); traffic through the ingress, a write read back with psql, data kept across a new database pod, logs and port-forward",
       "kinds": ["Secret", "ConfigMap", "Service", "Deployment", "StatefulSet", "Ingress", "PersistentVolumeClaim", "PersistentVolume", "Pod"],

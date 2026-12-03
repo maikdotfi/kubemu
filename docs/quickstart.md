@@ -21,7 +21,8 @@ sudo ~/.cargo/bin/kubemu up --ingress-port 8080 --kubeconfig /tmp/kubemu.kubecon
 - As root, pods run as real containers (`--executor real`, the default as root). Without root, or with `--executor sim`, pods are only simulated: they show `Running`, but nothing runs, logs are synthetic and the Ingress answers 503.
 - `--ingress-port 8080` serves Ingresses of the default IngressClass `kubemu` on `127.0.0.1:8080` (HTTP and HTTPS on the one port). Without it, Ingresses are not served.
 - Images, logs and volumes live under `--state-dir` (default `/var/lib/kubemu`). It must not be on overlayfs; inside a container, pass e.g. `--state-dir /tmp/kubemu-state`. The cluster's objects live in memory only: stopping `kubemu up` (Ctrl-C) deletes the cluster's pods, and a restart starts an empty cluster.
-- The cluster is ready when the log says `kubemu: cluster "kubemu" ready, serving on http://127.0.0.1:6443`.
+- The cluster is ready when the log says `kubemu: cluster "kubemu" ready, serving on https://127.0.0.1:6443`.
+- The kubeconfig carries the cluster's CA, which is new on every start, so let `--kubeconfig` rewrite it after a restart.
 
 In another terminal:
 

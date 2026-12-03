@@ -55,6 +55,7 @@ pub fn tracks_generation(r: &ResourceDescriptor<'_>) -> bool {
     is(r, "", "pods")
         || is(r, "discovery.k8s.io", "endpointslices")
         || r.group == "networking.k8s.io"
+        || is(r, "policy", "poddisruptionbudgets")
         || is_workload(r)
 }
 
@@ -74,7 +75,7 @@ pub fn orphans_by_default(r: &ResourceDescriptor<'_>) -> bool {
 pub const DAEMONSET_TEMPLATE_GENERATION: &str = "deprecated.daemonset.template.generation";
 
 /// Whether an update bumps `metadata.generation`: the spec of a pod, a
-/// workload, an Ingress or an IngressClass changed (or a Deployment's annotations, which it copies to its
+/// workload, an Ingress, an IngressClass or a PodDisruptionBudget changed (or a Deployment's annotations, which it copies to its
 /// ReplicaSets); an endpoint slice changed anywhere outside metadata, or
 /// in its labels.
 fn generation_changes(r: &ResourceDescriptor<'_>, new: &Value, old: &Value) -> bool {
@@ -83,7 +84,11 @@ fn generation_changes(r: &ResourceDescriptor<'_>, new: &Value, old: &Value) -> b
     {
         return true;
     }
-    if is(r, "", "pods") || is_workload(r) || r.group == "networking.k8s.io" {
+    if is(r, "", "pods")
+        || is_workload(r)
+        || r.group == "networking.k8s.io"
+        || is(r, "policy", "poddisruptionbudgets")
+    {
         return new.get("spec") != old.get("spec");
     }
     let strip = |v: &Value| {
@@ -197,6 +202,8 @@ pub fn prepare_for_create(r: &ResourceDescriptor<'_>, obj: &mut Value) {
             obj["status"] = json!({"phase": "Pending"});
         }
         ("batch", "jobs") => generate_job_selector(obj),
+        // CoordinatedLeaderElection is off (alpha/beta, off by default).
+        ("coordination.k8s.io", "leases") => drop_lease_strategy(obj, None),
         ("apps", "daemonsets") => {
             let g = template_generation(obj).max(1);
             set_template_generation(obj, g);
@@ -362,6 +369,19 @@ pub fn prepare_for_update(
     };
 }
 
+/// The Lease strategy's `dropDisabledFields`: with CoordinatedLeaderElection
+/// off, `strategy` and `preferredHolder` are dropped unless already set.
+fn drop_lease_strategy(obj: &mut Value, old: Option<&Value>) {
+    let Some(spec) = obj.get_mut("spec").and_then(Value::as_object_mut) else {
+        return;
+    };
+    for k in ["strategy", "preferredHolder"] {
+        if old.is_none_or(|o| o["spec"][k].is_null()) {
+            spec.remove(k);
+        }
+    }
+}
+
 fn reset_for_update(r: &ResourceDescriptor<'_>, new: &mut Value, old: &Value, sub: Option<&str>) {
     if sub == Some("finalize") {
         let f = new["spec"].get("finalizers").cloned();
@@ -410,6 +430,9 @@ fn reset_for_update(r: &ResourceDescriptor<'_>, new: &mut Value, old: &Value, su
     }
     if is(r, "", "services") {
         drop_type_dependent_fields(new, old);
+    }
+    if is(r, "coordination.k8s.io", "leases") {
+        drop_lease_strategy(new, Some(old));
     }
     if is(r, "", "namespaces") {
         // spec.finalizers changes only through /finalize.

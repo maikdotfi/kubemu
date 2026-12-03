@@ -71,6 +71,11 @@ Constraints: key generation and signing that the core does must be deterministic
 - DST: simulated clients send valid, expired, forged and unbound tokens and expect 200 or 401; invariants on PDB status and on evictions never exceeding `disruptionsAllowed`; Lease clients that contend for one lease. Oracle ops where upstream exports the logic (token claim validation; PDB and eviction logic is unexported, so unit tests follow upstream's).
 - Privileged CI (`scripts/real-pod-check.sh`): a client-go program from `testing/informer-go`'s module, built static and loaded with `kubemu image load`, runs in a pod with in-cluster config, lists and watches pods and holds a `LeaseLock` through the `kubernetes` Service; a forged token gets 401 from inside the pod. The smoke test moves to https.
 
+### Amendment during implementation (2026-12-03)
+
+- **Kubeconfigs carry a static admin token.** D1's "kubeconfigs need no user credentials" does not hold: client-go (`clientcmd`'s `canIdentifyUser`) prompts for a username and password when an `https` cluster's user has no credentials, and fails with `EOF` without a terminal. So `kubemu up --kubeconfig` and `kubemu kubeconfig` write `user: {token: kubemu-admin}`, and the core maps that one token to `kubernetes-admin` in `system:masters`, as an entry of kube-apiserver's `--token-auth-file` would (audience-agnostic, so `TokenReview` accepts it for the API server's audience only). It is not a secret: requests without credentials are still the admin. D1 is otherwise unchanged.
+- Under a wildcard `--host`, kubeconfigs name `127.0.0.1` (a certificate SAN) rather than `0.0.0.0`.
+
 ## Consequences
 
 - **Amends ADR 0011:** the API server serves HTTPS (and plain HTTP on the same port), authenticates bearer tokens, and keeps authorization allow-all. ADR 0020's placeholder CA and unsigned tokens are replaced.

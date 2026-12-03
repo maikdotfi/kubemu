@@ -6,8 +6,11 @@
 //! held across an `.await`. Watches keep a cursor, wait on a [`Notify`]
 //! that every write wakes, and stream newline-delimited JSON events.
 //!
-//! Plain HTTP, no authentication: every caller is cluster-admin (ADR
-//! 0011). One cluster per listener.
+//! HTTPS with the cluster's serving certificate and plain HTTP on the
+//! same port, told apart by the first byte (ADR 0027). The core
+//! authenticates bearer tokens; requests without credentials are
+//! cluster-admin, and authorization is allow-all. One cluster per
+//! [`Shared`], served on one or more listeners.
 
 use std::convert::Infallible;
 use std::net::SocketAddr;
@@ -64,6 +67,12 @@ impl Shared {
             .expect("api lock poisoned")
             .handle(&self.cluster, req)
     }
+
+    /// The cluster's current TLS identity (ADR 0027).
+    fn serving(&self) -> Option<kubemu_api::pki::Serving> {
+        let api = self.api.lock().ok()?;
+        Some(api.pki(&self.cluster)?.serving().clone())
+    }
 }
 
 pub fn router(shared: Arc<Shared>) -> Router {
@@ -73,17 +82,58 @@ pub fn router(shared: Arc<Shared>) -> Router {
         .with_state(shared)
 }
 
-/// Serves `shared` on `listener` (bound through `kubemu_env_real::net`)
-/// until `shutdown` resolves.
+/// Serves `shared` on `listeners` (bound through `kubemu_env_real::net`)
+/// until `shutdown` resolves: TLS when a connection's first byte starts a
+/// handshake (`0x16`), else plain HTTP (ADR 0027).
 pub async fn serve(
-    listener: kubemu_env_real::net::Listener,
+    listeners: Vec<kubemu_env_real::net::Listener>,
     shared: Arc<Shared>,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
-    let listener = tokio::net::TcpListener::from_std(listener.into_std())?;
-    axum::serve(listener, router(shared))
-        .with_graceful_shutdown(shutdown)
-        .await
+    let tls = tls::acceptor(Arc::clone(&shared))?;
+    let app = router(shared);
+    let mut tasks = Vec::new();
+    for l in listeners {
+        let l = tokio::net::TcpListener::from_std(l.into_std())?;
+        tasks.push(tokio::spawn(accept(l, tls.clone(), app.clone())));
+    }
+    shutdown.await;
+    for t in tasks {
+        t.abort();
+    }
+    Ok(())
+}
+
+async fn accept(l: tokio::net::TcpListener, tls: tokio_rustls::TlsAcceptor, app: Router) {
+    loop {
+        let Ok((stream, _)) = l.accept().await else {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            continue;
+        };
+        let (tls, app) = (tls.clone(), app.clone());
+        tokio::spawn(async move {
+            let mut first = [0u8; 1];
+            let is_tls = matches!(stream.peek(&mut first).await, Ok(1)) && first[0] == 0x16;
+            if is_tls {
+                if let Ok(s) = tls.accept(stream).await {
+                    serve_conn(s, app).await;
+                }
+            } else {
+                serve_conn(stream, app).await;
+            }
+        });
+    }
+}
+
+async fn serve_conn<I>(io: I, app: Router)
+where
+    I: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
+    let svc = hyper_util::service::TowerToHyperService::new(app);
+    let _ = hyper::server::conn::http1::Builder::new()
+        .serve_connection(hyper_util::rt::TokioIo::new(io), svc)
+        .with_upgrades()
+        .await;
 }
 
 /// Longest a controller loop sleeps without a wake-up, as a safety net.
@@ -138,9 +188,12 @@ pub async fn run_controllers(
     }
 }
 
-/// A kubeconfig for a cluster served at `server` (`http://host:port`).
-pub fn kubeconfig(cluster: &str, server: &str) -> String {
+/// A kubeconfig for a cluster served at `server` (`https://host:port`)
+/// whose CA is `ca_pem`. The user is the admin's static token: client-go
+/// prompts for a password when an https user has no credentials (ADR 0027).
+pub fn kubeconfig(cluster: &str, server: &str, ca_pem: &str) -> String {
     let n = format!("kubemu-{cluster}");
+    let ca = kubemu_api::base64::encode(ca_pem.as_bytes());
     format!(
         "apiVersion: v1
 kind: Config
@@ -148,6 +201,7 @@ clusters:
 - name: {n}
   cluster:
     server: {server}
+    certificate-authority-data: {ca}
 contexts:
 - name: {n}
   context:
@@ -156,14 +210,16 @@ contexts:
 current-context: {n}
 users:
 - name: {n}
-  user: {{}}
+  user:
+    token: {token}
 preferences: {{}}
-"
+",
+        token = kubemu_api::token::ADMIN_TOKEN
     )
 }
 
 pub fn server_url(addr: SocketAddr) -> String {
-    format!("http://{addr}")
+    format!("https://{addr}")
 }
 
 async fn handle(State(s): State<Arc<Shared>>, mut req: Request) -> Response {
@@ -261,6 +317,7 @@ fn watch(s: Arc<Shared>, cursor: WatchCursor) -> Response {
 mod remote;
 mod spdy;
 pub mod streams;
+mod tls;
 
 pub use streams::{PodStreams, SimStreams};
 

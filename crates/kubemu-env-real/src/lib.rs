@@ -286,6 +286,26 @@ pub mod net {
             .and_then(|c| c.parse().ok())
             .ok_or_else(|| std::io::Error::other("malformed HTTP status line"))
     }
+
+    /// A blocking HTTP/1.0 `GET` (so the body is never chunked); returns the
+    /// status code and the body (`kubemu kubeconfig` reading the CA).
+    pub fn http_get(addr: &str, path: &str) -> std::io::Result<(u16, Vec<u8>)> {
+        use std::io::{Read, Write};
+        let mut s = std::net::TcpStream::connect(addr)?;
+        write!(s, "GET {path} HTTP/1.0\r\nHost: {addr}\r\n\r\n")?;
+        let mut raw = Vec::new();
+        s.read_to_end(&mut raw)?;
+        let bad = || std::io::Error::other("malformed HTTP response");
+        let end = raw
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .ok_or_else(bad)?;
+        let status = std::str::from_utf8(raw.get(9..12).ok_or_else(bad)?)
+            .ok()
+            .and_then(|c| c.parse().ok())
+            .ok_or_else(bad)?;
+        Ok((status, raw.split_off(end + 4)))
+    }
 }
 
 /// Files: what the CLI writes for the user (kubeconfigs), and the primitives

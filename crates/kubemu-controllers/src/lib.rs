@@ -46,6 +46,7 @@ pub mod bootstrap;
 pub mod cronjob;
 pub mod daemonset;
 pub mod deployment;
+pub mod disruption;
 pub mod endpoints;
 pub mod events;
 pub mod gc;
@@ -55,6 +56,7 @@ pub mod kubelet;
 pub mod namespace;
 pub mod network;
 pub mod nodeipam;
+pub mod rbac;
 pub mod replicaset;
 pub mod rootca;
 pub mod serviceaccount;
@@ -145,6 +147,8 @@ pub fn stored() -> impl Iterator<Item = &'static ResourceInfo> {
 pub struct View<'a> {
     cs: &'a ClusterStore<Obj>,
     pki: Option<&'a kubemu_api::pki::Pki>,
+    /// Where pods reach the API server ([`Api::advertise`]).
+    advertised: Option<std::net::SocketAddr>,
 }
 
 impl fmt::Debug for View<'_> {
@@ -155,16 +159,27 @@ impl fmt::Debug for View<'_> {
 
 impl<'a> View<'a> {
     pub fn new(cs: &'a ClusterStore<Obj>) -> Self {
-        Self { cs, pki: None }
+        Self {
+            cs,
+            pki: None,
+            advertised: None,
+        }
     }
 
-    /// A view of `cluster` with its PKI (ADR 0027), for the controllers
-    /// that publish the CA or mint tokens.
+    /// A view of `cluster` with its PKI and advertised address (ADR 0027),
+    /// for the controllers that publish the CA, mint tokens or keep the
+    /// `kubernetes` Service's endpoints.
     pub fn of(api: &'a Api, cluster: &str) -> Option<Self> {
         Some(Self {
             cs: api.store().cluster(cluster).ok()?,
             pki: api.pki(cluster),
+            advertised: api.advertised(cluster),
         })
+    }
+
+    /// Where pods reach the API server, if the shell said (ADR 0027).
+    pub fn advertised(&self) -> Option<std::net::SocketAddr> {
+        self.advertised
     }
 
     /// The cluster's CA and keys; `None` in views made without them.
@@ -186,6 +201,12 @@ impl<'a> View<'a> {
         self.cs
             .get(&object::key(r, ns, name))
             .map(|o| o.value.as_ref())
+    }
+
+    /// A custom resource, by its group and plural.
+    pub fn get_custom(&self, group: &str, plural: &str, ns: &str, name: &str) -> Option<&'a Value> {
+        let k = kubemu_store::ObjectKey::new(format!("{plural}.{group}"), ns, name);
+        self.cs.get(&k).map(|o| o.value.as_ref())
     }
 
     pub fn resource_version(&self) -> u64 {
@@ -251,6 +272,8 @@ pub fn standard_with(
         Box::new(statefulset::StatefulSetController::new(env.clone())),
         Box::new(job::JobController::new(env.clone())),
         Box::new(cronjob::CronJobController::new(env.clone())),
+        Box::new(disruption::DisruptionController::new(env.clone())),
+        Box::new(rbac::ClusterRoleAggregationController),
     ]
 }
 

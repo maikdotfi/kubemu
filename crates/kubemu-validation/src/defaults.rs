@@ -114,6 +114,7 @@ pub fn default(group: &str, kind: &str, obj: &mut Value) {
         }
         ("apps", "StatefulSet") => stateful_set(m),
         ("apps", "DaemonSet") => daemon_set(m),
+        ("rbac.authorization.k8s.io", "RoleBinding" | "ClusterRoleBinding") => rbac_binding(m),
         ("batch", "Job") => job(m),
         ("batch", "CronJob") => cron_job(m),
         // ConfigMap's `data = {}` is invisible in JSON (omitempty);
@@ -675,5 +676,36 @@ pub fn pull_policy(image: &str) -> &'static str {
     match crate::image::tag(image) {
         Some(t) if t == "latest" => "Always",
         _ => "IfNotPresent",
+    }
+}
+
+/// `SetDefaults_RoleBinding`, `SetDefaults_ClusterRoleBinding` and
+/// `SetDefaults_Subject` (rbac/v1): the roleRef's and Users' and Groups'
+/// `apiGroup`.
+fn rbac_binding(m: &mut Map<String, Value>) {
+    const GROUP: &str = "rbac.authorization.k8s.io";
+    if let Some(rr) = m.get_mut("roleRef").and_then(Value::as_object_mut)
+        && rr
+            .get("apiGroup")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
+    {
+        rr.insert("apiGroup".into(), json!(GROUP));
+    }
+    for s in each(m, "subjects") {
+        if s.get("apiGroup")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
+        {
+            match s.get("kind").and_then(Value::as_str) {
+                Some("User" | "Group") => {
+                    s.insert("apiGroup".into(), json!(GROUP));
+                }
+                Some("ServiceAccount") => {
+                    s.insert("apiGroup".into(), json!(""));
+                }
+                _ => {}
+            }
+        }
     }
 }
