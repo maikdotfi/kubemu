@@ -583,13 +583,20 @@ fn config_refs_gate_containers_and_updates_reach_files() {
             .expect("token volume");
         let names: Vec<&str> = api_access.files.keys().map(String::as_str).collect();
         assert_eq!(names, ["ca.crt", "namespace", "token"]);
-        assert_eq!(
-            api_access.files["ca.crt"].data,
-            token::ROOT_CA_CRT.as_bytes()
-        );
+        let pki = n.api.pki("c").unwrap();
+        assert_eq!(api_access.files["ca.crt"].data, pki.ca_pem().as_bytes());
         let jwt = String::from_utf8(api_access.files["token"].data.clone()).unwrap();
         let claims = token::claims(&jwt).unwrap();
         assert_eq!(claims["kubernetes.io"]["pod"]["uid"], vol_uid.as_str());
+        // Signed with the cluster's key: it authenticates as the pod's SA.
+        let now = n.api.env().clock.wall().0 / 1_000_000_000;
+        let cs = n.api.store().cluster("c").unwrap();
+        let (user, _) = token::authenticate(pki, cs, &jwt, &[], now).unwrap();
+        assert_eq!(user.name, "system:serviceaccount:default:default");
+        assert_eq!(
+            user.extra["authentication.kubernetes.io/pod-uid"],
+            std::slice::from_ref(&vol_uid)
+        );
     }
 
     // An update reaches the running pod's files, not its env.

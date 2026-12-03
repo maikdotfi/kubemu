@@ -43,6 +43,10 @@ serde_json = "1.0.154"
 # Server-side apply bodies that are YAML, not JSON (kubemu-api, ADR 0025): pure Rust.
 saphyr = { version = "0.4.1", default-features = false }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+# The per-cluster PKI in kubemu-api (ADR 0027): ECDSA P-256 keys from Env::rng, RFC 6979 signatures,
+# X.509 certificates; pure Rust.
+p256 = { version = "0.14.0", default-features = false, features = ["ecdsa", "pkcs8", "pem", "std"] }
+x509-cert = { version = "0.3.1", default-features = false, features = ["builder", "pem", "std"] }
 # Shell crates only (ADR 0001): never in a core crate, checked by scripts/check-core-deps.sh.
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }

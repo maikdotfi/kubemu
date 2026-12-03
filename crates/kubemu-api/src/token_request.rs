@@ -1,6 +1,6 @@
 //! `POST serviceaccounts/<name>/token`: a `TokenRequest` answered with a
 //! token, as upstream's `TokenREST.Create` (v1.37.3), minted by
-//! [`crate::token`] (unsigned, ADR 0020). Nothing is stored.
+//! [`crate::token`] (signed with the cluster's key, ADR 0027). Nothing is stored.
 
 use serde_json::{Value, json};
 
@@ -182,8 +182,12 @@ impl Api {
         fn r(v: &Option<Value>) -> Option<token::Ref<'_>> {
             v.as_ref().map(|v| (o::name(v), o::uid(v).unwrap_or("")))
         }
+        let pki = self
+            .pki(ctx.cluster)
+            .ok_or_else(|| ApiError::not_found_path(format!("cluster {}", ctx.cluster)))?;
         let jwt = token::mint(
             &self.env,
+            pki,
             &Claims {
                 namespace: &ns,
                 service_account: (&name, &sa_uid),

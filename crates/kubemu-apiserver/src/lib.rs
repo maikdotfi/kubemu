@@ -191,6 +191,7 @@ async fn handle(State(s): State<Arc<Shared>>, mut req: Request) -> Response {
         accept: header(header::ACCEPT),
         upgrade: header(header::UPGRADE),
         user_agent: header(header::USER_AGENT),
+        authorization: header(header::AUTHORIZATION),
         body: body.to_vec(),
     };
     let reply = s.call(&req);

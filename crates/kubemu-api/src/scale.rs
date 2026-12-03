@@ -250,6 +250,7 @@ impl Api {
             subresource: None,
             query: ctx.query.clone(),
             user_agent: ctx.user_agent.clone(),
+            user: ctx.user.clone(),
         };
         let resp = self.update_value(&main, obj, Vec::new(), None, Fields::Keep)?;
         let stored = resp.value().unwrap_or_default();

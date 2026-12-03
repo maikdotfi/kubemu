@@ -73,6 +73,12 @@ impl ApiError {
         self
     }
 
+    /// A request whose credentials do not authenticate (ADR 0027), as
+    /// upstream's `Unauthorized` status.
+    pub fn unauthorized() -> Self {
+        Self::new(401, "Unauthorized", "Unauthorized")
+    }
+
     pub fn bad_request(message: impl Into<String>) -> Self {
         Self::new(400, "BadRequest", message)
     }

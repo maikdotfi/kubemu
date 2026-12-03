@@ -344,7 +344,7 @@ pub fn default_case(oracle: &mut Oracle, seed: u64) -> CaseResult {
 pub fn strategy_case(oracle: &mut Oracle, seed: u64) -> CaseResult {
     let stored: Vec<_> = kubemu_api_types::RESOURCES
         .iter()
-        .filter(|r| r.group != "authorization.k8s.io")
+        .filter(|r| !kubemu_api::is_virtual(r.group))
         .collect();
     let r = stored[(seed % stored.len() as u64) as usize];
     let theirs = match oracle.call("strategy", json!({"group": r.group, "kind": r.kind}))? {

@@ -637,7 +637,7 @@ fn discovery_and_routing() {
     assert_eq!(t.get("/api/v1").1["groupVersion"], "v1");
     assert_eq!(t.get("/version").1["minor"], "37");
     assert_eq!(
-        t.get("/apis/policy/v1/namespaces/default/poddisruptionbudgets")
+        t.get("/apis/autoscaling/v1/namespaces/default/horizontalpodautoscalers")
             .0,
         404
     );
@@ -694,6 +694,183 @@ fn self_subject_reviews_allow_everything() {
             .0,
         405
     );
+}
+
+/// ServiceAccount tokens are signed and checked (ADR 0027): a valid one
+/// authenticates as its ServiceAccount; forged, expired, unbound and
+/// foreign ones get 401; no credentials stays the admin.
+#[test]
+fn service_account_tokens_authenticate() {
+    let mut t = T::new();
+    let sas = "/api/v1/namespaces/default/serviceaccounts";
+    assert_eq!(t.post(sas, json!({"metadata": {"name": "sa"}})).0, 201);
+    let mint = |t: &mut T, exp: u64| {
+        let (s, v) = t.post(
+            &format!("{sas}/sa/token"),
+            json!({"spec": {"expirationSeconds": exp}}),
+        );
+        assert_eq!(s, 201, "{v}");
+        v["status"]["token"].as_str().unwrap().to_owned()
+    };
+    let tok = mint(&mut t, 3600);
+    let header: Value =
+        serde_json::from_slice(&crate::base64::decode_url(tok.split('.').next().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(header["alg"], "ES256");
+    let whoami = "/apis/authentication.k8s.io/v1/selfsubjectreviews";
+    let as_ = |t: &mut T, auth: &str| {
+        t.req(
+            HttpRequest::new("POST", whoami)
+                .json(&json!({}))
+                .with_authorization(auth),
+        )
+    };
+    let (s, v) = as_(&mut t, &format!("Bearer {tok}"));
+    assert_eq!(s, 201, "{v}");
+    let u = &v["status"]["userInfo"];
+    assert_eq!(u["username"], "system:serviceaccount:default:sa");
+    assert_eq!(
+        u["groups"],
+        json!([
+            "system:serviceaccounts",
+            "system:serviceaccounts:default",
+            "system:authenticated"
+        ])
+    );
+    // No credentials: the admin, as before.
+    let (_, v) = t.post(whoami, json!({}));
+    assert_eq!(v["status"]["userInfo"]["username"], "kubernetes-admin");
+
+    // A changed signature byte, a token another cluster signed, an
+    // unknown scheme and a non-JWT: 401.
+    let mut forged = tok.clone().into_bytes();
+    let last = forged.len() - 2;
+    forged[last] = if forged[last] == b'A' { b'B' } else { b'A' };
+    let forged = String::from_utf8(forged).unwrap();
+    t.api.add_cluster("other");
+    let foreign = {
+        let sa = t
+            .api
+            .handle(
+                "other",
+                &HttpRequest::new("POST", sas).json(&json!({"metadata": {"name": "sa"}})),
+            )
+            .response();
+        assert_eq!(sa.status, 201);
+        let r = t
+            .api
+            .handle(
+                "other",
+                &HttpRequest::new("POST", &format!("{sas}/sa/token")).json(&json!({})),
+            )
+            .response();
+        r.value().unwrap()["status"]["token"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    for bad in [
+        format!("Bearer {forged}"),
+        format!("Bearer {foreign}"),
+        format!("Basic {tok}"),
+        "Bearer not-a-jwt".to_owned(),
+    ] {
+        let (s, v) = as_(&mut t, &bad);
+        assert_eq!((s, &v["reason"]), (401, &json!("Unauthorized")), "{bad}");
+    }
+
+    // TokenReview says why.
+    let review = |t: &mut T, tok: &str, auds: Value| {
+        let (s, v) = t.post(
+            "/apis/authentication.k8s.io/v1/tokenreviews",
+            json!({"spec": {"token": tok, "audiences": auds}}),
+        );
+        assert_eq!(s, 201, "{v}");
+        v["status"].clone()
+    };
+    let ok = review(&mut t, &tok, json!([]));
+    assert_eq!(ok["authenticated"], true);
+    assert_eq!(ok["user"]["username"], "system:serviceaccount:default:sa");
+    assert_eq!(ok["audiences"], json!([crate::token::API_AUDIENCE]));
+    let wrong_aud = review(&mut t, &tok, json!(["vault"]));
+    assert!(wrong_aud["authenticated"].is_null());
+    assert!(
+        wrong_aud["error"]
+            .as_str()
+            .unwrap()
+            .contains("is invalid for the target audiences")
+    );
+    assert!(review(&mut t, "opaque", json!([]))["error"].is_null());
+
+    // Expired past the 60 s leeway.
+    let short = mint(&mut t, 600);
+    t.sim
+        .clock
+        .advance(std::time::Duration::from_secs(600 + 59));
+    assert_eq!(as_(&mut t, &format!("Bearer {short}")).0, 201);
+    t.sim.clock.advance(std::time::Duration::from_secs(2));
+    assert_eq!(as_(&mut t, &format!("Bearer {short}")).0, 401);
+    assert_eq!(
+        review(&mut t, &short, json!([]))["error"],
+        "service account token has expired"
+    );
+
+    // A deleted and recreated ServiceAccount no longer backs the token.
+    assert_eq!(
+        t.req(HttpRequest::new("DELETE", &format!("{sas}/sa"))).0,
+        200
+    );
+    assert_eq!(as_(&mut t, &format!("Bearer {tok}")).0, 401);
+    assert_eq!(t.post(sas, json!({"metadata": {"name": "sa"}})).0, 201);
+    assert_eq!(as_(&mut t, &format!("Bearer {tok}")).0, 401);
+    assert!(
+        review(&mut t, &tok, json!([]))["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("service account UID")
+    );
+}
+
+/// Access reviews validate as upstream and always allow (ADR 0027).
+#[test]
+fn access_reviews_allow_but_validate() {
+    let mut t = T::new();
+    let sar = "/apis/authorization.k8s.io/v1/subjectaccessreviews";
+    let attrs = json!({"verb": "get", "resource": "pods", "namespace": "a"});
+    let (s, v) = t.post(
+        sar,
+        json!({"spec": {"user": "u", "resourceAttributes": attrs}}),
+    );
+    assert_eq!((s, &v["status"]["allowed"]), (201, &json!(true)), "{v}");
+    assert_eq!(v["status"]["reason"], crate::reviews::ALLOW_ALL);
+    let (s, v) = t.post(sar, json!({"spec": {"resourceAttributes": attrs}}));
+    assert_eq!(s, 422, "{v}");
+    assert!(
+        v["message"]
+            .as_str()
+            .unwrap()
+            .contains("at least one of user or group must be specified")
+    );
+    let (s, v) = t.post(sar, json!({"spec": {"groups": ["g"]}}));
+    assert_eq!(s, 422, "{v}");
+    let local = "/apis/authorization.k8s.io/v1/namespaces/b/localsubjectaccessreviews";
+    let (s, v) = t.post(
+        local,
+        json!({"spec": {"user": "u", "resourceAttributes": attrs}}),
+    );
+    assert_eq!(s, 422, "{v}");
+    assert!(
+        v["message"]
+            .as_str()
+            .unwrap()
+            .contains("must match metadata.namespace")
+    );
+    let attrs_b = json!({"verb": "get", "resource": "pods", "namespace": "b"});
+    let (s, _) = t.post(
+        local,
+        json!({"spec": {"user": "u", "resourceAttributes": attrs_b}}),
+    );
+    assert_eq!(s, 201);
 }
 
 #[test]

@@ -36,6 +36,24 @@ const fn core(
     }
 }
 
+/// A `v1` kind of a named group without short names or categories.
+const fn plain(
+    group: &'static str,
+    kind: &'static str,
+    plural: &'static str,
+    subresources: &'static [&'static str],
+) -> Served {
+    Served {
+        group,
+        version: "v1",
+        kind,
+        plural,
+        short_names: &[],
+        categories: &[],
+        subresources,
+    }
+}
+
 /// `apps/v1`; every kind but ControllerRevision is in category `all`.
 const fn apps(
     kind: &'static str,
@@ -107,7 +125,15 @@ pub const SERVED: &[Served] = &[
         "pods",
         &["po"],
         &["all"],
-        &["attach", "binding", "exec", "log", "portforward", "status"],
+        &[
+            "attach",
+            "binding",
+            "eviction",
+            "exec",
+            "log",
+            "portforward",
+            "status",
+        ],
     ),
     core("Secret", "secrets", &[], &[], &[]),
     core(
@@ -118,8 +144,22 @@ pub const SERVED: &[Served] = &[
         &["token"],
     ),
     core("Service", "services", &["svc"], &["all"], &["status"]),
-    // Virtual: answered, never stored. No RBAC in M1, so always "allowed"
-    // (ADR 0011).
+    // Virtual: answered, never stored. Authorization is allow-all, so
+    // access reviews always answer "allowed" (ADR 0011, ADR 0027); token
+    // reviews check the token (ADR 0027).
+    plain(
+        "authentication.k8s.io",
+        "SelfSubjectReview",
+        "selfsubjectreviews",
+        &[],
+    ),
+    plain("authentication.k8s.io", "TokenReview", "tokenreviews", &[]),
+    plain(
+        "authorization.k8s.io",
+        "LocalSubjectAccessReview",
+        "localsubjectaccessreviews",
+        &[],
+    ),
     Served {
         group: "authorization.k8s.io",
         version: "v1",
@@ -138,6 +178,43 @@ pub const SERVED: &[Served] = &[
         categories: &[],
         subresources: &[],
     },
+    plain(
+        "authorization.k8s.io",
+        "SubjectAccessReview",
+        "subjectaccessreviews",
+        &[],
+    ),
+    // M3 step 3 (ADR 0027): stored and served for real, except RBAC, which
+    // is stored but not enforced.
+    plain("coordination.k8s.io", "Lease", "leases", &[]),
+    Served {
+        group: "policy",
+        version: "v1",
+        kind: "PodDisruptionBudget",
+        plural: "poddisruptionbudgets",
+        short_names: &["pdb"],
+        categories: &[],
+        subresources: &["status"],
+    },
+    plain(
+        "rbac.authorization.k8s.io",
+        "ClusterRole",
+        "clusterroles",
+        &[],
+    ),
+    plain(
+        "rbac.authorization.k8s.io",
+        "ClusterRoleBinding",
+        "clusterrolebindings",
+        &[],
+    ),
+    plain("rbac.authorization.k8s.io", "Role", "roles", &[]),
+    plain(
+        "rbac.authorization.k8s.io",
+        "RoleBinding",
+        "rolebindings",
+        &[],
+    ),
     Served {
         group: "apiextensions.k8s.io",
         version: "v1",

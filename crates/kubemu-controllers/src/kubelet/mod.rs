@@ -689,8 +689,13 @@ fn token(
         .to_owned(),
     ];
     let extend = default_aud && exp == token::WARN_ONLY_EXPIRATION;
+    let pki = cx
+        .view
+        .pki()
+        .ok_or_else(|| "failed to fetch token: the cluster has no signing key".to_owned())?;
     let jwt = token::mint(
         r.env,
+        pki,
         &token::Claims {
             namespace: ns,
             service_account: (sa_name, object::uid(sa).unwrap_or("")),

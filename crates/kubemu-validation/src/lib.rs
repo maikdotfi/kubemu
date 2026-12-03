@@ -13,6 +13,7 @@ mod image;
 pub mod meta;
 pub mod networking;
 mod pod_update;
+pub mod policy;
 pub mod quantity;
 pub mod storage;
 pub mod structural;

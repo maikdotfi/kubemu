@@ -474,7 +474,7 @@ fn int_or_percent(v: &Value) -> i64 {
 }
 
 /// `ValidatePositiveIntOrPercent`.
-fn positive_int_or_percent(v: &Value, path: &str, c: &mut Vec<Cause>) {
+pub(crate) fn positive_int_or_percent(v: &Value, path: &str, c: &mut Vec<Cause>) {
     match v {
         Value::String(_) if percent(v).is_none() => c.push(invalid_json(
             path,
@@ -489,7 +489,7 @@ fn positive_int_or_percent(v: &Value, path: &str, c: &mut Vec<Cause>) {
 }
 
 /// `IsNotMoreThan100Percent`.
-fn at_most_100_percent(v: &Value, path: &str, c: &mut Vec<Cause>) {
+pub(crate) fn at_most_100_percent(v: &Value, path: &str, c: &mut Vec<Cause>) {
     if percent(v).is_some_and(|p| p > 100) {
         c.push(invalid_json(path, v, "must not be greater than 100%"));
     }

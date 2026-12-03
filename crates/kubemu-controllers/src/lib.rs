@@ -137,13 +137,14 @@ pub fn res(group: &str, plural: &str) -> &'static ResourceInfo {
 pub fn stored() -> impl Iterator<Item = &'static ResourceInfo> {
     RESOURCES
         .iter()
-        .filter(|r| r.group != "authorization.k8s.io")
+        .filter(|r| !kubemu_api::is_virtual(r.group))
 }
 
 /// A consistent, read-only view of one cluster.
 #[derive(Clone, Copy)]
 pub struct View<'a> {
     cs: &'a ClusterStore<Obj>,
+    pki: Option<&'a kubemu_api::pki::Pki>,
 }
 
 impl fmt::Debug for View<'_> {
@@ -154,7 +155,21 @@ impl fmt::Debug for View<'_> {
 
 impl<'a> View<'a> {
     pub fn new(cs: &'a ClusterStore<Obj>) -> Self {
-        Self { cs }
+        Self { cs, pki: None }
+    }
+
+    /// A view of `cluster` with its PKI (ADR 0027), for the controllers
+    /// that publish the CA or mint tokens.
+    pub fn of(api: &'a Api, cluster: &str) -> Option<Self> {
+        Some(Self {
+            cs: api.store().cluster(cluster).ok()?,
+            pki: api.pki(cluster),
+        })
+    }
+
+    /// The cluster's CA and keys; `None` in views made without them.
+    pub fn pki(&self) -> Option<&'a kubemu_api::pki::Pki> {
+        self.pki
     }
 
     /// Objects of `r`, in one namespace or all, in key order.
@@ -296,9 +311,9 @@ impl Manager {
     /// Runs controller `i` once and applies its actions.
     pub fn step_one(&mut self, i: usize, api: &mut Api, cluster: &str) -> Round {
         let now = api.env().clock.now();
-        let actions = match api.store().cluster(cluster) {
-            Ok(cs) => self.controllers[i].reconcile(View::new(cs), now),
-            Err(_) => return Round::default(),
+        let actions = match View::of(api, cluster) {
+            Some(v) => self.controllers[i].reconcile(v, now),
+            None => return Round::default(),
         };
         let mut round = Round::default();
         let ua = self.controllers[i].user_agent();

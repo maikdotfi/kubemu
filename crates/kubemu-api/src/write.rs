@@ -531,11 +531,8 @@ impl Api {
         }
         let body = body_value(req, &ctx.r.api_version(), ctx.r.kind)?;
         let (obj, warnings) = self.decode_object(ctx, body)?;
-        if ctx.r.group == "authorization.k8s.io" {
-            return Ok(with_warnings(
-                HttpResponse::json(201, review(obj)),
-                warnings,
-            ));
+        if crate::is_virtual(ctx.r.group) {
+            return Ok(with_warnings(self.review(ctx, obj)?, warnings));
         }
         self.create_value(ctx, obj, warnings, Fields::Track)
     }
@@ -1141,24 +1138,6 @@ impl Api {
             }),
         ))
     }
-}
-
-/// Self-subject reviews: there is no authorization in M1, so everything is
-/// allowed (ADR 0011). The review is answered, never stored.
-fn review(mut obj: Value) -> Value {
-    if let Some(m) = obj.get_mut("metadata").and_then(Value::as_object_mut) {
-        m.insert("creationTimestamp".into(), Value::Null);
-    }
-    obj["status"] = if obj["kind"] == "SelfSubjectAccessReview" {
-        json!({"allowed": true, "reason": "kubemu has no authorization: every client is cluster-admin"})
-    } else {
-        json!({
-            "resourceRules": [{"verbs": ["*"], "apiGroups": ["*"], "resources": ["*"]}],
-            "nonResourceRules": [{"verbs": ["*"], "nonResourceURLs": ["*"]}],
-            "incomplete": false,
-        })
-    };
-    obj
 }
 
 fn is_service(r: &ResourceDescriptor<'_>) -> bool {

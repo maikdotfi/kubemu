@@ -370,7 +370,7 @@ mod tests {
                 .namespaced
         );
         assert!(resource("networking.k8s.io", "v1", "networkpolicies").is_none());
-        assert!(resource("policy", "v1", "poddisruptionbudgets").is_none());
+        assert!(resource("autoscaling", "v1", "horizontalpodautoscalers").is_none());
     }
 
     #[test]
@@ -423,8 +423,9 @@ mod tests {
         assert!(v2(
             "\"/apis/apps/v1/namespaces/{namespace}/deployments/{name}/scale\""
         ));
-        assert!(!v2("/apis/policy/v1"));
-        assert!(!v2("io.k8s.api.policy.v1.PodDisruptionBudget\""));
+        assert!(!v2("/apis/autoscaling/v1"));
+        assert!(!v2("io.k8s.api.autoscaling.v1.HorizontalPodAutoscaler\""));
+        assert!(v2("io.k8s.api.policy.v1.Eviction\""));
         assert!(v2("io.k8s.api.networking.v1.Ingress\""));
         assert!(!v2("io.k8s.api.networking.v1.NetworkPolicy\""));
         let paths: Vec<&str> = OPENAPI_V3.iter().map(|d| d.path).collect();
@@ -434,10 +435,14 @@ mod tests {
                 "api/v1",
                 "apis/apiextensions.k8s.io/v1",
                 "apis/apps/v1",
+                "apis/authentication.k8s.io/v1",
                 "apis/authorization.k8s.io/v1",
                 "apis/batch/v1",
+                "apis/coordination.k8s.io/v1",
                 "apis/discovery.k8s.io/v1",
                 "apis/networking.k8s.io/v1",
+                "apis/policy/v1",
+                "apis/rbac.authorization.k8s.io/v1",
                 "apis/storage.k8s.io/v1"
             ]
         );

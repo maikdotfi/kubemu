@@ -326,14 +326,18 @@ mod tests {
             [
                 "apiextensions.k8s.io",
                 "apps",
+                "authentication.k8s.io",
                 "authorization.k8s.io",
                 "batch",
+                "coordination.k8s.io",
                 "discovery.k8s.io",
                 "networking.k8s.io",
+                "policy",
+                "rbac.authorization.k8s.io",
                 "storage.k8s.io"
             ]
         );
-        assert!(api_group(&Catalog::default(), "policy").is_err());
+        assert!(api_group(&Catalog::default(), "autoscaling").is_err());
         assert!(api_resource_list(&Catalog::default(), "apps", "v2").is_err());
     }
 
@@ -383,7 +387,7 @@ mod tests {
         assert!(url.starts_with("/openapi/v3/api/v1?hash="));
         assert!(openapi_v3(Some("api/v1")).unwrap().value().unwrap()["components"].is_object());
         assert!(openapi_v3(Some("apis/apps/v1")).is_ok());
-        assert!(openapi_v3(Some("apis/policy/v1")).is_err());
+        assert!(openapi_v3(Some("apis/autoscaling/v1")).is_err());
         assert_eq!(version()["minor"], "37");
     }
 }

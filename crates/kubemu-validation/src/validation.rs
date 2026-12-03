@@ -179,6 +179,9 @@ fn validate_with(
             crate::storage::validate(kind, obj, old, &mut c)
         }
         ("networking.k8s.io", kind) => crate::networking::validate(kind, obj, old, &mut c),
+        ("coordination.k8s.io" | "policy" | "rbac.authorization.k8s.io", kind) => {
+            crate::policy::validate(kind, obj, old, status, &mut c)
+        }
         _ => {}
     }
     // `ErrorList.ToAggregate` drops repeated errors.

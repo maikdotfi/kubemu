@@ -12,6 +12,8 @@ pub enum NameRule {
     Dns1123Label,
     /// `[a-z]([-a-z0-9]*[a-z0-9])?`, max 63.
     Dns1035Label,
+    /// `IsPathSegmentName`: anything but `.`, `..`, `/` and `%` (RBAC).
+    PathSegment,
 }
 
 /// The name rule of a served resource (upstream `ValidateXName` funcs).
@@ -21,6 +23,7 @@ pub fn name_rule(group: &str, resource: &str) -> NameRule {
         // RelaxedServiceNameValidation (GA in 1.37): labels, not DNS-1035.
         ("", "services") => NameRule::Dns1123Label,
         ("apps", "statefulsets") => NameRule::Dns1123Label,
+        ("rbac.authorization.k8s.io", _) => NameRule::PathSegment,
         _ => NameRule::Dns1123Subdomain,
     }
 }
@@ -49,7 +52,21 @@ fn is_subdomain(s: &str) -> bool {
 /// Problems with a name under `rule`, as upstream reports them.
 pub fn name_errors(name: &str, rule: NameRule) -> Vec<String> {
     let mut errs = Vec::new();
+    if rule == NameRule::PathSegment {
+        for bad in [".", ".."] {
+            if name == bad {
+                errs.push(format!("may not be '{bad}'"));
+            }
+        }
+        for bad in ["/", "%"] {
+            if name.contains(bad) {
+                errs.push(format!("may not contain '{bad}'"));
+            }
+        }
+        return errs;
+    }
     let (max, ok, msg) = match rule {
+        NameRule::PathSegment => unreachable!("handled above"),
         NameRule::Dns1123Subdomain => (253, is_subdomain(name), DNS1123_SUBDOMAIN_MSG),
         NameRule::Dns1123Label => (63, is_label(name, false), DNS1123_LABEL_MSG),
         NameRule::Dns1035Label => (63, is_label(name, true), DNS1035_LABEL_MSG),

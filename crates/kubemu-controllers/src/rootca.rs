@@ -1,10 +1,9 @@
 //! The root CA publisher (upstream `rootcacertpublisher`, v1.37.3): a
 //! `kube-root-ca.crt` ConfigMap in every active namespace, recreated when
-//! deleted and reset when edited. Its `ca.crt` is the placeholder CA of
-//! ADR 0020 ([`kubemu_api::token::ROOT_CA_CRT`]).
+//! deleted and reset when edited. Its `ca.crt` is the cluster's CA
+//! (ADR 0027, [`kubemu_api::pki::Pki::ca_pem`]).
 
 use kubemu_api::object;
-use kubemu_api::token::ROOT_CA_CRT;
 use kubemu_env::MonoTime;
 use serde_json::json;
 
@@ -24,7 +23,10 @@ impl Controller for RootCaPublisher {
 
     fn reconcile(&mut self, view: View<'_>, _now: MonoTime) -> Vec<Action> {
         let cms = res("", "configmaps");
-        let data = json!({"ca.crt": ROOT_CA_CRT});
+        let Some(pki) = view.pki() else {
+            return Vec::new();
+        };
+        let data = json!({"ca.crt": pki.ca_pem()});
         let mut out = Vec::new();
         for ns in active_namespaces(view) {
             let ns = object::name(ns);

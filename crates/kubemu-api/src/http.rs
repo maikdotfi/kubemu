@@ -25,6 +25,8 @@ pub struct HttpRequest {
     /// The `User-Agent` header: names the field manager of writes that
     /// set no `fieldManager` (ADR 0025).
     pub user_agent: Option<String>,
+    /// The `Authorization` header, checked by the core (ADR 0027).
+    pub authorization: Option<String>,
     pub body: Vec<u8>,
 }
 
@@ -59,6 +61,11 @@ impl HttpRequest {
 
     pub fn with_user_agent(mut self, ua: &str) -> Self {
         self.user_agent = Some(ua.to_owned());
+        self
+    }
+
+    pub fn with_authorization(mut self, authorization: &str) -> Self {
+        self.authorization = Some(authorization.to_owned());
         self
     }
 

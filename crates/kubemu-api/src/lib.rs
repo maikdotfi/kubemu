@@ -30,7 +30,9 @@ mod managed;
 pub mod meta;
 pub mod networking;
 pub mod object;
+pub mod pki;
 mod read;
+mod reviews;
 mod scale;
 mod selector;
 mod services;
@@ -90,6 +92,10 @@ pub struct Api {
     /// Each cluster's CIDRs; forks copy their parent's.
     catalogs: BTreeMap<String, crd::Catalog>,
     networks: BTreeMap<String, ClusterNetwork>,
+    /// Each cluster's CA and keys (ADR 0027); forks copy their parent's.
+    pkis: BTreeMap<String, pki::Pki>,
+    /// Each cluster's DNS domain, for the serving certificate's names.
+    domain: String,
     /// Clusters created with default CIDRs so far.
     defaulted: usize,
 }
@@ -105,6 +111,8 @@ pub(crate) struct Ctx<'a> {
     pub query: Query,
     /// The request's `User-Agent`.
     pub user_agent: Option<String>,
+    /// Who sent it (ADR 0027).
+    pub user: token::User,
 }
 
 impl Ctx<'_> {
@@ -203,6 +211,8 @@ impl Api {
             trace: Vec::new(),
             catalogs: BTreeMap::new(),
             networks: BTreeMap::new(),
+            pkis: BTreeMap::new(),
+            domain: "cluster.local".to_owned(),
             defaulted: 0,
         }
     }
@@ -249,6 +259,9 @@ impl Api {
         self.catalogs
             .insert(name.to_owned(), crd::Catalog::default());
         self.networks.insert(name.to_owned(), net);
+        let svc_ip = std::net::IpAddr::V4(net.service_cidr.first_host());
+        let pki = pki::Pki::new(&self.env, &self.domain, &[svc_ip]);
+        self.pkis.insert(name.to_owned(), pki);
         let ns = resource("", "v1", "namespaces").expect("namespaces are served");
         for n in strategy::SYSTEM_NAMESPACES {
             let body = json!({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": n}});
@@ -288,8 +301,48 @@ impl Api {
             subresource: None,
             query: Query::default(),
             user_agent: Some(SYSTEM_USER_AGENT.to_owned()),
+            user: token::User::admin(),
         };
         self.create(&ctx, &req).expect("system objects are valid");
+    }
+
+    /// A cluster's CA and keys (ADR 0027).
+    pub fn pki(&self, cluster: &str) -> Option<&pki::Pki> {
+        self.pkis.get(cluster)
+    }
+
+    /// Adds `ips` to the cluster's serving certificate (the addresses the
+    /// shell listens on). Returns whether the certificate changed.
+    pub fn cover_addresses(&mut self, cluster: &str, ips: &[std::net::IpAddr]) -> bool {
+        let (env, domain) = (self.env.clone(), self.domain.clone());
+        self.pkis
+            .get_mut(cluster)
+            .is_some_and(|p| p.cover(&env, &domain, ips))
+    }
+
+    /// Who sent `req` (ADR 0027): no credentials is the admin; a bearer
+    /// token must be a valid ServiceAccount token of the cluster.
+    pub fn authenticate(&self, cluster: &str, req: &HttpRequest) -> ApiResult<token::User> {
+        let Some(h) = req
+            .authorization
+            .as_deref()
+            .map(str::trim)
+            .filter(|h| !h.is_empty())
+        else {
+            return Ok(token::User::admin());
+        };
+        let (scheme, tok) = h.split_once(' ').unwrap_or((h, ""));
+        let tok = tok.trim();
+        if !scheme.eq_ignore_ascii_case("bearer") || tok.is_empty() {
+            return Err(ApiError::unauthorized());
+        }
+        let (Some(p), Ok(cs)) = (self.pkis.get(cluster), self.cluster(cluster)) else {
+            return Err(ApiError::unauthorized());
+        };
+        let now = self.env.clock.wall().0 / 1_000_000_000;
+        token::authenticate(p, cs, tok, &[], now)
+            .map(|(u, _)| u)
+            .map_err(|_| ApiError::unauthorized())
     }
 
     /// A cluster's CIDRs.
@@ -308,6 +361,9 @@ impl Api {
         }
         if let Some(net) = self.networks.get(from).copied() {
             self.networks.insert(to.to_owned(), net);
+        }
+        if let Some(p) = self.pkis.get(from).cloned() {
+            self.pkis.insert(to.to_owned(), p);
         }
         self.trace(format!("cluster {to} forked from {from}"));
         Ok(())
@@ -418,6 +474,7 @@ impl Api {
     }
 
     fn route(&mut self, cluster: &str, req: &HttpRequest) -> ApiResult<Reply> {
+        let user = self.authenticate(cluster, req)?;
         let target = parse_path(&req.path)
             .ok_or_else(|| ApiError::not_found_path(format!("{} {}", req.method, req.path)))?;
         let p = match target {
@@ -466,6 +523,7 @@ impl Api {
             subresource: p.subresource.clone(),
             query: Query::parse(&req.query),
             user_agent: req.user_agent.clone(),
+            user,
         };
         let verb = match (req.method.as_str(), &ctx.name) {
             ("GET", _) if p.legacy_watch => "watch",
@@ -753,6 +811,12 @@ pub fn kubernetes_service(net: &ClusterNetwork) -> Value {
             "ports": [{"name": "https", "port": 443, "protocol": "TCP", "targetPort": 6443}],
         },
     })
+}
+
+/// Whether a group's kinds are reviews: answered on create, never stored
+/// (ADR 0011, ADR 0027).
+pub fn is_virtual(group: &str) -> bool {
+    matches!(group, "authorization.k8s.io" | "authentication.k8s.io")
 }
 
 pub fn served() -> &'static [ResourceInfo] {
