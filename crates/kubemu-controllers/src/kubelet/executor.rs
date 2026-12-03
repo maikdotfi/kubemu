@@ -98,6 +98,19 @@ pub struct ContainerRuntime {
     /// (`<registry>/<repository>@<digest>`); empty until the image is
     /// present, and always under the sim, which pulls nothing.
     pub image_id: String,
+    /// The image pull of the latest start of this attempt (a retried pull
+    /// is a new one); `None` when it found the image present, and always
+    /// under the sim.
+    pub pull: Option<Pull>,
+}
+
+/// An image download.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pull {
+    pub started_at: MonoTime,
+    /// When it finished, and the image's size in bytes; `None` while it
+    /// runs or once it failed.
+    pub done: Option<(MonoTime, u64)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

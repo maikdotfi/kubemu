@@ -66,6 +66,9 @@ pub struct Image {
     /// The image ID, as the CRI reports it.
     pub config_digest: Digest,
     pub config: ImageConfig,
+    /// Bytes of its config and (compressed) layers, the kubelet's
+    /// `Image size` (containerd also counts the manifests, a few KB).
+    pub size: u64,
 }
 
 impl Image {

@@ -83,6 +83,11 @@ wait_for() {
   fail "timed out waiting for $what"
 }
 jp() { k get pod "$1" -o jsonpath="$2"; }
+# pull_events <pod>: its Pulling and Pulled events, "<reason> <message>" per line.
+pull_events() {
+  k get events --field-selector "involvedObject.name=$1" \
+    -o jsonpath='{range .items[*]}{.reason} {.message}{"\n"}{end}' | grep -E '^Pull(ing|ed) ' || true
+}
 is() { [ "$(jp "$1" "$2")" = "$3" ]; }
 
 compat_scenario real-pod-lifecycle
@@ -197,6 +202,11 @@ wait_for 30 "once Succeeded" is once '{.status.phase}' Succeeded
 expect "$(jp once '{.status.containerStatuses[0].state.terminated.exitCode}')" 0 "once exit code"
 image_id=$(jp once '{.status.containerStatuses[0].imageID}')
 grep -Eqx 'ghcr\.io/containerd/busybox@sha256:[0-9a-f]{64}' <<<"$image_id" || fail "once imageID: $image_id"
+# once is among the first pods on an empty image store: its pull downloads.
+pulled=$(pull_events once)
+grep -Eqx "Pulling Pulling image \"$IMAGE\"" <<<"$pulled" || fail "once Pulling: $pulled"
+grep -Eqx "Pulled Successfully pulled image \"$IMAGE\" in [0-9.hms]+ \([0-9.hms]+ including waiting\)\. Image size: [0-9]{5,} bytes\." <<<"$pulled" || fail "once Successfully pulled: $pulled"
+grep -q 'already present' <<<"$pulled" && fail "once already present after a download: $pulled"
 logs=$(cat "$state"/clusters/real/logs/default_once_*/main/0.log)
 grep -Eq '^[0-9T:.-]+Z stdout F hello from once$' <<<"$logs" || fail "stdout in the CRI log: $logs"
 grep -Eq '^[0-9T:.-]+Z stderr F bye$' <<<"$logs" || fail "stderr in the CRI log: $logs"
@@ -294,6 +304,10 @@ spec:
   containers: [{name: main, image: $IMAGE, command: ["sh", "-c", "sleep 2; for i in 1 2 3; do echo tick \$i; sleep 1; done"]}]
 YAML
 wait_for 60 "ticker running" is ticker '{.status.phase}' Running
+# Long after the first pull: no download.
+pulls_are() { [ "$(pull_events "$1")" = "$2" ]; }
+wait_for 10 "ticker's only pull event to be already present" \
+  pulls_are ticker "Pulled Container image \"$IMAGE\" already present on machine"
 timeout 30 "$KUBECTL" logs -f ticker >"$work/follow" || fail "kubectl logs -f did not end with its container"
 expect "$(tr '\n' ' ' <"$work/follow")" "tick 1 tick 2 tick 3 " "kubectl logs -f"
 expect "$(k logs ticker --tail=1)" "tick 3" "kubectl logs --tail=1"

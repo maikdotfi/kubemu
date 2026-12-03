@@ -45,7 +45,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kubemu_controllers::kubelet::executor::{
-    ContainerRuntime, ContainerState, HandlerId, HandlerKind, HandlerOutcome, PodRuntime,
+    ContainerRuntime, ContainerState, HandlerId, HandlerKind, HandlerOutcome, PodRuntime, Pull,
     RuntimeState, SandboxState, VolumeFiles, Volumes, WorkloadExecutor,
 };
 use kubemu_env::{Env, MonoTime};
@@ -201,6 +201,8 @@ struct Ctr {
     pidfd: Option<Arc<OwnedFd>>,
     /// `imageID`, once the image is present.
     image_id: String,
+    /// This start's image download, if it needed one.
+    pull: Option<Pull>,
     /// Image pull and start still in flight.
     creating: bool,
     /// A stop that arrived while creating.
@@ -435,6 +437,13 @@ impl Inner {
         self.changed.notify_one();
     }
 
+    fn set_pull(&self, uid: &str, name: &str, attempt: u32, pull: Pull) {
+        if let Some(c) = ctr(&mut self.lock(), uid, name, attempt) {
+            c.pull = Some(pull);
+        }
+        self.changed.notify_one();
+    }
+
     /// Pulls (with `pull_secrets`' credentials for the image's registry),
     /// mounts and starts attempt `attempt` of container `c`.
     async fn start(
@@ -464,8 +473,33 @@ impl Inner {
         let cdir = pod_dir.join("containers").join(&id);
         let me = Arc::clone(&self);
         let dir = cdir.clone();
+        let (u, n) = (uid.clone(), name.clone());
         let pulled = tokio::task::spawn_blocking(move || {
+            // Whether `ensure` will download: the kubelet reports `Pulling`
+            // while it does and `Successfully pulled` after.
+            let downloads = match policy {
+                PullPolicy::Always => true,
+                PullPolicy::IfNotPresent => kubemu_image::Reference::parse(&image)
+                    .is_ok_and(|r| matches!(me.store.lookup(&r), Ok(None))),
+                PullPolicy::Never => false,
+            };
+            let started_at = me.now();
+            if downloads {
+                me.set_pull(
+                    &u,
+                    &n,
+                    attempt,
+                    Pull {
+                        started_at,
+                        done: None,
+                    },
+                );
+            }
             let img = pull(&me.store, &image, policy, &pull_secrets)?;
+            if downloads {
+                let done = Some((me.now(), img.size));
+                me.set_pull(&u, &n, attempt, Pull { started_at, done });
+            }
             let rootfs = me.store.rootfs(&img, &dir)?;
             Ok::<_, kubemu_image::Error>((img, rootfs))
         })
@@ -1042,6 +1076,7 @@ impl WorkloadExecutor for RealExecutor {
                 },
                 pidfd: None,
                 image_id: String::new(),
+                pull: None,
                 creating: true,
                 stop: None,
                 stopping: false,
@@ -1165,6 +1200,7 @@ impl WorkloadExecutor for RealExecutor {
                             attempt: c.attempt,
                             state: c.state.clone(),
                             image_id: c.image_id.clone(),
+                            pull: c.pull,
                         };
                         (n.clone(), rt)
                     })

@@ -49,8 +49,9 @@
 //! started again; init containers of an initialized pod are not rerun.
 //!
 //! - **Events** (ADR 0023), with upstream's reasons and messages:
-//!   `Pulled` (as `already present on machine`: the executor does not say
-//!   whether it downloaded), and for a failed pull `Pulling`, `Failed`
+//!   `Pulling` when the executor reports a pull, `Pulled` (`Successfully
+//!   pulled` after one, otherwise `already present on machine`), and for
+//!   a failed pull `Pulling`, `Failed`
 //!   with the error, `BackOff` and `Failed` (`ImagePullBackOff`) once per
 //!   back-off; `Created` and `Started` per attempt, `Failed` for
 //!   `CreateContainerConfigError`, `BackOff` once per crash-loop wait,
@@ -76,7 +77,7 @@ use crate::events::{self, Event, NORMAL, WARNING};
 use crate::{Action, Controller, View, res};
 use config::{PodContext, TokenSource};
 use executor::{
-    ContainerRuntime, ContainerState, HandlerId, HandlerKind, HandlerOutcome, PodRuntime,
+    ContainerRuntime, ContainerState, HandlerId, HandlerKind, HandlerOutcome, PodRuntime, Pull,
     SandboxState, Volumes, WorkloadExecutor,
 };
 pub use sim::{
@@ -190,6 +191,8 @@ struct Ctr {
     pull_wait: Option<(MonoTime, MonoTime, String)>,
     /// The current pull back-off's events were emitted.
     pull_backoff_reported: bool,
+    /// When the last pull whose `Pulling` was emitted started.
+    pulling_reported: Option<MonoTime>,
     /// The last attempt whose `Created`/`Started` were emitted.
     started_reported: u32,
     /// The last attempt whose crash-loop `BackOff` was emitted.
@@ -418,7 +421,13 @@ impl Round<'_> {
                 let until = after(self.now, delay);
                 ctr.pull_wait = Some((self.now, until, message.clone()));
                 ctr.pull_backoff_reported = false;
-                self.event(&name, NORMAL, "Pulling", format!("Pulling image {image:?}"));
+                match rt.pull {
+                    Some(p) => self.pulling(&name, &image, ctr, p),
+                    None => {
+                        let msg = format!("Pulling image {image:?}");
+                        self.event(&name, NORMAL, "Pulling", msg);
+                    }
+                }
                 let msg = format!("Failed to pull image {image:?}: {message}");
                 self.event(&name, WARNING, "Failed", msg);
                 let msg = "Error: ErrImagePull".to_owned();
@@ -437,6 +446,14 @@ impl Round<'_> {
         ctr.pull_wait = None;
         self.exec
             .start_container(uid, &spec, ctr.attempt, &self.pull_secrets);
+    }
+
+    /// `Pulling` for a pull the executor reports, once.
+    fn pulling(&mut self, name: &str, image: &str, ctr: &mut Ctr, pull: Pull) {
+        if ctr.pulling_reported != Some(pull.started_at) {
+            ctr.pulling_reported = Some(pull.started_at);
+            self.event(name, NORMAL, "Pulling", format!("Pulling image {image:?}"));
+        }
     }
 
     /// Stops `name` because `why` (`Killing`'s message).
@@ -985,7 +1002,8 @@ fn run_containers(r: &mut Round<'_>, state: &mut PodState, pod: &Value, prt: &Po
     }
 }
 
-/// `Pulled`, `Created` and `Started` for attempts that have started.
+/// `Pulling` for pulls under way, and `Pulled`, `Created` and `Started`
+/// for attempts that have started.
 fn report_started(r: &mut Round<'_>, state: &mut PodState, pod: &Value, prt: &PodRuntime) {
     let spec = &pod["spec"];
     for c in containers(spec, "initContainers").chain(containers(spec, "containers")) {
@@ -993,7 +1011,13 @@ fn report_started(r: &mut Round<'_>, state: &mut PodState, pod: &Value, prt: &Po
         let Some(ctr) = state.ctrs.get_mut(name) else {
             continue;
         };
-        let started = match current(prt, name, ctr).map(|rt| &rt.state) {
+        let image = c["image"].as_str().unwrap_or("");
+        let rt = current(prt, name, ctr);
+        let pull = rt.and_then(|rt| rt.pull);
+        if let Some(p) = pull {
+            r.pulling(name, image, ctr, p);
+        }
+        let started = match rt.map(|rt| &rt.state) {
             Some(ContainerState::Running { .. }) => true,
             Some(ContainerState::Exited { started_at, .. }) => started_at.is_some(),
             _ => false,
@@ -1002,8 +1026,17 @@ fn report_started(r: &mut Round<'_>, state: &mut PodState, pod: &Value, prt: &Po
             continue;
         }
         ctr.started_reported = ctr.attempt;
-        let image = c["image"].as_str().unwrap_or("");
-        let msg = format!("Container image {image:?} already present on machine");
+        // Upstream's own pull timer includes waiting for a pull slot; the
+        // executor's pulls do not wait, so both durations are the same.
+        let msg = match pull.map(|p| (p.started_at, p.done)) {
+            Some((start, Some((end, size)))) => {
+                let d = events::go_duration(end.saturating_since(start));
+                format!(
+                    "Successfully pulled image {image:?} in {d} ({d} including waiting). Image size: {size} bytes."
+                )
+            }
+            _ => format!("Container image {image:?} already present on machine"),
+        };
         r.event(name, NORMAL, "Pulled", msg);
         r.event(name, NORMAL, "Created", "Container created".into());
         r.event(name, NORMAL, "Started", "Container started".into());

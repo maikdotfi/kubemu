@@ -340,6 +340,7 @@ impl OverlayStore {
             manifest_digest,
             config_digest: m.config.digest.clone(),
             config,
+            size: m.config.size + m.layers.iter().map(|l| l.size).sum::<u64>(),
         })
     }
 

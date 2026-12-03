@@ -830,3 +830,99 @@ fn probe_and_kill_events() {
     assert!(has(&rows, "Killing", "Stopping container c"), "{rows:?}");
     assert!(!has(&rows, "Unhealthy", ""), "{rows:?}");
 }
+
+/// The sim, with every attempt of container `fresh` reporting `pull`.
+#[derive(Debug)]
+struct Downloads {
+    sim: SimExecutor,
+    pull: Pull,
+}
+
+impl WorkloadExecutor for Downloads {
+    fn create_sandbox(&mut self, pod: &Value, ip: &str, volumes: &Volumes) {
+        self.sim.create_sandbox(pod, ip, volumes);
+    }
+    fn update_volume(&mut self, uid: &str, volume: &str, files: &executor::VolumeFiles) {
+        self.sim.update_volume(uid, volume, files);
+    }
+    fn start_container(&mut self, uid: &str, c: &Value, attempt: u32, secrets: &[Vec<u8>]) {
+        self.sim.start_container(uid, c, attempt, secrets);
+    }
+    fn stop_container(&mut self, uid: &str, name: &str, grace: Duration) {
+        self.sim.stop_container(uid, name, grace);
+    }
+    fn run_handler(
+        &mut self,
+        uid: &str,
+        c: &str,
+        kind: HandlerKind,
+        h: &Value,
+        timeout: Duration,
+    ) -> HandlerId {
+        self.sim.run_handler(uid, c, kind, h, timeout)
+    }
+    fn remove_sandbox(&mut self, uid: &str) {
+        self.sim.remove_sandbox(uid);
+    }
+    fn observe(&mut self, now: MonoTime) -> executor::RuntimeState {
+        let mut s = self.sim.observe(now);
+        for p in s.pods.values_mut() {
+            if let Some(c) = p.containers.get_mut("fresh") {
+                c.pull = Some(self.pull);
+            }
+        }
+        s
+    }
+    fn next_change(&self) -> Option<MonoTime> {
+        self.sim.next_change()
+    }
+}
+
+/// Issue #29: a container whose image the executor downloaded gets
+/// `Pulling` and upstream's `Successfully pulled`, not `already present`;
+/// one whose image was present gets only `already present`.
+#[test]
+fn downloaded_image_events() {
+    let mut n = Node::new(29, "10.244.0.0/24");
+    let pull = Pull {
+        started_at: MonoTime(7),
+        done: Some((MonoTime(7 + 61_234_567_891), 2_154_272)),
+    };
+    let exec = Downloads {
+        sim: SimExecutor::new(n.sim.env.clone()),
+        pull,
+    };
+    n.m = Manager::new(vec![
+        Box::new(crate::serviceaccount::ServiceAccountController),
+        Box::new(crate::rootca::RootCaPublisher),
+        Box::new(crate::nodeipam::NodeIpamController::new(
+            "10.244.0.0/24".parse().unwrap(),
+        )),
+        Box::new(Kubelet::new(n.sim.env.clone(), "n1", Box::new(exec))),
+    ]);
+    let spec =
+        json!({"containers": [{"name": "fresh", "image": "a"}, {"name": "cached", "image": "b"}]});
+    n.create("p", spec, json!({}));
+    n.run(5 * S);
+    let (rows, _) = events_of(&mut n, "p");
+    let msgs: Vec<(&str, &str)> = rows
+        .iter()
+        .filter(|(r, _, _)| r.starts_with("Pull"))
+        .map(|(r, c, m)| {
+            assert_eq!(*c, 1, "{rows:?}");
+            (r.as_str(), m.as_str())
+        })
+        .collect();
+    assert_eq!(
+        msgs,
+        [
+            ("Pulling", "Pulling image \"a\""),
+            (
+                "Pulled",
+                "Successfully pulled image \"a\" in 1m1.234s (1m1.234s including waiting). Image size: 2154272 bytes."
+            ),
+            ("Pulled", "Container image \"b\" already present on machine"),
+        ],
+        "{rows:?}"
+    );
+}
