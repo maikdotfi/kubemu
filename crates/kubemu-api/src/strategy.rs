@@ -29,6 +29,8 @@ pub fn allow_create_on_update(r: &ResourceDescriptor<'_>) -> bool {
     matches!(
         (r.group, r.plural),
         ("", "endpoints" | "events" | "services")
+            | ("coordination.k8s.io", "leases")
+            | ("rbac.authorization.k8s.io", _)
     )
 }
 
@@ -36,7 +38,10 @@ pub fn allow_create_on_update(r: &ResourceDescriptor<'_>) -> bool {
 /// latest object. CRDs and custom resources refuse it upstream. Checked
 /// against the registry strategies by the oracle (`strategy` op).
 pub fn allow_unconditional_update(r: &ResourceDescriptor<'_>, custom: bool) -> bool {
-    !custom && !is(r, crate::crd::GROUP, crate::crd::PLURAL)
+    !custom
+        && !is(r, crate::crd::GROUP, crate::crd::PLURAL)
+        && !is(r, "coordination.k8s.io", "leases")
+        && !is(r, "policy", "poddisruptionbudgets")
 }
 
 /// Whether DELETE answers with the deleted object rather than a `Status`.

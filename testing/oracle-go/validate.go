@@ -42,6 +42,7 @@ import (
 	"k8s.io/kubernetes/pkg/registry/apps/statefulset"
 	"k8s.io/kubernetes/pkg/registry/batch/cronjob"
 	"k8s.io/kubernetes/pkg/registry/batch/job"
+	"k8s.io/kubernetes/pkg/registry/coordination/lease"
 	"k8s.io/kubernetes/pkg/registry/core/configmap"
 	"k8s.io/kubernetes/pkg/registry/core/endpoint"
 	"k8s.io/kubernetes/pkg/registry/core/event"
@@ -56,14 +57,22 @@ import (
 	"k8s.io/kubernetes/pkg/registry/discovery/endpointslice"
 	"k8s.io/kubernetes/pkg/registry/networking/ingress"
 	"k8s.io/kubernetes/pkg/registry/networking/ingressclass"
+	"k8s.io/kubernetes/pkg/registry/policy/poddisruptionbudget"
+	"k8s.io/kubernetes/pkg/registry/rbac/clusterrole"
+	"k8s.io/kubernetes/pkg/registry/rbac/clusterrolebinding"
+	"k8s.io/kubernetes/pkg/registry/rbac/role"
+	"k8s.io/kubernetes/pkg/registry/rbac/rolebinding"
 	"k8s.io/kubernetes/pkg/registry/storage/storageclass"
 	kjson "sigs.k8s.io/json"
 
 	_ "k8s.io/kubernetes/pkg/apis/apps/install"
 	_ "k8s.io/kubernetes/pkg/apis/batch/install"
+	_ "k8s.io/kubernetes/pkg/apis/coordination/install"
 	_ "k8s.io/kubernetes/pkg/apis/core/install"
 	_ "k8s.io/kubernetes/pkg/apis/discovery/install"
 	_ "k8s.io/kubernetes/pkg/apis/networking/install"
+	_ "k8s.io/kubernetes/pkg/apis/policy/install"
+	_ "k8s.io/kubernetes/pkg/apis/rbac/install"
 	_ "k8s.io/kubernetes/pkg/apis/storage/install"
 )
 
@@ -78,28 +87,34 @@ var strategies = map[string]struct {
 	plural string
 	s      strategy
 }{
-	"/ConfigMap":                     {"configmaps", configmap.Strategy},
-	"/Endpoints":                     {"endpoints", endpoint.Strategy},
-	"/Event":                         {"events", event.Strategy},
-	"/Namespace":                     {"namespaces", namespace.Strategy},
-	"/Node":                          {"nodes", node.Strategy},
-	"/PersistentVolume":              {"persistentvolumes", persistentvolume.Strategy},
-	"/PersistentVolumeClaim":         {"persistentvolumeclaims", persistentvolumeclaim.Strategy},
-	"/Pod":                           {"pods", pod.Strategy},
-	"/Secret":                        {"secrets", secret.Strategy},
-	"/Service":                       {"services", service.Strategy},
-	"/ServiceAccount":                {"serviceaccounts", serviceaccount.Strategy},
-	"discovery.k8s.io/EndpointSlice": {"endpointslices", endpointslice.Strategy},
-	"apps/ControllerRevision":        {"controllerrevisions", controllerrevision.Strategy},
-	"apps/DaemonSet":                 {"daemonsets", daemonset.Strategy},
-	"apps/Deployment":                {"deployments", deployment.Strategy},
-	"apps/ReplicaSet":                {"replicasets", replicaset.Strategy},
-	"apps/StatefulSet":               {"statefulsets", statefulset.Strategy},
-	"batch/CronJob":                  {"cronjobs", cronjob.Strategy},
-	"batch/Job":                      {"jobs", job.Strategy},
-	"networking.k8s.io/Ingress":      {"ingresses", ingress.Strategy},
-	"networking.k8s.io/IngressClass": {"ingressclasses", ingressclass.Strategy},
-	"storage.k8s.io/StorageClass":    {"storageclasses", storageclass.Strategy},
+	"/ConfigMap":                            {"configmaps", configmap.Strategy},
+	"/Endpoints":                            {"endpoints", endpoint.Strategy},
+	"/Event":                                {"events", event.Strategy},
+	"/Namespace":                            {"namespaces", namespace.Strategy},
+	"/Node":                                 {"nodes", node.Strategy},
+	"/PersistentVolume":                     {"persistentvolumes", persistentvolume.Strategy},
+	"/PersistentVolumeClaim":                {"persistentvolumeclaims", persistentvolumeclaim.Strategy},
+	"/Pod":                                  {"pods", pod.Strategy},
+	"/Secret":                               {"secrets", secret.Strategy},
+	"/Service":                              {"services", service.Strategy},
+	"/ServiceAccount":                       {"serviceaccounts", serviceaccount.Strategy},
+	"discovery.k8s.io/EndpointSlice":        {"endpointslices", endpointslice.Strategy},
+	"apps/ControllerRevision":               {"controllerrevisions", controllerrevision.Strategy},
+	"apps/DaemonSet":                        {"daemonsets", daemonset.Strategy},
+	"apps/Deployment":                       {"deployments", deployment.Strategy},
+	"apps/ReplicaSet":                       {"replicasets", replicaset.Strategy},
+	"apps/StatefulSet":                      {"statefulsets", statefulset.Strategy},
+	"batch/CronJob":                         {"cronjobs", cronjob.Strategy},
+	"batch/Job":                             {"jobs", job.Strategy},
+	"networking.k8s.io/Ingress":             {"ingresses", ingress.Strategy},
+	"networking.k8s.io/IngressClass":        {"ingressclasses", ingressclass.Strategy},
+	"storage.k8s.io/StorageClass":           {"storageclasses", storageclass.Strategy},
+	"coordination.k8s.io/Lease":             {"leases", lease.Strategy},
+	"policy/PodDisruptionBudget":            {"poddisruptionbudgets", poddisruptionbudget.Strategy},
+	"rbac.authorization.k8s.io/ClusterRole": {"clusterroles", clusterrole.Strategy},
+	"rbac.authorization.k8s.io/ClusterRoleBinding": {"clusterrolebindings", clusterrolebinding.Strategy},
+	"rbac.authorization.k8s.io/Role":               {"roles", role.Strategy},
+	"rbac.authorization.k8s.io/RoleBinding":        {"rolebindings", rolebinding.Strategy},
 }
 
 // statusStrategies are the `/status` update strategies of the kinds the
