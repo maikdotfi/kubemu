@@ -13,3 +13,4 @@
 # still a cheap probe.
 
 88 500  # a foreground-deleted StatefulSet recreated its revision (db7c597)
+0 500  # an apply of data: {} stored it, so the identical re-apply changed the object (ADR 0025; kubemu-api's server_side_apply test)

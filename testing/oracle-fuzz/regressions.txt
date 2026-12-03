@@ -22,3 +22,5 @@ smp 20787065098  # a list at Job spec.scheduling.disruptionMode.single, a pointe
 smp 20787419062  # the same (#17)
 smp 20787546374  # the same (#17)
 smp 20787998582  # the same (#17)
+ssa 16 # before-first-apply owns the zero spec ('.')
+ssa 200

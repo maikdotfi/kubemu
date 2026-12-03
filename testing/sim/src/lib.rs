@@ -409,7 +409,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         let path = format!("{}/{name}", cms(ns));
         let faults_before = faults.injected().len();
 
-        let what = match rng.below(40) {
+        let what = match rng.below(42) {
             0..=4 => {
                 let mut body =
                     json!({"metadata": {"name": name}, "data": {"v": rng.next_u64().to_string()}});
@@ -687,6 +687,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
             37..=38 => workload_client(&mut sim, c, ns),
             39 if rng.chance(0.5) => storage_client(&mut sim, c, ns),
             39 => ingress_client(&mut sim, c, ns),
+            40..=41 => apply_client(&mut sim, c, ns),
             30..=33 => {
                 let m = managers.get_mut(c).expect("manager exists");
                 let i = rng.below(m.len() as u64) as usize;
@@ -849,6 +850,148 @@ fn deployment_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
             format!("delete deployment {ns}/{name} {policy} -> {s}")
         }
     }
+}
+
+/// Field managers that server-side apply (ADR 0025).
+const APPLIERS: [&str; 3] = ["alice", "bob", "carol"];
+
+/// Server-side apply by several managers over overlapping configurations
+/// of the same ConfigMaps and Deployments, with and without force.
+/// Invariants: re-applying the same configuration changes nothing (same
+/// resourceVersion); after a successful apply the manager owns every
+/// field it applied; a conflict names only fields other managers own and
+/// never happens under force; managed fields name only fields that exist.
+fn apply_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
+    let manager = sim.pick(&APPLIERS);
+    let force = sim.rng.chance(0.3);
+    let (path, body, owned): (String, Value, Vec<Vec<String>>) = if sim.rng.chance(0.7) {
+        let name = format!("applied-{}", sim.rng.below(2));
+        let mut data = serde_json::Map::new();
+        let mut owned = Vec::new();
+        for k in ["k0", "k1", "k2"] {
+            if sim.rng.chance(0.5) {
+                data.insert(k.into(), json!(sim.pick(&["a", "b"])));
+                owned.push(vec!["f:data".into(), format!("f:{k}")]);
+            }
+        }
+        // No `data: {}`: Go's omitempty drops it, so applying it again
+        // re-adds the field and moves shared ownership, upstream too.
+        let mut body = json!({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": name}});
+        if !data.is_empty() {
+            body["data"] = Value::Object(data);
+        }
+        if sim.rng.chance(0.5) {
+            body["metadata"]["labels"] = json!({"owner": manager});
+            owned.push(vec![
+                "f:metadata".into(),
+                "f:labels".into(),
+                "f:owner".into(),
+            ]);
+        }
+        (format!("{}/{name}", cms(ns)), body, owned)
+    } else {
+        let name = sim.pick(&DEPLOYMENTS);
+        let body = json!({"apiVersion": "apps/v1", "kind": "Deployment",
+            "metadata": {"name": name}, "spec": {"replicas": sim.rng.below(MAX_REPLICAS + 1)}});
+        let path = format!("/apis/apps/v1/namespaces/{ns}/deployments/{name}");
+        (path, body, vec![vec!["f:spec".into(), "f:replicas".into()]])
+    };
+    let q = format!(
+        "{path}?fieldManager={manager}{}",
+        if force { "&force=true" } else { "" }
+    );
+    let req = || {
+        HttpRequest::new("PATCH", &q)
+            .json(&body)
+            .with_content_type("application/apply-patch+yaml")
+    };
+    // 422: a Deployment apply that creates one without a selector or
+    // template; 403/404: a terminating or missing namespace.
+    let (s, obj) = sim.call(c, req(), &[200, 201, 403, 404, 409, 422]);
+    let what = format!("apply {path} as {manager} force={force} -> {s}");
+    match s {
+        200 | 201 => {
+            let entry = obj["metadata"]["managedFields"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|e| {
+                    e["manager"] == manager
+                        && e["operation"] == "Apply"
+                        && e.get("subresource").is_none()
+                });
+            for p in &owned {
+                let has = entry
+                    .is_some_and(|e| p.iter().try_fold(&e["fieldsV1"], |v, k| v.get(k)).is_some());
+                if !has {
+                    sim.violations.push(format!(
+                        "step {}: {what}: {manager} does not own {}",
+                        sim.step,
+                        p.join(".")
+                    ));
+                }
+            }
+            if let Some(bad) = stale_managed_fields(&obj) {
+                sim.violations.push(format!(
+                    "step {}: {what}: managed fields name missing {bad}",
+                    sim.step
+                ));
+            }
+            let rv = obj["metadata"]["resourceVersion"].clone();
+            let (s2, again) = sim.call(c, req(), &[200]);
+            if s2 == 200 && again["metadata"]["resourceVersion"] != rv {
+                sim.violations.push(format!(
+                    "step {}: {what}: re-apply moved resourceVersion {rv} -> {}",
+                    sim.step, again["metadata"]["resourceVersion"]
+                ));
+            }
+        }
+        409 => {
+            let causes = obj["details"]["causes"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            let foreign = |cause: &Value| {
+                cause["reason"] == "FieldManagerConflict"
+                    && cause["message"].as_str().is_some_and(|m| {
+                        m.starts_with("conflict with ") && !m.contains(&format!("\"{manager}\""))
+                    })
+            };
+            if force || causes.is_empty() || !causes.iter().all(foreign) {
+                sim.violations.push(format!(
+                    "step {}: {what}: bad conflict {}",
+                    sim.step, obj["message"]
+                ));
+            }
+        }
+        _ => {}
+    }
+    what
+}
+
+/// A ConfigMap `data` key or label some manager owns that the object no
+/// longer has.
+fn stale_managed_fields(obj: &Value) -> Option<String> {
+    for e in obj["metadata"]["managedFields"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        let f = &e["fieldsV1"];
+        for (set, at) in [
+            (&f["f:data"], &obj["data"]),
+            (&f["f:metadata"]["f:labels"], &obj["metadata"]["labels"]),
+        ] {
+            for k in set.as_object().into_iter().flatten().map(|(k, _)| k) {
+                if let Some(k) = k.strip_prefix("f:")
+                    && at.get(k).is_none()
+                {
+                    return Some(format!("{k} (manager {})", e["manager"]));
+                }
+            }
+        }
+    }
+    None
 }
 
 /// A pod template for workload `name`: run-to-completion pods sometimes

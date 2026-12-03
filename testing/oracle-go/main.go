@@ -15,8 +15,8 @@
 // quantity, default, validate, strategy and proto are in validate.go.
 // service is in service.go. openapi-v2-pb is in openapiv2.go. table is in table.go
 // (`oracle-go tablecolumns` prints the Table column definitions). `oracle-go wiretable` prints
-// kubemu-proto's wire table (wiretable.go). Planned: ssa
-// (structured-merge-diff).
+// kubemu-proto's wire table (wiretable.go). ssa (server-side apply and
+// managed fields through the apiserver's field manager) is in ssa.go.
 package main
 
 import (
@@ -95,6 +95,8 @@ func handle(req Request) (resp Response) {
 		return raw(req, openAPIV2PB)
 	case "table":
 		return raw(req, tableOp)
+	case "ssa":
+		return raw(req, ssaOp)
 	default:
 		return Response{Error: fmt.Sprintf("op %q not implemented", req.Op)}
 	}
