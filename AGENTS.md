@@ -16,7 +16,7 @@
 ## Testing on Linux
 - While editing, run `cargo test -p <crate>` with an optional test-name filter.
 - For a broad check, run `mise run test-fast`. It skips the 100-seed DST test and runs the saved regressions and property tests.
-- Run `mise run test` for all workspace tests and `mise run ci` before committing.
+- Run `mise run test` for all workspace tests. Don't run `mise run ci` before committing: CI runs after the push.
 - Open github issues via `gH` whenever you find a flaky test or routinely run tests are taking too long
 
 ## Issue triage
