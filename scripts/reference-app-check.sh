@@ -71,7 +71,7 @@ psql() { k exec ref-db-0 -- psql -U app -d app -tAc "$1"; }
 
 compat_scenario reference-app-serve
 password=$(head -c 12 /dev/urandom | base64 | tr -d '/+=')
-"$HELM" install ref "$CHART" --server-side=false --set "postgres.password=$password" >/dev/null ||
+"$HELM" install ref "$CHART" --set "postgres.password=$password" >/dev/null ||
   fail "helm install"
 expect "$(k get secret ref-db -o jsonpath='{.data.password}' | base64 -d)" "$password" "the Secret"
 serving() { app "http://127.0.0.1:$iport/info" | grep -q '"greeting":"hello from postgres"'; }

@@ -125,6 +125,48 @@ YAML
   obs "rollout history after undo" "$(k -n $ns rollout history deploy web | awk 'NR>2 && NF {print $1}')"
   obs "conditions" "$(k -n $ns get deploy web -o json | jq -c '[.status.conditions[] | {type, status, reason}] | sort_by(.type)')"
 
+  # Server-side apply: two managers, a conflict, force, ownership moving,
+  # diff, dry run, and kubectl's client-side to server-side migration.
+  scenario=server-side-apply
+  ns=diff-ssa
+  k create ns $ns >/dev/null
+  cat >"$work/ssa.yaml" <<YAML
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: owned, namespace: $ns}
+data: {a: "1", b: "2"}
+YAML
+  mf() { k -n $ns get cm owned -o json --show-managed-fields | jq -c '[.metadata.managedFields[] | {manager, operation, fieldsV1}] | sort_by(.manager)'; }
+  obs "apply as alice" "$(k apply --server-side --field-manager=alice -f "$work/ssa.yaml")"
+  rv=$(k -n $ns get cm owned -o jsonpath='{.metadata.resourceVersion}')
+  obs "reapply as alice" "$(k apply --server-side --field-manager=alice -f "$work/ssa.yaml")"
+  obs "resourceVersion after reapply" "$(same "$rv" "$(k -n $ns get cm owned -o jsonpath='{.metadata.resourceVersion}')")"
+  sed 's/a: "1"/a: "9"/' "$work/ssa.yaml" >"$work/ssa-bob.yaml"
+  obs "conflicting apply as bob" "$(k apply --server-side --field-manager=bob -f "$work/ssa-bob.yaml")"
+  obs "dry-run force as bob" "$(k apply --server-side --field-manager=bob --force-conflicts --dry-run=server -o jsonpath='{.data}' -f "$work/ssa-bob.yaml")"
+  obs "data after dry run" "$(k -n $ns get cm owned -o jsonpath='{.data}')"
+  obs "diff" "$(k diff --server-side --field-manager=bob --force-conflicts -f "$work/ssa-bob.yaml" | grep '^[-+] ' || true)"
+  obs "force apply as bob" "$(k apply --server-side --field-manager=bob --force-conflicts -f "$work/ssa-bob.yaml")"
+  obs "managed fields after force" "$(mf)"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata: {name: owned, namespace: %s}\ndata: {a: "9"}\n' $ns >"$work/ssa-bob.yaml"
+  obs "shared apply as bob" "$(k apply --server-side --field-manager=bob -f "$work/ssa-bob.yaml")"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata: {name: owned, namespace: %s}\n' $ns >"$work/ssa-alice.yaml"
+  obs "alice drops her fields" "$(k apply --server-side --field-manager=alice -f "$work/ssa-alice.yaml")"
+  obs "data after alice drops" "$(k -n $ns get cm owned -o jsonpath='{.data}')"
+  obs "update by kubectl-edit" "$(k -n $ns patch cm owned --type=merge -p '{"data":{"c":"3"}}')"
+  obs "managed fields after update" "$(mf)"
+  cat >"$work/csa.yaml" <<YAML
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: migrated, namespace: $ns}
+data: {x: "1"}
+YAML
+  obs "client-side apply" "$(k apply -f "$work/csa.yaml")"
+  obs "server-side apply after client-side" "$(k apply --server-side -f "$work/csa.yaml")"
+  obs "migrated managers" "$(k -n $ns get cm migrated -o json --show-managed-fields | jq -c '[.metadata.managedFields[] | {manager, operation}] | sort_by(.manager)')"
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web, namespace: %s}\nspec: {replicas: 3}\n' $ns >"$work/ssa-deploy.yaml"
+  obs "apply creating an invalid object" "$(k apply --server-side -f "$work/ssa-deploy.yaml")"
+
   # Watch order: one ConfigMap's history replayed from a list's
   # resourceVersion, so the events are fixed whatever the timing.
   scenario=watch-order

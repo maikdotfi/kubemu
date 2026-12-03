@@ -166,7 +166,7 @@ run_once() {
 
   local password motd
   password=$(head -c 12 /dev/urandom | base64 | tr -d '/+=')
-  "$HELM" install ref "$CHART" --server-side=false --set "postgres.password=$password" >/dev/null ||
+  "$HELM" install ref "$CHART" --set "postgres.password=$password" >/dev/null ||
     fail "helm install"
   healthy() { app "$base/info" | grep -q '"greeting":"hello from postgres"'; }
   wait_for 300 "the app to answer through the ingress" healthy
@@ -180,7 +180,7 @@ run_once() {
 
   t3=$(now)
   motd="upgraded in run $run"
-  "$HELM" upgrade ref "$CHART" --server-side=false --reuse-values --set "app.motd=$motd" >/dev/null ||
+  "$HELM" upgrade ref "$CHART" --reuse-values --set "app.motd=$motd" >/dev/null ||
     fail "helm upgrade"
   k rollout status deploy/ref-app --timeout=180s >/dev/null || fail "rollout after the upgrade"
   new_setting() { app "$base/info" | grep -qF "\"motd\":\"$motd\""; }

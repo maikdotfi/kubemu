@@ -221,15 +221,39 @@ compat_scenario self-subject-access-review
 # which kubemu does not serve yet (M3).
 expect "$(printf '%s' '{"apiVersion":"authorization.k8s.io/v1","kind":"SelfSubjectAccessReview","spec":{"resourceAttributes":{"verb":"create","resource":"pods"}}}' \
   | k create --validate=false -f - -o jsonpath='{.status.allowed}')" "true" "self-subject access review"
+compat_scenario server-side-apply
+# Server-side apply (ADR 0025): two managers, a conflict, --force-conflicts,
+# kubectl diff and a server dry run that change nothing.
+printf 'apiVersion: v1\nkind: ConfigMap\nmetadata: {name: ssa, namespace: smoke}\ndata: {a: "1", b: "2"}\n' >"$work/ssa.yaml"
+k apply --server-side --field-manager=alice -f "$work/ssa.yaml" >/dev/null || fail "server-side apply"
+rv=$(k -n smoke get cm ssa -o jsonpath='{.metadata.resourceVersion}')
+k apply --server-side --field-manager=alice -f "$work/ssa.yaml" >/dev/null || fail "server-side reapply"
+expect "$(k -n smoke get cm ssa -o jsonpath='{.metadata.resourceVersion}')" "$rv" "unchanged reapply keeps the resourceVersion"
+sed 's/a: "1"/a: "9"/' "$work/ssa.yaml" >"$work/ssa-bob.yaml"
+out=$(k apply --server-side --field-manager=bob -f "$work/ssa-bob.yaml" 2>&1) && fail "conflicting apply succeeded"
+grep -q 'conflict with "alice": .data.a' <<<"$out" || fail "conflict message: $out"
+diffout=$(k diff --server-side --field-manager=bob --force-conflicts -f "$work/ssa-bob.yaml") && fail "kubectl diff found no change"
+grep -q '^+  a: "9"' <<<"$diffout" || fail "kubectl diff: $diffout"
+k apply --server-side --field-manager=bob --force-conflicts --dry-run=server -f "$work/ssa-bob.yaml" >/dev/null || fail "dry-run apply"
+expect "$(k -n smoke get cm ssa -o jsonpath='{.data.a} {.metadata.resourceVersion}')" "1 $rv" "dry run changed nothing"
+k apply --server-side --field-manager=bob --force-conflicts -f "$work/ssa-bob.yaml" >/dev/null || fail "--force-conflicts"
+expect "$(k -n smoke get cm ssa -o jsonpath='{.data.a}')" "9" "forced apply"
+expect "$(k -n smoke get cm ssa -o json --show-managed-fields | jq -c '[.metadata.managedFields[] | {manager, f: (.fieldsV1["f:data"] | keys)}] | sort_by(.manager)')" \
+  '[{"manager":"alice","f":["f:b"]},{"manager":"bob","f":["f:a","f:b"]}]' "ownership after force"
+k diff --server-side --field-manager=bob -f "$work/ssa-bob.yaml" >/dev/null || fail "kubectl diff after apply"
+k -n smoke delete cm ssa >/dev/null
 compat_scenario helm-install-uninstall
-# Helm stores its release in a Secret through the typed client (protobuf).
-# --server-side=false: server-side apply is M3.
+# Helm stores its release in a Secret through the typed client (protobuf),
+# and applies the chart server-side (Helm 4's default).
 mkdir -p "$work/chart/templates"
 printf 'apiVersion: v2\nname: smoke\nversion: 0.1.0\n' >"$work/chart/Chart.yaml"
 printf 'apiVersion: v1\nkind: ConfigMap\nmetadata: {name: from-helm}\ndata: {a: b}\n' >"$work/chart/templates/cm.yaml"
-"$HELM" install rel "$work/chart" -n smoke --server-side=false >/dev/null || fail "helm install"
+"$HELM" install rel "$work/chart" -n smoke >/dev/null || fail "helm install"
 expect "$(k -n smoke get cm from-helm -o name)" "configmap/from-helm" "helm installed"
 expect "$("$HELM" list -n smoke -q)" "rel" "helm list"
+sed -i 's/{a: b}/{a: c}/' "$work/chart/templates/cm.yaml"
+"$HELM" upgrade rel "$work/chart" -n smoke >/dev/null || fail "helm upgrade"
+expect "$(k -n smoke get cm from-helm -o jsonpath='{.data.a}')" "c" "helm upgraded"
 "$HELM" uninstall rel -n smoke >/dev/null || fail "helm uninstall"
 expect "$(k -n smoke get cm from-helm --ignore-not-found -o name)" "" "helm uninstalled"
 compat_scenario namespace-deletion
