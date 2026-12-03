@@ -31,3 +31,4 @@ The decisions in README §14 are written here first. Copy `0000-template.md`, ta
 | [0025](0025-server-side-apply.md) | Server-side apply: a port of structured-merge-diff in a new core crate, schemas through a lookup, managed fields in the write path | Accepted |
 | [0026](0026-runtime-crd-schemas.md) | Runtime schemas and CEL for custom resources | Accepted |
 | [0027](0027-in-cluster-api-access.md) | In-cluster API access: per-cluster PKI in the core, TLS in the shell, signed tokens, allow-all authorization (amends 0011) | Accepted |
+| [0028](0028-admission-webhooks.md) | Admission webhooks: matching and a resumable pipeline in the core, HTTPS calls in the shell (amends 0011) | Proposed |
