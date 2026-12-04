@@ -45,6 +45,8 @@ pub struct WatchCursor {
     pub(crate) resource_info: Option<&'static kubemu_api_types::ResourceInfo>,
     /// Events carry Tables (`kubectl get -w`).
     pub(crate) table: Option<crate::table::TableOptions>,
+    /// Events carry `PartialObjectMetadata` of this apiVersion.
+    pub(crate) partial: Option<&'static str>,
 }
 
 /// One poll's worth of a watch stream.

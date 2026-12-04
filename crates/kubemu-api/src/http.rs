@@ -393,23 +393,42 @@ pub fn accepts_json(accept: Option<&str>) -> ApiResult<()> {
     }
 }
 
-/// What a resource response may be: a Table, if the client lists
-/// `application/json;as=Table;g=meta.k8s.io;v=v1|v1beta1` before plain
-/// JSON, and whether plain JSON is acceptable (for kinds and verbs
-/// without a Table). Neither gets 406, as [`accepts_json`].
-pub fn negotiate_table(accept: Option<&str>) -> ApiResult<(Option<&'static str>, bool)> {
+/// A transformation of a resource response the client may ask for with
+/// `application/json;as=...;g=meta.k8s.io;v=v1|v1beta1`, upstream's
+/// `AllowsMediaTypeTransform`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum As {
+    Table,
+    /// `PartialObjectMetadata`: a get or a watch's objects (the metadata
+    /// client and controller-runtime's metadata informers).
+    Partial,
+    /// `PartialObjectMetadataList`: a list.
+    PartialList,
+}
+
+/// What a resource response may be: a transformation with its
+/// `meta.k8s.io` apiVersion, if the client lists one before plain JSON,
+/// and whether plain JSON is acceptable (for kinds and verbs without a
+/// Table). Neither gets 406, as [`accepts_json`].
+pub fn negotiate_as(accept: Option<&str>) -> ApiResult<(Option<(As, &'static str)>, bool)> {
     let json = accepts_json(accept);
     for (t, p) in media_types(accept) {
-        if p.get("as").map(String::as_str) != Some("Table") {
+        let Some(kind) = p.get("as") else {
             if json.is_ok() && matches!(t.as_str(), "application/json" | "*/*" | "application/*") {
                 return Ok((None, true));
             }
             continue;
-        }
+        };
+        let to = match kind.as_str() {
+            "Table" => As::Table,
+            "PartialObjectMetadata" => As::Partial,
+            "PartialObjectMetadataList" => As::PartialList,
+            _ => continue,
+        };
         if t == "application/json" && p.get("g").map(String::as_str) == Some("meta.k8s.io") {
             match p.get("v").map(String::as_str) {
-                Some("v1") => return Ok((Some("meta.k8s.io/v1"), json.is_ok())),
-                Some("v1beta1") => return Ok((Some("meta.k8s.io/v1beta1"), json.is_ok())),
+                Some("v1") => return Ok((Some((to, "meta.k8s.io/v1")), json.is_ok())),
+                Some("v1beta1") => return Ok((Some((to, "meta.k8s.io/v1beta1")), json.is_ok())),
                 _ => {}
             }
         }

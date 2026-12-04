@@ -137,7 +137,7 @@ pub(crate) fn table(
 }
 
 /// `meta.AsPartialObjectMetadata`.
-fn partial(o: &Value, api_version: &str) -> Value {
+pub(crate) fn partial(o: &Value, api_version: &str) -> Value {
     json!({
         "kind": "PartialObjectMetadata",
         "apiVersion": api_version,

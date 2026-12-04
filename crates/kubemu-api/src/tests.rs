@@ -1823,6 +1823,77 @@ fn table_output() {
 }
 
 #[test]
+fn partial_object_metadata_output() {
+    // client-go's metadata client, which controller-runtime's metadata
+    // informers use (cert-manager's for Secrets): it lists plain JSON
+    // last, but cannot decode full objects from a watch.
+    let accept = |kind: &str| {
+        format!(
+            "application/vnd.kubernetes.protobuf;as={kind};g=meta.k8s.io;v=v1,application/json;as={kind};g=meta.k8s.io;v=v1,application/json"
+        )
+    };
+    let mut t = T::new();
+    t.post(CMS, cm("a"));
+    t.post(CMS, cm("b"));
+    let r = t.raw(
+        HttpRequest::new("GET", &format!("{CMS}/a")).with_accept(&accept("PartialObjectMetadata")),
+    );
+    assert_eq!(
+        r.content_type,
+        "application/json;as=PartialObjectMetadata;v=v1;g=meta.k8s.io"
+    );
+    let v = r.value().unwrap();
+    assert_eq!(
+        (&v["kind"], &v["apiVersion"]),
+        (&json!("PartialObjectMetadata"), &json!("meta.k8s.io/v1"))
+    );
+    assert_eq!(v["metadata"]["labels"]["app"], "x");
+    assert!(v.get("data").is_none());
+    let r = t.raw(
+        HttpRequest::new("GET", &format!("{CMS}?limit=1"))
+            .with_accept(&accept("PartialObjectMetadataList")),
+    );
+    let l = r.value().unwrap();
+    assert_eq!(l["kind"], "PartialObjectMetadataList");
+    assert_eq!(l["items"][0]["kind"], "PartialObjectMetadata");
+    assert_eq!(l["items"][0]["metadata"]["name"], "a");
+    assert!(l["metadata"]["continue"].is_string());
+    // One object asked for as a list, or a list as one object: 406, as
+    // upstream; only plain JSON listed is a plain list.
+    let only = |kind: &str| format!("application/json;as={kind};g=meta.k8s.io;v=v1");
+    assert_eq!(
+        t.raw(HttpRequest::new("GET", CMS).with_accept(&only("PartialObjectMetadata")))
+            .status,
+        406
+    );
+    assert_eq!(
+        t.raw(
+            HttpRequest::new("GET", &format!("{CMS}/a"))
+                .with_accept(&only("PartialObjectMetadataList"))
+        )
+        .status,
+        406
+    );
+    let mut w = match t.api.handle(
+        "c",
+        &HttpRequest::new("GET", &format!("{CMS}?watch=true"))
+            .with_accept(&accept("PartialObjectMetadata")),
+    ) {
+        Reply::Watch(c) => c,
+        _ => panic!("expected a watch"),
+    };
+    let first = t.api.watch_poll(&mut w).events;
+    assert_eq!(first.len(), 2);
+    assert_eq!(first[1]["object"]["kind"], "PartialObjectMetadata");
+    t.delete(&format!("{CMS}/b"));
+    let next = t.api.watch_poll(&mut w).events;
+    assert_eq!(next[0]["type"], "DELETED");
+    assert_eq!(next[0]["object"]["kind"], "PartialObjectMetadata");
+    assert_eq!(next[0]["object"]["metadata"]["name"], "b");
+    assert!(next[0]["object"].get("data").is_none());
+}
+
+#[test]
 fn pods_get_their_service_accounts_pull_secrets() {
     let mut t = T::new();
     let sa = json!({"metadata": {"name": "puller"},

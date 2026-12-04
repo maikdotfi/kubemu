@@ -72,7 +72,7 @@ pub use watch::{WatchBatch, WatchCursor};
 pub use webhook::{CallResult, Pending, WebhookCall};
 
 use http::{
-    Target, accepts_json, negotiate_table, parse_path, wants_aggregated_discovery,
+    As, Target, accepts_json, negotiate_as, parse_path, wants_aggregated_discovery,
     wants_openapi_v2_protobuf,
 };
 use object::{as_list_item, key, storage_resource};
@@ -521,6 +521,13 @@ impl Api {
                 t.headers = false;
             }
         }
+        if let Some(v) = c.partial {
+            for e in &mut batch.events {
+                if e["type"] != "ERROR" {
+                    e["object"] = table::partial(&e["object"], v);
+                }
+            }
+        }
         batch
     }
 
@@ -540,7 +547,7 @@ impl Api {
                 return self.non_resource(cluster, other, req).map(Reply::Response);
             }
         };
-        let (table_version, json_ok) = negotiate_table(req.accept.as_deref())?;
+        let (transform, json_ok) = negotiate_as(req.accept.as_deref())?;
         self.cluster(cluster)?;
         let custom = self
             .catalogs
@@ -632,13 +639,30 @@ impl Api {
                 stream::Resolved::Empty(r) => Reply::Response(r),
             });
         }
-        let table = match table_version {
-            Some(v)
-                if matches!(verb, "get" | "list" | "watch")
-                    && ctx.subresource.is_none()
+        let readable = matches!(verb, "get" | "list" | "watch") && ctx.subresource.is_none();
+        let mut partial = None;
+        let table = match transform {
+            Some((As::Table, v))
+                if readable
                     && (ctx.custom.is_some() || table::columns(r.group, r.kind).is_some()) =>
             {
                 Some(table::TableOptions::parse(v, &ctx.query)?)
+            }
+            // Upstream's asPartialObjectMetadata(List): asking for one
+            // object as a list, or a list as one object, is 406.
+            Some((to @ (As::Partial | As::PartialList), v)) if readable => {
+                if (to == As::PartialList) != (verb == "list") {
+                    return Err(ApiError::not_acceptable(if to == As::PartialList {
+                        "you requested PartialObjectMetadataList, but the requested object is not a list".to_owned()
+                    } else {
+                        format!(
+                            "you requested PartialObjectMetadata, but the requested object is a list ({}List)",
+                            r.kind
+                        )
+                    }));
+                }
+                partial = Some(v);
+                None
             }
             _ if !json_ok => {
                 return Err(ApiError::not_acceptable(format!(
@@ -657,7 +681,29 @@ impl Api {
             );
             Ok(Reply::Response(r))
         };
+        let ok_partial = |v, api_version: &str, kind: &str| {
+            let mut r = HttpResponse::json(200, v);
+            r.content_type = format!(
+                "application/json;as={kind};v={};g=meta.k8s.io",
+                api_version.trim_start_matches("meta.k8s.io/")
+            );
+            Ok(Reply::Response(r))
+        };
         match verb {
+            "get" if let Some(v) = partial => ok_partial(
+                table::partial(&self.get(&ctx)?, v),
+                v,
+                "PartialObjectMetadata",
+            ),
+            "list" if let Some(v) = partial => {
+                let (items, meta) = self.list_page(&ctx)?;
+                let items: Vec<Value> = items.iter().map(|o| table::partial(o, v)).collect();
+                ok_partial(
+                    json!({"kind": "PartialObjectMetadataList", "apiVersion": v, "metadata": meta, "items": items}),
+                    v,
+                    "PartialObjectMetadataList",
+                )
+            }
             "get" => {
                 let obj = self.get(&ctx)?;
                 match table {
@@ -698,6 +744,7 @@ impl Api {
                 let mut c = self.watch(&ctx)?;
                 c.custom = custom;
                 c.table = table;
+                c.partial = partial;
                 Ok(Reply::Watch(c))
             }
             "create" => self.create(&ctx, req).map(Reply::Response),
@@ -838,6 +885,7 @@ impl Api {
             custom: None,
             resource_info: kubemu_api_types::resource(ctx.r.group, ctx.r.version, ctx.r.plural),
             table: None,
+            partial: None,
         };
         if send_initial || matches!(rv, None | Some(0)) {
             if let Some(n) = rv
