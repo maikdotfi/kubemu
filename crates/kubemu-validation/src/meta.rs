@@ -111,7 +111,8 @@ fn is_name_part(s: &str) -> bool {
             .all(|&c| alnum(c) || matches!(c, b'-' | b'_' | b'.'))
 }
 
-/// `IsQualifiedName`: `[prefix/]name`.
+/// `IsQualifiedName` (an alias of `IsLabelKey` since apimachinery
+/// v0.35): `[prefix/]name`.
 pub(crate) fn qualified_name_errors(key: &str) -> Vec<String> {
     let mut errs = Vec::new();
     let (prefix, name) = match key.split_once('/') {
@@ -119,7 +120,7 @@ pub(crate) fn qualified_name_errors(key: &str) -> Vec<String> {
         None => (None, key),
     };
     if key.matches('/').count() > 1 {
-        return vec!["a qualified name must consist of alphanumeric characters, '-', '_' or '.', and must start and end with an alphanumeric character (e.g. 'MyName',  or 'my.name',  or '123-abc', regex used for validation is '([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9]') with an optional DNS subdomain prefix and '/' (e.g. 'example.com/MyName')".into()];
+        return vec!["a valid label key must consist of alphanumeric characters, '-', '_' or '.', and must start and end with an alphanumeric character (e.g. 'MyName',  or 'my.name',  or '123-abc', regex used for validation is '([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9]') with an optional DNS subdomain prefix and '/' (e.g. 'example.com/MyName')".into()];
     }
     if let Some(p) = prefix {
         if p.is_empty() {

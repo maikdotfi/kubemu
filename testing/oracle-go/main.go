@@ -17,6 +17,7 @@
 // (`oracle-go tablecolumns` prints the Table column definitions). `oracle-go wiretable` prints
 // kubemu-proto's wire table (wiretable.go). ssa (server-side apply and
 // managed fields through the apiserver's field manager) is in ssa.go.
+// webhook-match (which requests a webhook is called for) is in webhookmatch.go.
 package main
 
 import (
@@ -98,6 +99,8 @@ func handle(req Request) (resp Response) {
 		return raw(req, tableOp)
 	case "ssa":
 		return raw(req, ssaOp)
+	case "webhook-match":
+		return raw(req, webhookMatch)
 	default:
 		return Response{Error: fmt.Sprintf("op %q not implemented", req.Op)}
 	}

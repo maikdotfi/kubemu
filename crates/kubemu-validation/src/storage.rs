@@ -512,9 +512,6 @@ fn storage_class(obj: &Value, c: &mut Vec<Cause>) {
     } else {
         let lower = prov.to_lowercase();
         for e in qualified_name_errors(&lower) {
-            // Declarative validation (format=k8s-label-key) words the
-            // too-many-slashes error as a label key.
-            let e = e.replacen("a qualified name must", "a valid label key must", 1);
             c.push(invalid("provisioner", &lower, &e));
         }
     }

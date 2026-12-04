@@ -8,7 +8,9 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout};
 
+mod admission;
 mod crd;
+pub use admission::{admission_case, webhook_match_case};
 pub use crd::crd_cel_case;
 mod networking;
 mod proto;

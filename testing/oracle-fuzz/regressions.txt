@@ -24,3 +24,10 @@ smp 20787546374  # the same (#17)
 smp 20787998582  # the same (#17)
 ssa 16 # before-first-apply owns the zero spec ('.')
 ssa 200
+admission 733  # a webhook URL without a scheme reported its text as the missing host (upstream: "")
+admission 2991  # a Service reference's empty name was reported at .name (upstream swaps name and namespace)
+admission 66  # a matchCondition name with two slashes said "a qualified name" (apimachinery v0.37: "a valid label key")
+admission 100  # an update from a webhook with no admissionReviewVersions skipped the recognized-version check
+webhook-match 501  # a DELETE's missing object matched a DoesNotExist objectSelector (upstream: never matches)
+webhook-match 1070  # requests to a namespace had no request.namespace (upstream: the namespace's own name)
+webhook-match 75  # the same, under failurePolicy Ignore

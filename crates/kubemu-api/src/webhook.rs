@@ -405,9 +405,11 @@ impl Api {
             return Ok(false);
         }
         let sel = &spec["objectSelector"];
-        if !selector_empty(sel)
-            && !(selects(sel, o::labels(obj)) || op.old.is_some_and(|v| selects(sel, o::labels(v))))
-        {
+        // Upstream's object matcher: a missing object (a DELETE's) and one
+        // without ObjectMeta (CONNECT's options) never match.
+        let matches =
+            |v: &Value| !v.is_null() && op.name != "CONNECT" && selects(sel, o::labels(v));
+        if !selector_empty(sel) && !(matches(obj) || op.old.is_some_and(matches)) {
             return Ok(false);
         }
         let rules = spec["rules"].as_array().into_iter().flatten();
@@ -501,8 +503,15 @@ impl Api {
         if !name.is_empty() {
             req["name"] = json!(name);
         }
-        if !ctx.ns().is_empty() {
-            req["namespace"] = json!(ctx.ns());
+        // A request to a namespace is in that namespace, as upstream's
+        // RequestInfo (and its create handler) make it.
+        let ns = if r.group.is_empty() && r.plural == "namespaces" {
+            name
+        } else {
+            ctx.ns()
+        };
+        if !ns.is_empty() {
+            req["namespace"] = json!(ns);
         }
         json!({"apiVersion": "admission.k8s.io/v1", "kind": "AdmissionReview", "request": req})
     }
@@ -1343,6 +1352,49 @@ mod tests {
         let (_, calls) = drive(&mut api, &cm("three"), |_, c| allow(c));
         let names: Vec<&str> = calls.iter().map(|c| c.webhook.as_str()).collect();
         assert_eq!(names, ["ns.example.com"]);
+    }
+
+    #[test]
+    fn deletes_and_namespaces_match_as_upstream() {
+        let mut api = api();
+        assert_eq!(api.handle("c", &cm("one")).status(), 201);
+        configure(
+            &mut api,
+            VWC,
+            "v",
+            vec![
+                // A DELETE has no object: only the old one can match.
+                hook(
+                    "unlabelled.example.com",
+                    json!({"objectSelector": {"matchExpressions": [{"key": "app", "operator": "DoesNotExist"}]},
+                        "rules": [{"operations": ["*"], "apiGroups": [""], "apiVersions": ["v1"], "resources": ["configmaps"]}]}),
+                ),
+                // A request to a namespace is in that namespace.
+                hook(
+                    "ns.example.com",
+                    json!({"matchConditions": [{"name": "own", "expression": "request.namespace == 'team-a'"}],
+                        "rules": [{"operations": ["CREATE"], "apiGroups": [""], "apiVersions": ["v1"], "resources": ["namespaces"]}]}),
+                ),
+            ],
+        );
+        let (resp, calls) = drive(
+            &mut api,
+            &HttpRequest::new("DELETE", &format!("{CMS}/one")),
+            |_, c| allow(c),
+        );
+        assert_eq!(resp.status, 200);
+        assert!(
+            calls.is_empty(),
+            "{:?}",
+            calls.iter().map(|c| &c.webhook).collect::<Vec<_>>()
+        );
+        let ns = HttpRequest::new("POST", "/api/v1/namespaces")
+            .json(&json!({"metadata": {"name": "team-a"}}));
+        let (resp, calls) = drive(&mut api, &ns, |_, c| allow(c));
+        assert_eq!(resp.status, 201, "{:?}", resp.value());
+        let names: Vec<&str> = calls.iter().map(|c| c.webhook.as_str()).collect();
+        assert_eq!(names, ["ns.example.com"]);
+        assert_eq!(calls[0].review["request"]["namespace"], "team-a");
     }
 
     #[test]

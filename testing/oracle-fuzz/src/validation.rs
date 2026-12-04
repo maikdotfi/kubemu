@@ -310,6 +310,14 @@ pub(crate) fn stored_kind(g: &mut Gen) -> &'static kubemu_api_types::ResourceInf
         ("rbac.authorization.k8s.io", "roles"),
         ("rbac.authorization.k8s.io", "rolebindings"),
         ("rbac.authorization.k8s.io", "clusterrolebindings"),
+        (
+            "admissionregistration.k8s.io",
+            "mutatingwebhookconfigurations",
+        ),
+        (
+            "admissionregistration.k8s.io",
+            "validatingwebhookconfigurations",
+        ),
     ]);
     kubemu_api_types::resource(group, "v1", plural).expect("served")
 }

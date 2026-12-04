@@ -108,10 +108,10 @@ pub(crate) fn validate(mutating: bool, obj: &Value, old: Option<&Value>, c: &mut
                         .as_str()
                         .is_some_and(|s| NO_SIDE_EFFECTS.contains(&s))
                 }),
+                // An old webhook without versions does not relax the rule.
                 require_recognized_versions: old_h.iter().all(|h| {
-                    strs(&h["admissionReviewVersions"])
-                        .iter()
-                        .any(|v| ACCEPTED_VERSIONS.contains(v))
+                    let v = strs(&h["admissionReviewVersions"]);
+                    v.is_empty() || v.iter().any(|v| ACCEPTED_VERSIONS.contains(v))
                 }),
                 require_unique_names: {
                     let mut seen = Vec::new();
@@ -375,7 +375,8 @@ fn resources(res: &[&str], p: &str, c: &mut Vec<Cause>) {
 /// `ValidateWebhookURL` with https forced.
 fn webhook_url(p: &str, url: &str, c: &mut Vec<Cause>) {
     const FORM: &str = "; desired format: https://host[/path]";
-    let (scheme, rest) = url.split_once("://").unwrap_or(("", url));
+    // Without `scheme://`, Go's url.Parse reads everything as the path.
+    let (scheme, rest) = url.split_once("://").unwrap_or(("", ""));
     if scheme != "https" {
         c.push(invalid(
             p,
@@ -418,10 +419,13 @@ fn webhook_url(p: &str, url: &str, c: &mut Vec<Cause>) {
 
 fn webhook_service(p: &str, s: &Obj, c: &mut Vec<Cause>) {
     let get = |k: &str| s.get(k).and_then(Value::as_str).unwrap_or("");
-    if get("name").is_empty() {
+    // Upstream passes the Service's name and namespace to
+    // `ValidateWebhookService(fldPath, namespace, name, ...)` swapped, so
+    // an empty name is reported at `.namespace` and vice versa.
+    if get("namespace").is_empty() {
         c.push(required(&format!("{p}.name"), ""));
     }
-    if get("namespace").is_empty() {
+    if get("name").is_empty() {
         c.push(required(&format!("{p}.namespace"), ""));
     }
     let port = s.get("port").and_then(Value::as_i64).unwrap_or(443);
@@ -542,6 +546,22 @@ mod tests {
     }
 
     #[test]
+    fn updates_relax_only_rules_the_old_object_broke() {
+        let mut old = json!({"webhooks": [hook(json!({"admissionReviewVersions": []}))]});
+        default(true, old.as_object_mut().unwrap());
+        let mut new = old.clone();
+        new["webhooks"][0]["admissionReviewVersions"] = json!(["v2"]);
+        let mut c = Vec::new();
+        validate(true, &new, Some(&old), &mut c);
+        let fields: Vec<&str> = c.iter().map(|c| c.field.as_str()).collect();
+        assert_eq!(fields, ["webhooks[0].admissionReviewVersions"]);
+        old["webhooks"][0]["admissionReviewVersions"] = json!(["v3"]);
+        c.clear();
+        validate(true, &new, Some(&old), &mut c);
+        assert!(c.is_empty(), "{c:?}");
+    }
+
+    #[test]
     fn cert_manager_webhook_is_valid() {
         assert_eq!(check(hook(json!({}))), Vec::<String>::new());
     }
@@ -577,6 +597,29 @@ mod tests {
             check(hook(json!({"admissionReviewVersions": ["v2"]}))),
             [
                 "webhooks[0].admissionReviewVersions: Invalid value: [\"v2\"]: must include at least one of v1, v1beta1"
+            ]
+        );
+        // As upstream: no scheme, no host; the Service's name and namespace
+        // swapped in the messages.
+        assert_eq!(
+            check(hook(json!({"clientConfig": {"url": "hook.example.com"}}))),
+            [
+                "webhooks[0].clientConfig.url: Invalid value: \"\": 'https' is the only allowed URL scheme; desired format: https://host[/path]",
+                "webhooks[0].clientConfig.url: Invalid value: \"\": host must be specified; desired format: https://host[/path]"
+            ]
+        );
+        assert_eq!(
+            check(hook(
+                json!({"clientConfig": {"service": {"name": "", "namespace": "cm"}}})
+            )),
+            ["webhooks[0].clientConfig.service.namespace: Required value"]
+        );
+        assert_eq!(
+            check(hook(
+                json!({"matchConditions": [{"name": "a/b/c", "expression": "true"}]})
+            )),
+            [
+                "webhooks[0].matchConditions[0].name: Invalid value: \"a/b/c\": a valid label key must consist of alphanumeric characters, '-', '_' or '.', and must start and end with an alphanumeric character (e.g. 'MyName',  or 'my.name',  or '123-abc', regex used for validation is '([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9]') with an optional DNS subdomain prefix and '/' (e.g. 'example.com/MyName')"
             ]
         );
         let errs = check(hook(
