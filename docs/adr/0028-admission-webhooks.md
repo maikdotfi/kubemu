@@ -1,7 +1,7 @@
 # 0028: Admission webhooks: matching and a resumable pipeline in the core, HTTPS calls in the shell (amends 0011)
 
-- Status: Proposed
-- Date: 2026-12-03
+- Status: Accepted (signed off by the project owner, 2026-12-04); amends 0011
+- Date: 2026-12-04
 
 ## Context
 

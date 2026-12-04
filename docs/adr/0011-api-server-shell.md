@@ -1,6 +1,6 @@
 # 0011: API server layering: synchronous frontend, thin HTTP shell
 
-- Status: Accepted (signed off by the project owner, 2026-11-27); transport and authentication amended by [0027](0027-in-cluster-api-access.md)
+- Status: Accepted (signed off by the project owner, 2026-11-27); transport and authentication amended by [0027](0027-in-cluster-api-access.md); request pipeline amended by [0028](0028-admission-webhooks.md)
 - Date: 2026-11-27
 
 ## Context
