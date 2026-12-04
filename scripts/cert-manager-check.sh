@@ -71,9 +71,10 @@ secret_pem() { k -n "$1" get secret "$2" -o jsonpath="{.data.${3//./\\.}}" | bas
 
 compat_scenario cert-manager-install
 # Helm 4's defaults: server-side apply, no --wait. The startupapicheck
-# post-install hook makes `helm install` wait for the webhook to answer.
+# post-install hook makes `helm install` wait for the webhook to answer;
+# 10 minutes, as quay.io can take minutes per image.
 "$HELM" install cert-manager cert-manager --repo https://charts.jetstack.io --version "$VERSION" \
-  --namespace cert-manager --create-namespace --set crds.enabled=true --timeout 5m >"$work/helm.log" 2>&1 ||
+  --namespace cert-manager --create-namespace --set crds.enabled=true --timeout 10m >"$work/helm.log" 2>&1 ||
   fail "helm install: $(cat "$work/helm.log")"
 for w in validating mutating; do
   bundle=$(k get "${w}webhookconfiguration" cert-manager-webhook -o jsonpath='{.webhooks[0].clientConfig.caBundle}')
@@ -156,7 +157,7 @@ openssl x509 -in "$work/web.crt" -noout -ext subjectAltName | grep -q 'DNS:web.e
 secret_pem app self-tls tls.crt >"$work/self.crt"
 openssl verify -CAfile "$work/self.crt" "$work/self.crt" >/dev/null || fail "the self-signed certificate does not verify against itself"
 # The validating webhook refuses what the CRD's schema allows.
-out=$(k apply -f - 2>&1 <<'EOF') && fail "an invalid Certificate was accepted: $out"
+invalid=$(cat <<'EOF'
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -168,6 +169,8 @@ spec:
     name: ca
     kind: ClusterIssuer
 EOF
+)
+out=$(k apply -f - 2>&1 <<<"$invalid") && fail "an invalid Certificate was accepted: $out"
 grep -q 'admission webhook "webhook.cert-manager.io" denied the request' <<<"$out" ||
   fail "the invalid Certificate was refused, but not by the webhook: $out"
 
@@ -176,12 +179,14 @@ k delete namespace app --wait=false >/dev/null
 k delete clusterissuers --all >/dev/null
 "$HELM" uninstall cert-manager --namespace cert-manager --wait >/dev/null || fail "helm uninstall"
 k delete crd -l app.kubernetes.io/instance=cert-manager >/dev/null || fail "deleting the CRDs"
-nothing_left() {
-  [ -z "$(k get all,secrets,configmaps,serviceaccounts,roles,rolebindings,leases -n cert-manager -o name |
-    grep -vE '^(configmap/kube-root-ca.crt|serviceaccount/default)$')" ] &&
-    [ -z "$(k get crd,clusterroles,clusterrolebindings,validatingwebhookconfigurations,mutatingwebhookconfigurations -o name |
-      grep -i cert-manager)" ] &&
-    ! k get namespace app >/dev/null 2>&1
+left() {
+  k get all,secrets,configmaps,serviceaccounts,roles,rolebindings,leases -n cert-manager -o name |
+    grep -vE '^(configmap/kube-root-ca.crt|serviceaccount/default)$' || true
+  k get crd,clusterroles,clusterrolebindings,validatingwebhookconfigurations,mutatingwebhookconfigurations -o name |
+    grep -i cert-manager || true
+  k get namespace app -o name 2>/dev/null || true
 }
-wait_for 60 "everything of the release gone" nothing_left
+nothing_left() { [ -z "$(left)" ]; }
+for _ in $(seq 240); do nothing_left && break; sleep 0.25; done
+nothing_left || fail "left after the uninstall: $(left | tr '\n' ' ')"
 echo "cert-manager check passed: helm install with startupapicheck, cainjector, self-signed and CA issuers whose certificates verify, a webhook refusal, a clean uninstall"
