@@ -338,11 +338,16 @@ pub fn oci_config(
 ) -> Result<Value, String> {
     let sc = &c["securityContext"];
     let pod_sc = &pod["spec"]["securityContext"];
+    // RuntimeDefault runs unconfined, which the kubelet warns about (ADR
+    // 0029); a Localhost profile is a file kubemu cannot apply either.
     for p in [
         &sc["seccompProfile"]["type"],
         &pod_sc["seccompProfile"]["type"],
     ] {
-        if let Some(t) = p.as_str().filter(|t| *t != "Unconfined") {
+        if let Some(t) = p
+            .as_str()
+            .filter(|t| !matches!(*t, "Unconfined" | "RuntimeDefault"))
+        {
             return Err(format!("seccompProfile {t} is not supported by kubemu yet"));
         }
     }
@@ -524,8 +529,14 @@ mod tests {
     fn unsupported_features_fail_loudly() {
         let e = config(json!({"volumeMounts": [{"name": "nope", "mountPath": "/x"}]}));
         assert!(e.unwrap_err().contains("not defined"));
-        let e = config(json!({"securityContext": {"seccompProfile": {"type": "RuntimeDefault"}}}));
-        assert!(e.unwrap_err().contains("RuntimeDefault"));
+        let e = config(
+            json!({"securityContext": {"seccompProfile": {"type": "Localhost", "localhostProfile": "p.json"}}}),
+        );
+        assert!(e.unwrap_err().contains("Localhost"));
+        // Runs unconfined (ADR 0029): no seccomp section.
+        let cfg =
+            config(json!({"securityContext": {"seccompProfile": {"type": "RuntimeDefault"}}}));
+        assert!(cfg.unwrap()["linux"].get("seccomp").is_none());
     }
 
     #[test]

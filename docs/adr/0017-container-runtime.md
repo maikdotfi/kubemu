@@ -1,6 +1,6 @@
 # 0017: Containers: youki's libcontainer, a pinned-namespace sandbox, CRI logs
 
-- Status: Accepted (signed off by the project owner, 2026-11-29)
+- Status: Accepted (signed off by the project owner, 2026-11-29); `RuntimeDefault` seccomp amended by [0029](0029-runtime-default-seccomp.md)
 - Date: 2026-11-29
 
 ## Context

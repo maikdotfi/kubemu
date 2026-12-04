@@ -933,3 +933,33 @@ fn downloaded_image_events() {
         "{rows:?}"
     );
 }
+
+/// ADR 0029: RuntimeDefault is not applied, and each container that asks
+/// for it (its own profile first, then the pod's) gets a Warning saying so.
+#[test]
+fn runtime_default_seccomp_warns() {
+    let mut n = Node::new(5, "10.244.0.0/24");
+    let spec = json!({
+    "securityContext": {"seccompProfile": {"type": "RuntimeDefault"}},
+    "containers": [
+        {"name": "inherits", "image": "i"},
+        {"name": "opts-out", "image": "i",
+            "securityContext": {"seccompProfile": {"type": "Unconfined"}}},
+    ]});
+    n.create("p", spec, json!({}));
+    n.run(2 * S);
+    assert_eq!(n.pod("p")["status"]["phase"], "Running");
+    let p = "/api/v1/namespaces/default/events?fieldSelector=reason=SeccompNotApplied";
+    let list = n.api.handle("c", &HttpRequest::new("GET", p)).response();
+    let items = list.value().unwrap()["items"].as_array().cloned().unwrap();
+    let on: Vec<(&str, &str)> = items
+        .iter()
+        .map(|e| {
+            (
+                e["involvedObject"]["fieldPath"].as_str().unwrap(),
+                e["type"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(on, [("spec.containers{inherits}", "Warning")]);
+}
