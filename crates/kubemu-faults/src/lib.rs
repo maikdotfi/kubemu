@@ -6,7 +6,8 @@
 //!
 //! M0 covers the store injection points (watch drop, resourceVersion too
 //! old). The `FaultSchedule` CRD, serialization, replay files and the other
-//! injection points (API, proxies, DNS, runtime, Turso) arrive in M4.
+//! injection points (API, proxies, DNS, runtime) arrive in M4, Turso's
+//! with Turso in M5.
 
 use std::fmt;
 
