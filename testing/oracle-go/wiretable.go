@@ -38,8 +38,10 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/kubernetes/scheme"
+	apiregistrationv1 "k8s.io/kube-aggregator/pkg/apis/apiregistration/v1"
 )
 
 type wireField struct {
@@ -206,11 +208,23 @@ func kubernetesVersion() string {
 	return "unknown"
 }
 
-// wireTable renders the table for every type client-go's scheme knows.
+// wireTable renders the table for every type client-go's scheme knows,
+// and kube-aggregator's APIServices (ADR 0030).
 func wireTable(version string) []byte {
 	g := &tableGen{messages: map[string][]wireField{}}
 	kinds := map[string]string{}
-	for gvk, t := range scheme.Scheme.AllKnownTypes() {
+	known := runtime.NewScheme()
+	if err := apiregistrationv1.AddToScheme(known); err != nil {
+		panic(err)
+	}
+	// AllKnownTypes is the scheme's own map: copy, not add to it.
+	types := map[schema.GroupVersionKind]reflect.Type{}
+	for _, s := range []*runtime.Scheme{scheme.Scheme, known} {
+		for gvk, t := range s.AllKnownTypes() {
+			types[gvk] = t
+		}
+	}
+	for gvk, t := range types {
 		// Only types with a protobuf encoding (not InternalEvent and the
 		// like, which never go on the wire).
 		if t.Kind() != reflect.Struct || !reflect.PointerTo(t).Implements(protoMarshaler) {

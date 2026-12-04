@@ -13,19 +13,23 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	celconfig "k8s.io/apiserver/pkg/apis/cel"
 	"k8s.io/client-go/kubernetes/scheme"
+	apiregistrationv1 "k8s.io/kube-aggregator/pkg/apis/apiregistration/v1"
 	"k8s.io/kubernetes/pkg/api/legacyscheme"
 	kjson "sigs.k8s.io/json"
 )
 
-// smpScheme is client-go's scheme plus CustomResourceDefinitions, which
-// kubemu serves as a built-in kind. A copy, so the wire table stays the
-// typed client's.
+// smpScheme is client-go's scheme plus CustomResourceDefinitions and
+// APIServices, which kubemu serves as built-in kinds. A copy, so
+// client-go's own scheme is left alone.
 var smpScheme = func() *runtime.Scheme {
 	s := runtime.NewScheme()
 	if err := scheme.AddToScheme(s); err != nil {
 		panic(err)
 	}
 	if err := v1.AddToScheme(s); err != nil {
+		panic(err)
+	}
+	if err := apiregistrationv1.AddToScheme(s); err != nil {
 		panic(err)
 	}
 	return s
