@@ -67,7 +67,7 @@ pub mod workload;
 use std::fmt;
 
 use kubemu_api::object::{self, Obj, path};
-use kubemu_api::{Api, HttpRequest};
+use kubemu_api::{Api, HttpRequest, Reply};
 use kubemu_api_types::{RESOURCES, ResourceInfo, resource};
 use kubemu_env::MonoTime;
 use kubemu_store::ClusterStore;
@@ -300,6 +300,15 @@ impl Round {
     }
 }
 
+/// A controller's write waiting for admission webhook calls (ADR 0028):
+/// make [`Suspended::pending`]'s calls, then [`Manager::resume`] it.
+#[derive(Debug)]
+pub struct Suspended {
+    pub pending: kubemu_api::Pending,
+    /// The Event to record once the write succeeds.
+    event: Option<events::Event>,
+}
+
 /// Runs controllers against one cluster and carries out their actions.
 #[derive(Debug)]
 pub struct Manager {
@@ -307,6 +316,8 @@ pub struct Manager {
     wake: Vec<Option<MonoTime>>,
     /// Event correlators by cluster (ADR 0023).
     recorders: std::collections::BTreeMap<String, events::Recorder>,
+    /// Writes waiting for webhook calls, for the driver to carry out.
+    suspended: Vec<Suspended>,
 }
 
 impl Manager {
@@ -316,6 +327,45 @@ impl Manager {
             controllers,
             wake,
             recorders: std::collections::BTreeMap::new(),
+            suspended: Vec::new(),
+        }
+    }
+
+    /// Writes that wait for admission webhook calls (ADR 0028), as
+    /// kube-controller-manager's writes go through webhooks too. Their
+    /// controllers see the outcome on a later round.
+    pub fn take_suspended(&mut self) -> Vec<Suspended> {
+        std::mem::take(&mut self.suspended)
+    }
+
+    /// Continues a suspended write with its calls' results; it may suspend
+    /// again. Returns whether it succeeded.
+    pub fn resume(
+        &mut self,
+        api: &mut Api,
+        s: Suspended,
+        answers: Vec<kubemu_api::CallResult>,
+    ) -> bool {
+        let cluster = s.pending.cluster.clone();
+        match api.resume(s.pending, answers) {
+            Reply::Admission(pending) => {
+                self.suspended.push(Suspended {
+                    pending,
+                    event: s.event,
+                });
+                false
+            }
+            reply if (200..300).contains(&reply.status()) => {
+                if let Some(mut ev) = s.event {
+                    if ev.message.contains(events::CREATED_NAME) {
+                        let v = reply.response().value().unwrap_or_default();
+                        ev.message = ev.message.replace(events::CREATED_NAME, object::name(&v));
+                    }
+                    self.record(api, &cluster, &[ev]);
+                }
+                true
+            }
+            _ => false,
         }
     }
 
@@ -346,12 +396,29 @@ impl Manager {
             match a {
                 Action::Request(mut req) => {
                     req.user_agent.get_or_insert_with(|| ua.to_owned());
-                    round.count(api.handle(cluster, &req).status());
+                    match api.handle(cluster, &req) {
+                        Reply::Admission(pending) => {
+                            round.count(0);
+                            self.suspended.push(Suspended {
+                                pending,
+                                event: None,
+                            });
+                        }
+                        reply => {
+                            round.count(reply.status());
+                        }
+                    }
                 }
                 Action::RequestThen(mut req, mut ev) => {
                     req.user_agent.get_or_insert_with(|| ua.to_owned());
                     let reply = api.handle(cluster, &req);
-                    if round.count(reply.status()) {
+                    if let Reply::Admission(pending) = reply {
+                        round.count(0);
+                        self.suspended.push(Suspended {
+                            pending,
+                            event: Some(ev),
+                        });
+                    } else if round.count(reply.status()) {
                         if ev.message.contains(events::CREATED_NAME) {
                             let v = reply.response().value().unwrap_or_default();
                             ev.message = ev.message.replace(events::CREATED_NAME, object::name(&v));

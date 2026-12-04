@@ -47,6 +47,7 @@ pub mod table;
 pub mod token;
 mod token_request;
 mod watch;
+mod webhook;
 mod write;
 mod yaml;
 
@@ -68,6 +69,7 @@ pub use stream::{
     LogOptions, LogRequest, LogWriter, PodRef, StdStreams, StreamOp, StreamRequest, tail_start,
 };
 pub use watch::{WatchBatch, WatchCursor};
+pub use webhook::{CallResult, Pending, WebhookCall};
 
 use http::{
     Target, accepts_json, negotiate_table, parse_path, wants_aggregated_discovery,
@@ -103,6 +105,10 @@ pub struct Api {
     advertised: BTreeMap<String, std::net::SocketAddr>,
     /// Clusters created with default CIDRs so far.
     defaulted: usize,
+    /// The write being handled suspended for webhook calls (ADR 0028).
+    suspended: Option<webhook::Pending>,
+    /// The suspended write being resumed.
+    resuming: Option<Box<webhook::Continuation>>,
 }
 
 /// One request, resolved against the resource table.
@@ -220,6 +226,8 @@ impl Api {
             domain: "cluster.local".to_owned(),
             advertised: BTreeMap::new(),
             defaulted: 0,
+            suspended: None,
+            resuming: None,
         }
     }
 
@@ -422,11 +430,26 @@ impl Api {
             .map_err(|_| ApiError::not_found_path(format!("cluster {name}")))
     }
 
-    /// Handles one request against `cluster`.
+    /// Handles one request against `cluster`. A write that needs admission
+    /// webhooks returns [`Reply::Admission`]: make its calls without
+    /// holding anything that serializes access to the `Api`, then
+    /// [`Api::resume`] it (ADR 0028).
     pub fn handle(&mut self, cluster: &str, req: &HttpRequest) -> Reply {
-        let reply = self
-            .route(cluster, req)
-            .unwrap_or_else(|e| Reply::Response(HttpResponse::error(&e)));
+        let resumed = if self.resuming.is_some() {
+            "resumed "
+        } else {
+            ""
+        };
+        let routed = self.route(cluster, req);
+        let suspended = self.suspended.take();
+        let reply = match (routed, suspended) {
+            (Ok(r), _) => r,
+            (Err(e), Some(mut p)) if e.reason == "Suspended" => {
+                p.cont.req = req.clone();
+                Reply::Admission(p)
+            }
+            (Err(e), _) => Reply::Response(HttpResponse::error(&e)),
+        };
         let rv = self
             .store
             .cluster(cluster)
@@ -440,9 +463,10 @@ impl Api {
             Reply::Response(r) => r.status.to_string(),
             Reply::Watch(c) => format!("watch from {}", c.rv),
             Reply::Stream(_) => "stream".to_owned(),
+            Reply::Admission(p) => format!("admission ({} calls)", p.calls.len()),
         };
         self.trace(format!(
-            "{cluster} {} {}{q} -> {what} rv={rv}",
+            "{cluster} {resumed}{} {}{q} -> {what} rv={rv}",
             req.method, req.path
         ));
         reply

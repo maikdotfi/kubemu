@@ -20,6 +20,7 @@ use crate::ssa_schema::{CustomNode, SchemaType};
 use crate::status::{self, ApiError, ApiResult, Cause};
 use crate::storage;
 use crate::strategy;
+use crate::webhook;
 use crate::{Api, Ctx, Query};
 
 fn parse_json(body: &[u8]) -> ApiResult<Value> {
@@ -111,7 +112,7 @@ const SYSTEM_META: [&str; 6] = [
 impl Api {
     /// Decodes an object for `ctx.r`: kind and apiVersion checked or filled
     /// in, unknown fields handled per `fieldValidation`.
-    fn decode_object(&self, ctx: &Ctx<'_>, v: Value) -> ApiResult<(Value, Vec<String>)> {
+    pub(crate) fn decode_object(&self, ctx: &Ctx<'_>, v: Value) -> ApiResult<(Value, Vec<String>)> {
         let r = ctx.r;
         let Value::Object(m) = &v else {
             return Err(ApiError::bad_request(
@@ -577,10 +578,71 @@ impl Api {
     pub(crate) fn create_value(
         &mut self,
         ctx: &Ctx<'_>,
-        mut obj: Value,
+        obj: Value,
         warnings: Vec<String>,
         fields: Fields,
     ) -> ApiResult<HttpResponse> {
+        let r = ctx.r;
+        let op = webhook::Op {
+            name: "CREATE",
+            // Apply is the only create that brings its own managed fields.
+            options: if fields == Fields::Keep {
+                "PatchOptions"
+            } else {
+                "CreateOptions"
+            },
+            old: None,
+        };
+        let (mut obj, mut warnings, mut adm, answers) = match self.take_continuation(false, None) {
+            Some(c) => (c.obj, c.warnings, c.admission, c.answers),
+            None => (
+                self.admit_create(ctx, obj, fields)?,
+                warnings,
+                webhook::Admission::default(),
+                Vec::new(),
+            ),
+        };
+        let name = o::name(&obj).to_owned();
+        let mut answers = Some(answers);
+        let cont = |obj: Value, warnings: Vec<String>, admission: webhook::Admission| {
+            webhook::Continuation {
+                req: HttpRequest::default(),
+                update: false,
+                old_rv: None,
+                obj,
+                warnings,
+                admission,
+                answers: Vec::new(),
+            }
+        };
+        if !adm.mutated {
+            let a = answers.take().unwrap_or_default();
+            if let Some(calls) = self.mutate(ctx, &mut adm, &op, &mut obj, &mut warnings, a)? {
+                return Err(self.suspend(ctx, calls, cont(obj, warnings, adm)));
+            }
+            strategy::stamp_phase_transition(r, &mut obj, None, &meta::now_rfc3339(&self.env));
+            self.prepare_definition(ctx, &mut obj)?;
+            if ctx.custom.is_some() {
+                obj["metadata"]["generation"] = json!(1);
+            }
+            self.validate(ctx, &obj, None, None)?;
+            strategy::canonicalize(r, &mut obj);
+        }
+        let a = answers.take().unwrap_or_default();
+        if let Some(calls) = self.validate_hooks(ctx, &mut adm, &op, &obj, &mut warnings, a)? {
+            return Err(self.suspend(ctx, calls, cont(obj, warnings, adm)));
+        }
+        if ctx.dry_run()? {
+            return Ok(with_warnings(HttpResponse::json(201, obj), warnings));
+        }
+        let k = key(r, ctx.ns(), &name);
+        let stored = self.put(ctx, k, obj, None, true)?;
+        Ok(with_warnings(HttpResponse::json(201, stored), warnings))
+    }
+
+    /// A create up to webhook admission: system metadata, name, UID,
+    /// managed fields, built-in admission and the strategy's preparation.
+    fn admit_create(&mut self, ctx: &Ctx<'_>, mut obj: Value, fields: Fields) -> ApiResult<Value> {
         let r = ctx.r;
         self.set_namespace(ctx, &mut obj)?;
         let m = meta_mut(&mut obj);
@@ -649,19 +711,7 @@ impl Api {
         }
         strategy::prepare_for_create(r, &mut obj);
         self.admit_service_account(ctx, &mut obj)?;
-        strategy::stamp_phase_transition(r, &mut obj, None, &meta::now_rfc3339(&self.env));
-        self.prepare_definition(ctx, &mut obj)?;
-        if ctx.custom.is_some() {
-            obj["metadata"]["generation"] = json!(1);
-        }
-        self.validate(ctx, &obj, None, None)?;
-        strategy::canonicalize(r, &mut obj);
-        if ctx.dry_run()? {
-            return Ok(with_warnings(HttpResponse::json(201, obj), warnings));
-        }
-        let k = key(r, ctx.ns(), &name);
-        let stored = self.put(ctx, k, obj, None, true)?;
-        Ok(with_warnings(HttpResponse::json(201, stored), warnings))
+        Ok(obj)
     }
 
     pub(crate) fn update(&mut self, ctx: &Ctx<'_>, req: &HttpRequest) -> ApiResult<HttpResponse> {
@@ -677,7 +727,7 @@ impl Api {
         &mut self,
         ctx: &Ctx<'_>,
         mut obj: Value,
-        warnings: Vec<String>,
+        mut warnings: Vec<String>,
         patched_from: Option<&str>,
         fields: Fields,
     ) -> ApiResult<HttpResponse> {
@@ -769,72 +819,108 @@ impl Api {
             self.field_manager(ctx)
                 .update(&old, &mut obj, &ctx.manager());
         }
-        if is_service(r) && sub.is_none() {
-            let (net, used) = self.service_ips(ctx)?;
-            let rng = self.env.rng.clone();
-            services::begin_update(&mut obj, &old, &net, &used, ctx.dry_run()?, rng.as_ref())?;
+        let op = webhook::Op {
+            name: "UPDATE",
+            options: if patched_from.is_some() {
+                "PatchOptions"
+            } else {
+                "UpdateOptions"
+            },
+            old: Some(&old),
+        };
+        let mut adm = webhook::Admission::default();
+        let mut answers = Vec::new();
+        if let Some(c) = self.take_continuation(true, Some(&old_rv)) {
+            (obj, warnings, adm, answers) = (c.obj, c.warnings, c.admission, c.answers);
         }
-        strategy::prepare_for_update(r, &mut obj, &old, sub);
-        if r.group == crate::crd::GROUP && r.plural == crate::crd::PLURAL && sub.is_none() {
-            for path in [
-                "/spec/group",
-                "/spec/names/plural",
-                "/spec/names/kind",
-                "/spec/scope",
-            ] {
-                if obj.pointer(path) != old.pointer(path) {
-                    let field = path[1..].replace('/', ".");
+        let mut answers = Some(answers);
+        let cont = |obj: Value, warnings: Vec<String>, admission: webhook::Admission| {
+            webhook::Continuation {
+                req: HttpRequest::default(),
+                update: true,
+                old_rv: Some(old_rv.clone()),
+                obj,
+                warnings,
+                admission,
+                answers: Vec::new(),
+            }
+        };
+        if !adm.mutated {
+            let a = answers.take().unwrap_or_default();
+            if let Some(calls) = self.mutate(ctx, &mut adm, &op, &mut obj, &mut warnings, a)? {
+                return Err(self.suspend(ctx, calls, cont(obj, warnings, adm)));
+            }
+            if is_service(r) && sub.is_none() {
+                let (net, used) = self.service_ips(ctx)?;
+                let rng = self.env.rng.clone();
+                services::begin_update(&mut obj, &old, &net, &used, ctx.dry_run()?, rng.as_ref())?;
+            }
+            strategy::prepare_for_update(r, &mut obj, &old, sub);
+            if r.group == crate::crd::GROUP && r.plural == crate::crd::PLURAL && sub.is_none() {
+                for path in [
+                    "/spec/group",
+                    "/spec/names/plural",
+                    "/spec/names/kind",
+                    "/spec/scope",
+                ] {
+                    if obj.pointer(path) != old.pointer(path) {
+                        let field = path[1..].replace('/', ".");
+                        return Err(ApiError::invalid(
+                            r.kind,
+                            r.group,
+                            &url_name,
+                            vec![kubemu_validation::field::invalid_json(
+                                &field,
+                                obj.pointer(path).unwrap_or(&Value::Null),
+                                "field is immutable",
+                            )],
+                        ));
+                    }
+                }
+            }
+            if sub == Some("status") {
+                let now = meta::now_rfc3339(&self.env);
+                strategy::stamp_phase_transition(r, &mut obj, Some(&old), &now);
+            }
+            if o::is_deleting(&old) {
+                let had = o::finalizers(&old);
+                if o::finalizers(&obj).iter().any(|f| !had.contains(f)) {
                     return Err(ApiError::invalid(
                         r.kind,
                         r.group,
                         &url_name,
-                        vec![kubemu_validation::field::invalid_json(
-                            &field,
-                            obj.pointer(path).unwrap_or(&Value::Null),
-                            "field is immutable",
-                        )],
+                        vec![Cause {
+                            reason: "FieldValueForbidden",
+                            message: "Forbidden: no new finalizers can be added if the object is being deleted".into(),
+                            field: "metadata.finalizers".into(),
+                        }],
                     ));
                 }
             }
-        }
-        if sub == Some("status") {
-            let now = meta::now_rfc3339(&self.env);
-            strategy::stamp_phase_transition(r, &mut obj, Some(&old), &now);
-        }
-        if o::is_deleting(&old) {
-            let had = o::finalizers(&old);
-            if o::finalizers(&obj).iter().any(|f| !had.contains(f)) {
-                return Err(ApiError::invalid(
-                    r.kind,
-                    r.group,
-                    &url_name,
-                    vec![Cause {
-                        reason: "FieldValueForbidden",
-                        message: "Forbidden: no new finalizers can be added if the object is being deleted".into(),
-                        field: "metadata.finalizers".into(),
-                    }],
-                ));
-            }
-        }
-        self.prepare_definition(ctx, &mut obj)?;
-        if ctx.custom.is_some() && sub.is_none() {
-            let changed = obj
-                .as_object()
-                .into_iter()
-                .flatten()
-                .filter(|(k, _)| !matches!(k.as_str(), "metadata" | "apiVersion"))
-                .any(|(k, v)| old.get(k) != Some(v))
-                || old
+            self.prepare_definition(ctx, &mut obj)?;
+            if ctx.custom.is_some() && sub.is_none() {
+                let changed = obj
                     .as_object()
                     .into_iter()
                     .flatten()
-                    .any(|(k, _)| obj.get(k).is_none());
-            obj["metadata"]["generation"] =
-                json!(old["metadata"]["generation"].as_i64().unwrap_or(1) + i64::from(changed));
+                    .filter(|(k, _)| !matches!(k.as_str(), "metadata" | "apiVersion"))
+                    .any(|(k, v)| old.get(k) != Some(v))
+                    || old
+                        .as_object()
+                        .into_iter()
+                        .flatten()
+                        .any(|(k, _)| obj.get(k).is_none());
+                obj["metadata"]["generation"] =
+                    json!(old["metadata"]["generation"].as_i64().unwrap_or(1) + i64::from(changed));
+            }
+            self.validate(ctx, &obj, Some(&old), sub)?;
+            strategy::canonicalize(r, &mut obj);
+            managed::keep_times_if_unchanged(&mut obj, &old);
         }
-        self.validate(ctx, &obj, Some(&old), sub)?;
-        strategy::canonicalize(r, &mut obj);
-        managed::keep_times_if_unchanged(&mut obj, &old);
+        let a = answers.take().unwrap_or_default();
+        if let Some(calls) = self.validate_hooks(ctx, &mut adm, &op, &obj, &mut warnings, a)? {
+            return Err(self.suspend(ctx, calls, cont(obj, warnings, adm)));
+        }
         if obj == *old {
             return Ok(with_warnings(HttpResponse::json(200, obj), warnings));
         }

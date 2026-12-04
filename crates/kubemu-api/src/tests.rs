@@ -57,7 +57,7 @@ impl T {
         match self.api.handle("c", &HttpRequest::new("GET", path)) {
             Reply::Watch(c) => c,
             Reply::Response(r) => panic!("expected a watch, got {} {:?}", r.status, r.value()),
-            Reply::Stream(s) => panic!("expected a watch, got {s:?}"),
+            other => panic!("expected a watch, got {other:?}"),
         }
     }
 
@@ -1596,7 +1596,7 @@ fn pod_streams() {
             r.status,
             r.value().unwrap_or(Value::Null)["message"].clone(),
         )),
-        Reply::Watch(_) => panic!("watch"),
+        other => panic!("expected a stream, got {other:?}"),
     };
     let get = |path: &str| HttpRequest::new("GET", path);
     let ws = |path: &str| HttpRequest::new("GET", path).with_upgrade("websocket");

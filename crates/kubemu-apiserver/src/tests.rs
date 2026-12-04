@@ -236,3 +236,163 @@ async fn serves_https_and_plain_http_on_one_port() {
     let (s, _, _) = call(addr, "GET", "/api/v1/namespaces/default", "", "").await;
     assert_eq!(s, 200);
 }
+
+/// An HTTPS webhook server on loopback with its own CA (ADR 0028): answers
+/// each `AdmissionReview` with `respond(request)`, or never when `hang`.
+/// Returns its address and CA (PEM).
+async fn webhook_server(
+    seed: u64,
+    respond: fn(&Value) -> Value,
+    hang: bool,
+) -> (SocketAddr, String) {
+    let (env, _) = kubemu_env_real::real_env(Some(seed));
+    let pki = kubemu_api::pki::Pki::new(&env, "cluster.local", &["127.0.0.1".parse().unwrap()]);
+    let serving = pki.serving().clone();
+    let key = rustls_pki_types::PrivateKeyDer::Pkcs8(serving.key.clone().into());
+    let chain = serving.chain.iter().map(|c| c.clone().into()).collect();
+    let cfg = rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_no_client_auth()
+    .with_single_cert(chain, key)
+    .unwrap();
+    let acceptor = tokio_rustls::TlsAcceptor::from(std::sync::Arc::new(cfg));
+    let l = kubemu_env_real::net::bind_tcp("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap();
+    let l = tokio::net::TcpListener::from_std(l.into_std()).unwrap();
+    tokio::spawn(async move {
+        loop {
+            let Ok((s, _)) = l.accept().await else { return };
+            let acceptor = acceptor.clone();
+            tokio::spawn(async move {
+                let Ok(tls) = acceptor.accept(s).await else {
+                    return;
+                };
+                let mut r = BufReader::new(tls);
+                let mut len = 0;
+                loop {
+                    let mut line = String::new();
+                    if r.read_line(&mut line).await.unwrap_or(0) == 0 {
+                        return;
+                    }
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        len = v.trim().parse().unwrap();
+                    }
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                let mut body = vec![0; len];
+                r.read_exact(&mut body).await.unwrap();
+                if hang {
+                    tokio::time::sleep(Duration::from_secs(3600)).await;
+                }
+                let review: Value = serde_json::from_slice(&body).unwrap();
+                let mut resp = respond(&review["request"]);
+                resp["uid"] = review["request"]["uid"].clone();
+                let out = json!({"apiVersion": "admission.k8s.io/v1", "kind": "AdmissionReview", "response": resp}).to_string();
+                let msg = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{out}",
+                    out.len()
+                );
+                let _ = r.get_mut().write_all(msg.as_bytes()).await;
+            });
+        }
+    });
+    (addr, pki.ca_pem().to_owned())
+}
+
+fn webhook_call(addr: SocketAddr, ca: &str, timeout: Duration) -> kubemu_api::WebhookCall {
+    kubemu_api::WebhookCall {
+        webhook: "w.example.com".into(),
+        url: format!("https://{addr}/v?timeout=1s"),
+        address: addr.to_string(),
+        server_name: "127.0.0.1".into(),
+        ca_bundle: ca.as_bytes().to_vec(),
+        timeout,
+        review: json!({"apiVersion": "admission.k8s.io/v1", "kind": "AdmissionReview", "request": {"uid": "u1"}}),
+    }
+}
+
+#[tokio::test]
+async fn webhooks_deny_through_the_shell_over_https() {
+    let (hook, hook_ca) = webhook_server(
+        2,
+        |req| {
+            let allowed = req["object"]["metadata"]["name"] != "bad";
+            json!({"allowed": allowed, "status": {"code": 403, "reason": "Forbidden", "message": "bad name"}})
+        },
+        false,
+    )
+    .await;
+    let (addr, _tx) = start().await;
+    let config = json!({
+        "apiVersion": "admissionregistration.k8s.io/v1", "kind": "ValidatingWebhookConfiguration",
+        "metadata": {"name": "v"},
+        "webhooks": [{"name": "w.example.com", "admissionReviewVersions": ["v1"], "sideEffects": "None",
+            "clientConfig": {"url": format!("https://{hook}/v"),
+                "caBundle": kubemu_api::base64::encode(hook_ca.as_bytes())},
+            "rules": [{"operations": ["CREATE"], "apiGroups": [""], "apiVersions": ["v1"], "resources": ["configmaps"]}]}],
+    });
+    let (s, _, v) = call(
+        addr,
+        "POST",
+        "/apis/admissionregistration.k8s.io/v1/validatingwebhookconfigurations",
+        "application/json",
+        &config.to_string(),
+    )
+    .await;
+    assert_eq!(s, 201, "{v}");
+    let cm = |name: &str| {
+        json!({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": name}}).to_string()
+    };
+    let cms = "/api/v1/namespaces/default/configmaps";
+    let (s, _, v) = call(addr, "POST", cms, "application/json", &cm("bad")).await;
+    assert_eq!(s, 403, "{v}");
+    assert_eq!(
+        v["message"],
+        r#"admission webhook "w.example.com" denied the request: bad name"#
+    );
+    let (s, _, v) = call(addr, "POST", cms, "application/json", &cm("good")).await;
+    assert_eq!(s, 201, "{v}");
+}
+
+#[tokio::test]
+async fn webhook_calls_fail_on_a_wrong_ca_and_time_out() {
+    let (hook, ca) = webhook_server(3, |_| json!({"allowed": true}), false).await;
+    let ok = webhook::call(&webhook_call(hook, &ca, Duration::from_secs(5))).await;
+    let kubemu_api::CallResult::Response(body) = ok else {
+        panic!("{ok:?}")
+    };
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["response"]["uid"], "u1");
+
+    let (_, other_ca) = webhook_server(4, |_| json!({"allowed": true}), false).await;
+    let wrong = webhook::call(&webhook_call(hook, &other_ca, Duration::from_secs(5))).await;
+    let kubemu_api::CallResult::Failed(why) = wrong else {
+        panic!("{wrong:?}")
+    };
+    assert!(
+        why.starts_with(&format!(
+            "Post \"https://{hook}/v?timeout=1s\": tls: failed to verify certificate"
+        )),
+        "{why}"
+    );
+
+    let (hung, hung_ca) = webhook_server(5, |_| json!({"allowed": true}), true).await;
+    // The call's own 1 s deadline ends it, well before this bound.
+    let slow = tokio::time::timeout(
+        Duration::from_secs(3),
+        webhook::call(&webhook_call(hung, &hung_ca, Duration::from_secs(1))),
+    )
+    .await
+    .expect("the call times out by itself");
+    assert_eq!(
+        slow,
+        kubemu_api::CallResult::Failed(format!(
+            "Post \"https://{hung}/v?timeout=1s\": context deadline exceeded"
+        ))
+    );
+}

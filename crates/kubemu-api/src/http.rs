@@ -143,6 +143,8 @@ pub enum Reply {
     Watch(WatchCursor),
     /// A pod stream the shell carries out (ADR 0021).
     Stream(crate::stream::StreamRequest),
+    /// A write waiting for admission webhook calls (ADR 0028).
+    Admission(crate::webhook::Pending),
 }
 
 impl Reply {
@@ -150,6 +152,8 @@ impl Reply {
         match self {
             Self::Response(r) => r.status,
             Self::Watch(_) | Self::Stream(_) => 200,
+            // Not an answer yet.
+            Self::Admission(_) => 0,
         }
     }
 
@@ -159,6 +163,7 @@ impl Reply {
             Self::Response(r) => r,
             Self::Watch(_) => panic!("expected a response, got a watch"),
             Self::Stream(_) => panic!("expected a response, got a stream"),
+            Self::Admission(_) => panic!("expected a response, got a webhook admission"),
         }
     }
 }

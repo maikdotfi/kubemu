@@ -159,7 +159,7 @@ pub async fn run_controllers(
         // the next wait.
         let mut executor = pin!(executor_changed.notified());
         executor.as_mut().enable();
-        let (changed, wait) = {
+        let (mut changed, wait, mut suspended) = {
             let mut api = s.api.lock().expect("api lock poisoned");
             let mut changed = 0;
             let mut round = kubemu_controllers::Round::default();
@@ -174,8 +174,21 @@ pub async fn run_controllers(
             let wait = round.next_wake.map_or(CONTROLLER_IDLE, |t| {
                 t.saturating_since(now).min(CONTROLLER_IDLE)
             });
-            (changed, wait)
+            (changed, wait, m.take_suspended())
         };
+        // Controllers' writes that wait for webhooks, carried out off the
+        // lock like clients' (ADR 0028).
+        while !suspended.is_empty() {
+            let mut answers = Vec::new();
+            for w in &suspended {
+                answers.push(webhook::call_all(&w.pending.calls).await);
+            }
+            let mut api = s.api.lock().expect("api lock poisoned");
+            for (w, a) in suspended.into_iter().zip(answers) {
+                changed += usize::from(m.resume(&mut api, w, a));
+            }
+            suspended = m.take_suspended();
+        }
         if changed > 0 {
             s.changed.notify_waiters();
             continue;
@@ -250,7 +263,13 @@ async fn handle(State(s): State<Arc<Shared>>, mut req: Request) -> Response {
         authorization: header(header::AUTHORIZATION),
         body: body.to_vec(),
     };
-    let reply = s.call(&req);
+    let mut reply = s.call(&req);
+    // Webhook calls happen without the lock; the core resumes the write
+    // after each round of them (ADR 0028).
+    while let Reply::Admission(p) = reply {
+        let answers = webhook::call_all(&p.calls).await;
+        reply = s.api.lock().expect("api lock poisoned").resume(p, answers);
+    }
     if method != Method::GET {
         s.changed.notify_waiters();
     }
@@ -258,6 +277,7 @@ async fn handle(State(s): State<Arc<Shared>>, mut req: Request) -> Response {
         Reply::Response(r) => response(r),
         Reply::Watch(c) => watch(s, c),
         Reply::Stream(r) => remote::serve(s, r, &headers, upgrade).await,
+        Reply::Admission(_) => unreachable!("resumed above"),
     }
 }
 
@@ -318,6 +338,7 @@ mod remote;
 mod spdy;
 pub mod streams;
 mod tls;
+mod webhook;
 
 pub use streams::{PodStreams, SimStreams};
 

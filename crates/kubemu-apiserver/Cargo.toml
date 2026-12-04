@@ -14,7 +14,7 @@ workspace = true
 axum.workspace = true
 flate2 = { workspace = true, features = ["zlib-rs"] }
 futures-util = { workspace = true, features = ["sink"] }
-hyper = { workspace = true, features = ["http1", "server"] }
+hyper = { workspace = true, features = ["client", "http1", "server"] }
 hyper-util = { workspace = true, features = ["tokio", "service"] }
 kubemu-api.workspace = true
 kubemu-controllers.workspace = true
