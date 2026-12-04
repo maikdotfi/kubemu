@@ -41,11 +41,11 @@ pub struct Tools<'a> {
 
 /// One `kubemu up --executor real`, stopped (SIGKILL; the zygote cleans
 /// up after it) when dropped.
-struct Cluster {
-    child: Child,
+pub(crate) struct Cluster {
+    pub(crate) child: Child,
     /// Held: a closed pipe would fail kubemu's later writes.
     _stderr: BufReader<ChildStderr>,
-    kubeconfig: String,
+    pub(crate) kubeconfig: String,
     ingress: SocketAddr,
 }
 
@@ -57,12 +57,12 @@ impl Drop for Cluster {
 }
 
 impl Cluster {
-    fn start(t: &Tools, n: usize) -> Result<Self, String> {
+    pub(crate) fn start(kubemu: &Path, state: &Path, n: usize) -> Result<Self, String> {
         let name = format!("bench{n}");
         // Not the defaults: `mise run ci` runs this beside the real-pod and
         // reference-app checks, and kubemu refuses CIDRs already in use.
-        let kubeconfig = t.state.join(format!("{name}.kubeconfig"));
-        let state = t.state.to_string_lossy();
+        let kubeconfig = state.join(format!("{name}.kubeconfig"));
+        let state = state.to_string_lossy();
         let (pods, services) = (
             format!("10.{}.0.0/16", 100 + n),
             format!("10.{}.0.0/16", 120 + n),
@@ -87,8 +87,8 @@ impl Cluster {
             "--kubeconfig",
             &kc,
         ];
-        let mut child = process::spawn_stderr_piped(t.kubemu, &args)
-            .map_err(|e| format!("cannot start {}: {e}", t.kubemu.display()))?;
+        let mut child = process::spawn_stderr_piped(kubemu, &args)
+            .map_err(|e| format!("cannot start {}: {e}", kubemu.display()))?;
         let mut stderr = BufReader::new(child.stderr.take().ok_or("no stderr pipe")?);
         let mut ingress = None;
         let mut seen = String::new();
@@ -125,7 +125,6 @@ impl Cluster {
             &chart,
             "--kubeconfig",
             &self.kubeconfig,
-            "--server-side=false",
             "--set",
             "ingress.host=",
         ];
@@ -150,7 +149,7 @@ impl Cluster {
     }
 }
 
-fn finish(child: &mut Child, what: &str) -> Result<(), String> {
+pub(crate) fn finish(child: &mut Child, what: &str) -> Result<(), String> {
     let status = child.wait().map_err(|e| e.to_string())?;
     if status.success() {
         Ok(())
@@ -187,7 +186,7 @@ pub fn measure(env: &Env, t: &Tools, runs: usize) -> Result<Vec<Metric>, String>
     let ms = |d: Duration| d.as_secs_f64() * 1e3;
 
     // One cluster: install to ready, warm, `runs` times.
-    let c = Cluster::start(t, 0)?;
+    let c = Cluster::start(t.kubemu, t.state, 0)?;
     let mut ready = Vec::new();
     for i in 0..=runs {
         let release = format!("r{i}");
@@ -213,7 +212,7 @@ pub fn measure(env: &Env, t: &Tools, runs: usize) -> Result<Vec<Metric>, String>
     // Ten clusters, the app installed in all of them at once.
     let (mem0, oom0) = (mem_used()?, oom_kills()?);
     let clusters = (0..CLUSTERS)
-        .map(|n| Cluster::start(t, n))
+        .map(|n| Cluster::start(t.kubemu, t.state, n))
         .collect::<Result<Vec<_>, _>>()?;
     let mut helms = clusters
         .iter()
@@ -263,7 +262,7 @@ pub fn measure(env: &Env, t: &Tools, runs: usize) -> Result<Vec<Metric>, String>
 }
 
 /// `MemTotal - MemAvailable` in bytes.
-fn mem_used() -> Result<u64, String> {
+pub(crate) fn mem_used() -> Result<u64, String> {
     let info = read("/proc/meminfo")?;
     let kb = |key: &str| {
         info.lines()

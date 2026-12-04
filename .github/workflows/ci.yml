@@ -174,7 +174,8 @@ jobs:
   cert-manager:
     # M3 step 4's corpus case (testing/corpus/cert-manager): the chart
     # installs with Helm 4's defaults under `kubemu up --executor real`,
-    # issues certificates through its own webhooks and uninstalls cleanly.
+    # issues certificates through its own webhooks and uninstalls cleanly;
+    # then its budgets (README §4.4).
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -196,11 +197,18 @@ jobs:
           name: compat-results-cert-manager
           path: target/compat/
           if-no-files-found: ignore
+      - name: cert-manager budgets
+        run: |
+          cargo build -q --release -p kubemu-bench
+          sudo -E KUBECACHEDIR=/tmp/kube HELM_CACHE_HOME=/tmp/helm HELM_CONFIG_HOME=/tmp/helm HELM_DATA_HOME=/tmp/helm \
+            target/release/kubemu-bench --kubemu target/release/kubemu --corpus testing/corpus/cert-manager \
+            --kubectl "$(mise which kubectl)" --helm "$(mise which helm)" --state-dir /tmp/kubemu-bench-corpus
 
   cloudnative-pg:
     # M3 step 5's corpus case (testing/corpus/cloudnative-pg, ADR 0031):
     # CloudNativePG's release manifest under `kubemu up --executor real`, a
-    # three-instance Cluster, replication, switchover, failover, deletion.
+    # three-instance Cluster, replication, switchover, failover, deletion;
+    # then its budgets (README §4.4).
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -222,6 +230,16 @@ jobs:
           name: compat-results-cloudnative-pg
           path: target/compat/
           if-no-files-found: ignore
+      - name: CloudNativePG budgets
+        run: |
+          cargo build -q --release -p kubemu-bench
+          v=$(cat testing/corpus/cloudnative-pg/VERSION)
+          mkdir -p target/bench-corpus
+          (cd target/bench-corpus && curl -fsSLO "https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v$v/cnpg-$v.yaml" &&
+            sha256sum -c "../../testing/corpus/cloudnative-pg/cnpg-$v.yaml.sha256")
+          sudo -E KUBECACHEDIR=/tmp/kube \
+            target/release/kubemu-bench --kubemu target/release/kubemu --corpus testing/corpus/cloudnative-pg \
+            --kubectl "$(mise which kubectl)" --manifest "target/bench-corpus/cnpg-$v.yaml" --state-dir /tmp/kubemu-bench-corpus
 
   bench:
     # Resource and latency budgets (README §4.4, testing/bench).

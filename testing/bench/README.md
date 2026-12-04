@@ -1,6 +1,6 @@
 # bench
 
-Benchmarks for the resource and latency budgets in README §4.4 (`kubemu-bench`). Run `mise run bench` for an empty cluster and `mise run bench-reference` (root, network) for the reference app; CI runs both on every merge.
+Benchmarks for the resource and latency budgets in README §4.4 (`kubemu-bench`). Run `mise run bench` for an empty cluster, `mise run bench-reference` (root, network) for the reference app and `mise run bench-corpus` (root, network) for the cert-manager and CloudNativePG corpus cases; CI runs all of them on every merge.
 
 | Metric | How | Budget | Gate |
 |---|---|---|---|
@@ -13,14 +13,24 @@ Benchmarks for the resource and latency budgets in README §4.4 (`kubemu-bench`)
 | `ten_clusters_ready_ms` | ten `kubemu up`s (own CIDRs), the app installed in all at once, until all ten answer | - | tracked |
 | `ten_clusters_mem_mib` | host memory in use (`MemTotal - MemAvailable`) with the ten running, above what the host used before | < 8 GiB | budget |
 | `ten_clusters_cpu_cores` | host CPU busy (`/proc/stat`) over 10 s, after 10 s of the ten running | < 4 cores | budget |
+| `cm_install_ready_ms` | `helm install` of [cert-manager](../corpus/cert-manager) (chart pulled beforehand, Helm 4's defaults, `crds.enabled=true`) on a fresh `kubemu up --executor real` until it exits, which is after its startupapicheck hook had the webhook admit a Certificate; images cached | < 30 s | budget |
+| `cm_certificate_ready_ms` | then a self-signed ClusterIssuer and a Certificate applied until the Certificate is Ready | < 5 s | budget |
+| `cm_kubemu_rss_mib` | RSS of that `kubemu up`, 5 s later | - | tracked |
+| `cm_mem_mib` | host memory in use above what it used before that `kubemu up` started, at the same time | < 512 MiB | budget |
+| `cnpg_operator_ready_ms` | `kubectl apply --server-side` of [CloudNativePG](../corpus/cloudnative-pg)'s release manifest on a fresh `kubemu up --executor real` until the operator's Deployment has rolled out; images cached | < 20 s | budget |
+| `cnpg_cluster_ready_ms` | then the case's three-instance `Cluster` (applied again until the operator's webhooks admit it) until it has three ready instances and is healthy | < 120 s | budget |
+| `cnpg_kubemu_rss_mib` | RSS of that `kubemu up`, 5 s later | - | tracked |
+| `cnpg_mem_mib` | host memory in use above what it used before that `kubemu up` started, at the same time | < 1.5 GiB | budget |
 
 The ten-cluster run also fails when any app stops answering by the end or the kernel OOM-kills anything (`oom_kill` in `/proc/vmstat`). Memory and CPU are host-wide: pods' cgroups have no controllers enabled on every host (not in Amp orbs), and "fits a 4 vCPU / 8 GB runner" is a host question.
 
-Each is the median of 5 runs (forks: of 50). Times are gated only by budget: shared CI runners are too noisy to compare with a baseline from another machine. Until M4 a fork is the store fork alone (ADR 0002); databases and volumes join it then.
+Each is the median of 5 runs (forks: of 50; `--runs` changes it). The corpus cases' first run pulls the images and is not counted. Times are gated only by budget: shared CI runners are too noisy to compare with a baseline from another machine. Until M4 a fork is the store fork alone (ADR 0002); databases and volumes join it then.
 
 `baseline.json` is the recorded baseline (`mise run bench-record`), from a 2-vCPU orb on 2026-11-28, release build: 4.1 MiB idle RSS, 4.1 ms to ready, under 1 µs per fork, empty or with 10k objects.
 
-Reference app, measured on a 2-vCPU, 7.5 GiB orb on 2026-11-30 (release build): 5.8 s from `helm install` to serving, of which Postgres's `initdb` and init script take 3.8 s and the readiness probe period up to 1 s; `kubemu up` at 31 MiB RSS with the app running; ten clusters with the app serving after 31 s, using 649 MiB of host memory and 0.46 cores once settled, with no OOM kill.
+Reference app, measured on a 2-vCPU, 7.5 GiB orb on 2026-11-30 (release build): 5.8 s from `helm install` to serving, of which Postgres's `initdb` and init script take 3.8 s and the readiness probe period up to 1 s; `kubemu up` at 31 MiB RSS with the app running; ten clusters with the app serving after 31 s, using 649 MiB of host memory and 0.46 cores once settled, with no OOM kill. Rerun on 2026-12-04 with Helm 4's defaults (server-side apply; before, the bench passed `--server-side=false`), medians of 3, on an orb that had just run the corpus benches: 7.6 s to serving, 40 MiB RSS; ten clusters serving after 55 s, using 1660 MiB and 1.5 cores, no OOM kill. These are within budget; the difference from the earlier run is not yet explained.
+
+Operator corpus cases, measured on the same orb on 2026-12-04 (release build, medians of 3 warm runs): cert-manager installs in 9.2 s and issues a self-signed Certificate 1.5 s later, with `kubemu up` at 77 MiB RSS and 90 MiB more host memory in use. CloudNativePG's operator rolls out in 7.3 s; its three-instance Cluster is healthy 60.5 s later (`initdb`, then the two replicas cloned one after the other), with `kubemu up` at 84 MiB RSS and 741 MiB more host memory in use, most of it the three Postgres servers. The budgets are about two to three times these numbers, for shared runners' noise. The cold priming run's Postgres image (263 MB compressed) took about 10 minutes to pull on the orb.
 
 ## App continuity across a Helm config change, kubemu vs kind
 

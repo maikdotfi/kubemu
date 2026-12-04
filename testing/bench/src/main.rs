@@ -1,5 +1,6 @@
 //! `kubemu-bench --kubemu PATH [--runs N] [--record]
-//!   [--reference CHART --helm PATH --state-dir DIR]`
+//!   [--reference CHART --helm PATH --state-dir DIR]
+//!   [--corpus CASE --kubectl PATH [--helm PATH] [--manifest FILE] --state-dir DIR]`
 //!
 //! Measures the resource and latency budgets of README §4.4 and compares
 //! them with the budgets and with `baseline.json`. Without `--reference`,
@@ -13,7 +14,8 @@
 //!   10k ConfigMaps, in process. Until M4 a fork is the store fork alone
 //!   (ADR 0002); databases and volumes join it then.
 //!
-//! With `--reference`, as root, those of the reference app ([`reference`]).
+//! With `--reference`, as root, those of the reference app ([`reference`]);
+//! with `--corpus`, those of an operator corpus case ([`corpus`]).
 //!
 //! Exits 1 when a metric is over budget. Idle RSS more than
 //! [`MAX_RSS_GROWTH`] over the baseline is reported, not gated: the
@@ -33,9 +35,10 @@ use kubemu_env::Env;
 use kubemu_env_real::{net, process};
 use serde_json::{Value, json};
 
+mod corpus;
 mod reference;
 
-const USAGE: &str = "usage: kubemu-bench --kubemu PATH [--runs N] [--record] [--reference CHART --helm PATH --state-dir DIR]";
+const USAGE: &str = "usage: kubemu-bench --kubemu PATH [--runs N] [--record] [--reference CHART --helm PATH --state-dir DIR] [--corpus CASE --kubectl PATH [--helm PATH] [--manifest FILE] --state-dir DIR]";
 const BASELINE: &str = include_str!("../baseline.json");
 /// How long `kubemu up` sits idle before its RSS is read.
 const IDLE: Duration = Duration::from_secs(2);
@@ -69,6 +72,7 @@ fn main() -> ExitCode {
     let mut runs = 5usize;
     let mut record = false;
     let (mut chart, mut helm, mut state) = (None, None, None);
+    let (mut case, mut kubectl, mut manifest) = (None, None, None);
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -81,6 +85,9 @@ fn main() -> ExitCode {
             "--reference" => chart = args.next().map(PathBuf::from),
             "--helm" => helm = args.next().map(PathBuf::from),
             "--state-dir" => state = args.next().map(PathBuf::from),
+            "--corpus" => case = args.next().map(PathBuf::from),
+            "--kubectl" => kubectl = args.next().map(PathBuf::from),
+            "--manifest" => manifest = args.next().map(PathBuf::from),
             other => return usage(&format!("unknown argument {other:?}")),
         }
     }
@@ -90,6 +97,20 @@ fn main() -> ExitCode {
 
     let (env, _) = kubemu_env_real::real_env(Some(1));
     let metrics = match (chart, helm, state) {
+        (None, helm, Some(state)) if case.is_some() => {
+            let (Some(case), Some(kubectl)) = (case, kubectl) else {
+                return usage("--corpus needs --kubectl");
+            };
+            let tools = corpus::Tools {
+                kubemu: &kubemu,
+                kubectl: &kubectl,
+                helm: helm.as_deref(),
+                case: &case,
+                manifest: manifest.as_deref(),
+                state: &state,
+            };
+            corpus::measure(&env, &tools, runs)
+        }
         (None, None, None) => empty_cluster(&env, &kubemu, runs),
         (Some(chart), Some(helm), Some(state)) => {
             let tools = reference::Tools {

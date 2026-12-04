@@ -118,6 +118,15 @@ run = [
   'sudo -E HELM_CACHE_HOME=target/bench-ref/helm HELM_CONFIG_HOME=target/bench-ref/helm HELM_DATA_HOME=target/bench-ref/helm target/release/kubemu-bench --kubemu target/release/kubemu --reference testing/corpus/reference-app --helm "$(mise which helm)" --state-dir /tmp/kubemu-bench-ref',
 ]
 
+[tasks.bench-corpus]
+description = "The cert-manager and CloudNativePG corpus cases' budgets (README §4.4) under `kubemu up --executor real` (needs sudo and network; CI's cert-manager and cloudnative-pg jobs)"
+run = [
+  "cargo build -q --release -p kubemu-cli -p kubemu-bench",
+  "mkdir -p target/bench-corpus && cd target/bench-corpus && curl -fsSLO https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v$(cat ../../testing/corpus/cloudnative-pg/VERSION)/cnpg-$(cat ../../testing/corpus/cloudnative-pg/VERSION).yaml && sha256sum -c ../../testing/corpus/cloudnative-pg/cnpg-*.yaml.sha256",
+  'sudo -E KUBECACHEDIR=target/bench-corpus/kube HELM_CACHE_HOME=target/bench-corpus/helm HELM_CONFIG_HOME=target/bench-corpus/helm HELM_DATA_HOME=target/bench-corpus/helm target/release/kubemu-bench --kubemu target/release/kubemu --corpus testing/corpus/cert-manager --kubectl "$(mise which kubectl)" --helm "$(mise which helm)" --state-dir /tmp/kubemu-bench-corpus',
+  'sudo -E KUBECACHEDIR=target/bench-corpus/kube target/release/kubemu-bench --kubemu target/release/kubemu --corpus testing/corpus/cloudnative-pg --kubectl "$(mise which kubectl)" --manifest target/bench-corpus/cnpg-$(cat testing/corpus/cloudnative-pg/VERSION).yaml --state-dir /tmp/kubemu-bench-corpus',
+]
+
 [tasks.reference-app]
 description = "The reference chart under `kubemu up --executor real`: helm install, traffic through the ingress, clean uninstall (needs sudo and network; CI's reference-app job)"
 depends = ["build-kubemu"]
@@ -151,8 +160,9 @@ run = "scripts/check-k8s-pins.sh"
 description = "Everything the PR pipeline runs locally"
 # test-fast: the sweep below covers the 100-seed DST test's seeds.
 depends = ["lint", "test-fast", "oracle", "pins", "core-deps", "fuzz", "openapi-v2-pb-check", "smoke", "informer", "bench", "image", "real-pods", "reference-app", "cert-manager", "cloudnative-pg"]
-# bench-reference checks wall-clock budgets, so it runs alone after everything else (issue #27).
+# bench-reference and bench-corpus check wall-clock budgets, so they run alone after everything else (issue #27).
 run = [
   "scripts/dst-sweep.sh 0 1000",
   { task = "bench-reference" },
+  { task = "bench-corpus" },
 ]

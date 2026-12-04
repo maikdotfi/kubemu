@@ -2,7 +2,7 @@
 
 > **kubemu** (pronounced *kube emu*) is a single Rust binary that emulates enough of Kubernetes to deploy and test real workloads (app, database, ingress, operators) across multiple clusters, in CI or locally. It uses a fraction of the resources of kind/k3s, and seeded fault injection is a first-class feature.
 
-> **Status: M0–M2 are done; M3 (operators, T2) is in progress.** The reference chart (PostgREST, Postgres with a PVC, an Ingress) installs with Helm 4's defaults under `kubemu up --executor real` and serves traffic through its Ingress in CI, within the §4.4 budgets. Of M3 (§12.2), server-side apply, CRDs and in-cluster API access are done; admission webhooks (and APIServices, stored only) are done, with the cert-manager corpus case green in CI; CloudNativePG is next. Turso is deprioritised until after M5. Known gaps are [GitHub issues labelled `known-gap`](https://github.com/maikdotfi/kubemu/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-gap).
+> **Status: M0–M3 are done; M4 (snapshots and faults) is next.** The reference chart (PostgREST, Postgres with a PVC, an Ingress) installs with Helm 4's defaults under `kubemu up --executor real` and serves traffic through its Ingress in CI, within the §4.4 budgets. Operators work (M3, T2): server-side apply, CRDs with CEL rules, in-cluster API access and admission webhooks carry cert-manager and CloudNativePG through install, use and clean removal in CI, within their budgets. Turso is deprioritised until after M5. Known gaps are [GitHub issues labelled `known-gap`](https://github.com/maikdotfi/kubemu/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-gap).
 
 **Using it:** [`docs/quickstart.md`](docs/quickstart.md) goes from nothing to `curl`ing a web app through an Ingress.
 
@@ -149,6 +149,8 @@ Design: a **synchronous deterministic core plus a tokio shell**, modelled on Tur
 | Fork from snapshot | < 50 ms |
 | `helm install` reference app (app + Postgres + ingress) to Ready, warm image cache | < 10 s (raised from 3 s at M2, most of it Postgres's `initdb`) |
 | 10 clusters with the reference app on a 4 vCPU / 8 GB runner | Stable, no OOM |
+| cert-manager: `helm install` to its webhook answering, then a Certificate issued, warm image cache | < 30 s, then < 5 s (set at M3's exit, about 3× the measurement) |
+| CloudNativePG: operator rolled out, then a three-instance `Cluster` healthy, warm image cache | < 20 s, then < 120 s (likewise) |
 | Binary size | Tracked, no hard target |
 
 Every merge runs a benchmark suite that compares results with the previous run. A regression above the threshold fails the build.
@@ -163,6 +165,8 @@ Every merge runs a benchmark suite that compares results with the previous run. 
 | **T1** | Deployment, ReplicaSet, StatefulSet, DaemonSet, Job, CronJob, Ingress + IngressClass, PVC (dir-backed), logs/exec/port-forward, probes, init containers | M2 |
 | **T2** | CRDs (structural schemas, validation, defaulting, status subresource), server-side apply with managed fields, admission webhooks (validating and mutating), Leases, PodDisruptionBudget; RBAC objects stored but not enforced (operator charts ship them) | M3 |
 | **T3** | RBAC (Roles, ClusterRoles, Bindings, real authz on requests), NetworkPolicy, PV/StorageClass with dynamic provisioning, HPA (no-op or fake metrics), Gateway API | M5+ |
+
+T0–T2 are done. T2 also serves `APIService`s as stored objects with an `Available` condition, not aggregated ([ADR 0030](docs/adr/0030-apiservices-stored-not-aggregated.md)); conversion webhooks and real RBAC enforcement are not in it. What each tier leaves out is in the `known-gap` issues (§12.1).
 
 Unsupported resources return clear errors and appear in a compatibility report. They never fail silently.
 
@@ -263,7 +267,7 @@ Every failure found anywhere (DST, fuzzing, corpus) becomes a permanent regressi
 
 ## 12. Milestones
 
-M0 (skeleton), M1 (API core, T0) and M2 (real workloads, T1) are done. M3 is in progress (§12.2).
+M0 (skeleton), M1 (API core, T0), M2 (real workloads, T1) and M3 (operators, T2; §12.2) are done.
 
 | Milestone | Scope | Exit criteria |
 |---|---|---|
@@ -278,7 +282,7 @@ M0 (skeleton), M1 (API core, T0) and M2 (real workloads, T1) are done. M3 is in 
 
 Deliberate deferrals and emulation gaps are tracked as GitHub issues labelled [`known-gap`](https://github.com/maikdotfi/kubemu/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-gap), one per area (API server, admission webhooks, validation, CRDs, controllers, kubelet, images, networking, streaming, ingress, testing and CI). When a step leaves something out, add it to its area's issue rather than here.
 
-### 12.2 M3 work plan
+### 12.2 M3 work plan (done)
 
 M3's exit criteria (§12) in priority order. Each step drafts its ADR (next free number) and gets it signed off before implementing (AGENTS.md), lands with its own DST clients, oracle ops and CI checks, and marks itself done here. What it leaves out goes to the `known-gap` issues. Steps run one at a time.
 
@@ -294,8 +298,8 @@ Steps:
 4. **Admission webhooks and cert-manager.** **Done** ([ADR 0028](docs/adr/0028-admission-webhooks.md)). Done: both configuration kinds with upstream's defaults and validation; matching (rules, selectors, matchConditions); a resumable write pipeline for every operation that suspends on `Reply::Admission` and continues with `Api::resume`; the shell's HTTPS client off the API lock; DST webhook servers that allow, deny, patch, warn, time out and fail; the oracle's `admission` and `webhook-match` ops. `RuntimeDefault` seccomp runs unconfined with a warning ([ADR 0029](docs/adr/0029-runtime-default-seccomp.md)), so cert-manager's pods start.
    APIServices are served as stored objects, not aggregated ([ADR 0030](docs/adr/0030-apiservices-stored-not-aggregated.md)), with an `Available` controller and an `apiservice` oracle op, so cainjector can start.
    The corpus run found and fixed: server-side apply dropped empty structs such as a CRD's `subresources.status: {}` (no `/status`), `PartialObjectMetadata` responses were not served (metadata informers), and the garbage collector deleted objects owned by custom resources. `scripts/cert-manager-check.sh` is the `testing/corpus/cert-manager` case, in CI's `cert-manager` job (`mise run cert-manager`): `helm install` with Helm 4's defaults, startupapicheck passes, a self-signed and a CA issuer issue Certificates whose Secrets verify, a webhook-rejected object is refused, `helm uninstall` leaves nothing of the release.
-5. **CloudNativePG and M3's exit.** A `testing/corpus/cloudnative-pg` case and CI job: the operator installs, a three-instance `Cluster` becomes ready, `psql` through its `-rw` Service writes a row that a replica reads, a switchover and a deleted primary pod recover, the Cluster's deletion leaves nothing. Fix what it finds (most likely in PDBs, Jobs, pod-level API use and events). Then mark M3 done: README status, §5 and §12 brought up to date, and the cert-manager and CloudNativePG cases' budgets measured in `testing/bench`.
-   In progress ([ADR 0031](docs/adr/0031-cloudnative-pg-corpus.md)). The first run found, and this step fixed: HTTPS probes (as the kubelet, unverified); the operator's serving certificate as its webhooks' `caBundle` (Go's identical-leaf rule); `emptyDir`s `0777` with `fsGroup`, provisioned volumes `0777`; youki's executable check wanting the others execute bit (runc's rule now), with start errors in `terminated.message`; the bridge's MAC changing as pods came and went, which cut pods off the gateway for about 35 s (now fixed per pod CIDR). `scripts/cloudnative-pg-check.sh` is the `testing/corpus/cloudnative-pg` case, in CI's `cloudnative-pg` job (`mise run cloudnative-pg`). Left: the M3 exit (README status, §5, §12, the two cases' budgets in `testing/bench`).
+5. **CloudNativePG and M3's exit.** **Done** ([ADR 0031](docs/adr/0031-cloudnative-pg-corpus.md)). A `testing/corpus/cloudnative-pg` case and CI job: the operator installs, a three-instance `Cluster` becomes ready, `psql` through its `-rw` Service writes a row that a replica reads, a switchover and a deleted primary pod recover, the Cluster's deletion leaves nothing. Fix what it finds (most likely in PDBs, Jobs, pod-level API use and events). Then mark M3 done: README status, §5 and §12 brought up to date, and the cert-manager and CloudNativePG cases' budgets measured in `testing/bench`.
+   The first run found, and this step fixed: HTTPS probes (as the kubelet, unverified); the operator's serving certificate as its webhooks' `caBundle` (Go's identical-leaf rule); `emptyDir`s `0777` with `fsGroup`, provisioned volumes `0777`; youki's executable check wanting the others execute bit (runc's rule now), with start errors in `terminated.message`; the bridge's MAC changing as pods came and went, which cut pods off the gateway for about 35 s (now fixed per pod CIDR). `scripts/cloudnative-pg-check.sh` is the `testing/corpus/cloudnative-pg` case, in CI's `cloudnative-pg` job (`mise run cloudnative-pg`). Both corpus cases' budgets are in §4.4 and gated in their CI jobs (`mise run bench-corpus`, [`testing/bench`](testing/bench/README.md)); the reference app's budget bench now installs with Helm 4's defaults too.
 
 ## 13. Risks and mitigations
 

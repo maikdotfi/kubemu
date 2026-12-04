@@ -110,6 +110,18 @@ pub mod process {
             .spawn()
     }
 
+    /// Runs `program` to completion with null stdin, capturing its stdout
+    /// and stderr.
+    pub fn output(
+        program: &std::path::Path,
+        args: &[&str],
+    ) -> std::io::Result<std::process::Output> {
+        std::process::Command::new(program)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .output()
+    }
+
     /// Resident set size of a live process in bytes, from `/proc` (Linux).
     pub fn rss_bytes(pid: u32) -> std::io::Result<u64> {
         let status = std::fs::read_to_string(format!("/proc/{pid}/status"))?;

@@ -9,10 +9,10 @@
 | `oracle-fuzz/` | Rust side of the differential fuzz (`kubemu-oracle-fuzz`): generates cases and compares kubemu with the oracle | ops `merge`, `jsonpatch`, `smp`, `quantity`, `default`, `validate`, `strategy`, `proto`, `service`, `workload`, `storage`, `networking`, `table`, `ssa`, `crd-cel`, `admission`, `webhook-match`; `mise run fuzz`, which first replays `regressions.txt` |
 | `informer-go/` | client-go 1.37 informers against `kubemu up` under faults: list, watch-list, watch, relist after 410, bookmarks | `mise run informer` |
 | `../scripts/kind-diff.sh` | Trace differential against kind (README §10): ConfigMap reapply, Service IP retention, Deployment image change and rollback, and a watch replay, run through kubectl against `kubemu up` and kind; normalized observations compared step by step | `mise run kind-diff` (needs Docker); nightly in `.github/workflows/kind-diff.yml` |
-| `corpus/` | Helm charts, operators, golden install tests | `reference-app`; continuity across a Helm config change, timed against kind: `scripts/reference-continuity.sh`, numbers in [`bench/README.md`](bench/README.md#app-continuity-across-a-helm-config-change-kubemu-vs-kind) |
+| `corpus/` | Helm charts, operators, golden install tests | `reference-app`, `cert-manager`, `cloudnative-pg` (`mise run cert-manager`, `mise run cloudnative-pg`); continuity across a Helm config change, timed against kind: `scripts/reference-continuity.sh`, numbers in [`bench/README.md`](bench/README.md#app-continuity-across-a-helm-config-change-kubemu-vs-kind) |
 | `compat/` | Compatibility by observable workflow (issue #8): `scenarios.json` lists each scenario's kinds, verbs, subresources, executor and host needs, support, script and baseline; the scripts write verdicts; `kubemu-compat` joins them with `UNPORTED` | `mise run compat`; the `compat-report` job in `ci.yml` |
 | `conformance/` | Upstream e2e skip lists and pass-rate tracking | empty |
-| `bench/` | Resource and latency budgets (README §4.4) | idle RSS, ready time, fork; baseline recorded |
+| `bench/` | Resource and latency budgets (README §4.4) | idle RSS, ready time, fork; the reference app; the cert-manager and CloudNativePG cases (`mise run bench-corpus`); baseline recorded |
 
 Other property tests live next to their code: `kubemu-store` (fork isolation) and `kubemu-net` (IP allocation).
 
