@@ -221,6 +221,56 @@ impl Rule {
     }
 }
 
+/// A webhook's `matchConditions` expression (ADR 0028), checked in
+/// upstream's admission environment: `object`, `oldObject`, `request` and
+/// `namespaceObject`, all dynamically typed. `authorizer` and
+/// `authorizer.requestResource` are not declared, so an expression that
+/// uses them fails to compile and its configuration is refused.
+#[derive(Clone, Debug)]
+pub struct Condition {
+    program: Program,
+}
+
+/// `celconfig.RuntimeCELCostBudgetMatchConditions`.
+const MATCH_CONDITIONS_BUDGET: i64 = 10_000_000;
+
+impl Condition {
+    pub fn compile(source: &str) -> Result<Self, String> {
+        let env = ["object", "oldObject", "request", "namespaceObject"]
+            .into_iter()
+            .fold(library::environment(), |env, name| {
+                env.with_variable(name, CelType::Dyn)
+            });
+        let ast = env
+            .compile(source)
+            .map_err(|e| format!("compilation failed: {e}"))?;
+        if !matches!(ast.result_type(), Some(CelType::Bool | CelType::Dyn) | None) {
+            return Err("must evaluate to bool".into());
+        }
+        Ok(Self {
+            program: env.program(&ast).map_err(|e| e.to_string())?,
+        })
+    }
+
+    /// Evaluates against `(name, value)` bindings: `Ok(matched)`, or the
+    /// evaluation error.
+    pub fn evaluate(&self, vars: &[(&str, &Json)]) -> Result<bool, String> {
+        let mut activation = MapActivation::new();
+        for (name, value) in vars {
+            activation.insert(*name, binding(None, value));
+        }
+        let meter = Meter {
+            remaining: Cell::new(MATCH_CONDITIONS_BUDGET),
+            sizes: RefCell::default(),
+        };
+        match self.program.eval_metered(&activation, &meter) {
+            Value::Bool(b) => Ok(b),
+            Value::Error(e) => Err(e.message.replace("key not found: ", "no such key: ")),
+            other => Err(format!("expected bool, got {other}")),
+        }
+    }
+}
+
 struct Meter {
     remaining: Cell<i64>,
     sizes: RefCell<BTreeMap<i64, i64>>,

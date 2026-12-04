@@ -42,6 +42,7 @@ pub fn allow_unconditional_update(r: &ResourceDescriptor<'_>, custom: bool) -> b
         && !is(r, crate::crd::GROUP, crate::crd::PLURAL)
         && !is(r, "coordination.k8s.io", "leases")
         && !is(r, "policy", "poddisruptionbudgets")
+        && r.group != "admissionregistration.k8s.io"
 }
 
 /// Whether DELETE answers with the deleted object rather than a `Status`.

@@ -115,6 +115,9 @@ pub fn default(group: &str, kind: &str, obj: &mut Value) {
         ("apps", "StatefulSet") => stateful_set(m),
         ("apps", "DaemonSet") => daemon_set(m),
         ("rbac.authorization.k8s.io", "RoleBinding" | "ClusterRoleBinding") => rbac_binding(m),
+        ("admissionregistration.k8s.io", kind) => {
+            crate::admission::default(kind == "MutatingWebhookConfiguration", m)
+        }
         ("batch", "Job") => job(m),
         ("batch", "CronJob") => cron_job(m),
         // ConfigMap's `data = {}` is invisible in JSON (omitempty);

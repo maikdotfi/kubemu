@@ -1,7 +1,7 @@
 
 2.0
 
-KubernetesunversionedBÓºÓ
+KubernetesunversionedBÙñ!Ó
 /api/‰·
 coreget available API versions*getCoreAPIVersions2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJl
 Q
@@ -4228,7 +4228,564 @@ A
 
 401
 
-UnauthorizedRhttpsê
+UnauthorizedRhttps®
+#/apis/admissionregistration.k8s.io/Ä˝
+admissionregistrationget information of a group* getAdmissionregistrationAPIGroup2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJi
+N
+200G
+E
+OK?
+=
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.APIGroup
+
+401
+
+UnauthorizedRhttps∏
+&/apis/admissionregistration.k8s.io/v1/çä
+admissionregistration_v1get available resources*&getAdmissionregistrationV1APIResources2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJp
+U
+200N
+L
+OKF
+D
+B#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.APIResourceList
+
+401
+
+UnauthorizedRhttpsò%
+C/apis/admissionregistration.k8s.io/v1/mutatingwebhookconfigurations–$º
+admissionregistration_v1:list or watch objects of kind MutatingWebhookConfiguration*7listAdmissionregistrationV1MutatingWebhookConfiguration2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JB" 
+#/parameters/continue-QfD61s0iB'%
+##/parameters/fieldSelector-xIcQKXFGB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCB
+#/parameters/watch-XNNPZGbKJÄ
+e
+200^
+\
+OKV
+T
+R#/definitions/io.k8s.api.admissionregistration.v1.MutatingWebhookConfigurationList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jx
+x-kubernetes-group-version-kindUSgroup: admissionregistration.k8s.io
+kind: MutatingWebhookConfiguration
+version: v1
+"€
+admissionregistration_v1%create a MutatingWebhookConfiguration*9createAdmissionregistrationV1MutatingWebhookConfiguration2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Bd
+b
+`bodybody *P
+N#/definitions/io.k8s.api.admissionregistration.v1.MutatingWebhookConfigurationBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†JÕ
+a
+200Z
+X
+OKR
+P
+N#/definitions/io.k8s.api.admissionregistration.v1.MutatingWebhookConfiguration
+f
+201_
+]
+CreatedR
+P
+N#/definitions/io.k8s.api.admissionregistration.v1.MutatingWebhookConfiguration
+g
+202`
+^
+AcceptedR
+P
+N#/definitions/io.k8s.api.admissionregistration.v1.MutatingWebhookConfiguration
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+jx
+x-kubernetes-group-version-kindUSgroup: admissionregistration.k8s.io
+kind: MutatingWebhookConfiguration
+version: v1
+*é
+admissionregistration_v11delete collection of MutatingWebhookConfiguration*CdeleteAdmissionregistrationV1CollectionMutatingWebhookConfiguration2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQB" 
+#/parameters/continue-QfD61s0iBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B'%
+##/parameters/fieldSelector-xIcQKXFGB,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCJg
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj*
+x-kubernetes-actiondeletecollection
+jx
+x-kubernetes-group-version-kindUSgroup: admissionregistration.k8s.io
+kind: MutatingWebhookConfiguration
+version: v1
+J 
+#/parameters/pretty-tJGM1-ngó/
+J/apis/admissionregistration.k8s.io/v1/mutatingwebhookconfigurations/{name}».Ç
+admissionregistration_v1/read the specified MutatingWebhookConfiguration*7readAdmissionregistrationV1MutatingWebhookConfiguration2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*J|
+a
+200Z
+X
+OKR
+P
+N#/definitions/io.k8s.api.admissionregistration.v1.MutatingWebhookConfiguration
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jx
+x-kubernetes-group-version-kindUSgroup: admissionregistration.k8s.io
+kind: MutatingWebhookConfiguration
+version: v1
+ˇ
+admissionregistration_v12replace the specified MutatingWebhookConfiguration*:replaceAdmissionregistrationV1MutatingWebhookConfiguration2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Bd
+b
+`bodybody *P
+N#/definitions/io.k8s.api.admissionregistration.v1.MutatingWebhookConfigurationBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J‰
+a
+200Z
+X
+OKR
+P
+N#/definitions/io.k8s.api.admissionregistration.v1.MutatingWebhookConfiguration
+f
+201_
+]
+CreatedR
+P
+N#/definitions/io.k8s.api.admissionregistration.v1.MutatingWebhookConfiguration
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jx
+x-kubernetes-group-version-kindUSgroup: admissionregistration.k8s.io
+kind: MutatingWebhookConfiguration
+version: v1
+*—
+admissionregistration_v1%delete a MutatingWebhookConfiguration*9deleteAdmissionregistrationV1MutatingWebhookConfiguration2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOJª
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+R
+202K
+I
+Accepted=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj 
+x-kubernetes-action	delete
+jx
+x-kubernetes-group-version-kindUSgroup: admissionregistration.k8s.io
+kind: MutatingWebhookConfiguration
+version: v1
+B˝
+admissionregistration_v1;partially update the specified MutatingWebhookConfiguration*8patchAdmissionregistrationV1MutatingWebhookConfiguration2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJ‰
+a
+200Z
+X
+OKR
+P
+N#/definitions/io.k8s.api.admissionregistration.v1.MutatingWebhookConfiguration
+f
+201_
+]
+CreatedR
+P
+N#/definitions/io.k8s.api.admissionregistration.v1.MutatingWebhookConfiguration
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jx
+x-kubernetes-group-version-kindUSgroup: admissionregistration.k8s.io
+kind: MutatingWebhookConfiguration
+version: v1
+JI
+GE"Cpath(name of the MutatingWebhookConfiguration"name*stringòJ 
+#/parameters/pretty-tJGM1-ng∂%
+E/apis/admissionregistration.k8s.io/v1/validatingwebhookconfigurationsÏ$ƒ
+admissionregistration_v1<list or watch objects of kind ValidatingWebhookConfiguration*9listAdmissionregistrationV1ValidatingWebhookConfiguration2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JB" 
+#/parameters/continue-QfD61s0iB'%
+##/parameters/fieldSelector-xIcQKXFGB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCB
+#/parameters/watch-XNNPZGbKJÇ
+g
+200`
+^
+OKX
+V
+T#/definitions/io.k8s.api.admissionregistration.v1.ValidatingWebhookConfigurationList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jz
+x-kubernetes-group-version-kindWUgroup: admissionregistration.k8s.io
+kind: ValidatingWebhookConfiguration
+version: v1
+"È
+admissionregistration_v1'create a ValidatingWebhookConfiguration*;createAdmissionregistrationV1ValidatingWebhookConfiguration2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Bf
+d
+bbodybody *R
+P#/definitions/io.k8s.api.admissionregistration.v1.ValidatingWebhookConfigurationBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J”
+c
+200\
+Z
+OKT
+R
+P#/definitions/io.k8s.api.admissionregistration.v1.ValidatingWebhookConfiguration
+h
+201a
+_
+CreatedT
+R
+P#/definitions/io.k8s.api.admissionregistration.v1.ValidatingWebhookConfiguration
+i
+202b
+`
+AcceptedT
+R
+P#/definitions/io.k8s.api.admissionregistration.v1.ValidatingWebhookConfiguration
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+jz
+x-kubernetes-group-version-kindWUgroup: admissionregistration.k8s.io
+kind: ValidatingWebhookConfiguration
+version: v1
+*î
+admissionregistration_v13delete collection of ValidatingWebhookConfiguration*EdeleteAdmissionregistrationV1CollectionValidatingWebhookConfiguration2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQB" 
+#/parameters/continue-QfD61s0iBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B'%
+##/parameters/fieldSelector-xIcQKXFGB,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCJg
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj*
+x-kubernetes-actiondeletecollection
+jz
+x-kubernetes-group-version-kindWUgroup: admissionregistration.k8s.io
+kind: ValidatingWebhookConfiguration
+version: v1
+J 
+#/parameters/pretty-tJGM1-ngø/
+L/apis/admissionregistration.k8s.io/v1/validatingwebhookconfigurations/{name}Ó.ä
+admissionregistration_v11read the specified ValidatingWebhookConfiguration*9readAdmissionregistrationV1ValidatingWebhookConfiguration2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*J~
+c
+200\
+Z
+OKT
+R
+P#/definitions/io.k8s.api.admissionregistration.v1.ValidatingWebhookConfiguration
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jz
+x-kubernetes-group-version-kindWUgroup: admissionregistration.k8s.io
+kind: ValidatingWebhookConfiguration
+version: v1
+ã
+admissionregistration_v14replace the specified ValidatingWebhookConfiguration*<replaceAdmissionregistrationV1ValidatingWebhookConfiguration2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Bf
+d
+bbodybody *R
+P#/definitions/io.k8s.api.admissionregistration.v1.ValidatingWebhookConfigurationBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†JË
+c
+200\
+Z
+OKT
+R
+P#/definitions/io.k8s.api.admissionregistration.v1.ValidatingWebhookConfiguration
+h
+201a
+_
+CreatedT
+R
+P#/definitions/io.k8s.api.admissionregistration.v1.ValidatingWebhookConfiguration
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jz
+x-kubernetes-group-version-kindWUgroup: admissionregistration.k8s.io
+kind: ValidatingWebhookConfiguration
+version: v1
+*◊
+admissionregistration_v1'delete a ValidatingWebhookConfiguration*;deleteAdmissionregistrationV1ValidatingWebhookConfiguration2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOJª
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+R
+202K
+I
+Accepted=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj 
+x-kubernetes-action	delete
+jz
+x-kubernetes-group-version-kindWUgroup: admissionregistration.k8s.io
+kind: ValidatingWebhookConfiguration
+version: v1
+Bá
+admissionregistration_v1=partially update the specified ValidatingWebhookConfiguration*:patchAdmissionregistrationV1ValidatingWebhookConfiguration2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJË
+c
+200\
+Z
+OKT
+R
+P#/definitions/io.k8s.api.admissionregistration.v1.ValidatingWebhookConfiguration
+h
+201a
+_
+CreatedT
+R
+P#/definitions/io.k8s.api.admissionregistration.v1.ValidatingWebhookConfiguration
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jz
+x-kubernetes-group-version-kindWUgroup: admissionregistration.k8s.io
+kind: ValidatingWebhookConfiguration
+version: v1
+JK
+IG"Epath*name of the ValidatingWebhookConfiguration"name*stringòJ 
+#/parameters/pretty-tJGM1-ngÚ	
+I/apis/admissionregistration.k8s.io/v1/watch/mutatingwebhookconfigurations§	Ω
+admissionregistration_v1àwatch individual changes to a list of MutatingWebhookConfiguration. deprecated: use the 'watch' parameter with a list operation instead.*<watchAdmissionregistrationV1MutatingWebhookConfigurationList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jx
+x-kubernetes-group-version-kindUSgroup: admissionregistration.k8s.io
+kind: MutatingWebhookConfiguration
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK˜
+
+P/apis/admissionregistration.k8s.io/v1/watch/mutatingwebhookconfigurations/{name}¢
+
+admissionregistration_v1√watch changes to an object of kind MutatingWebhookConfiguration. deprecated: use the 'watch' parameter with a list operation instead, filtered to a single item with the 'fieldSelector' parameter.*8watchAdmissionregistrationV1MutatingWebhookConfiguration2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionwatch
+jx
+x-kubernetes-group-version-kindUSgroup: admissionregistration.k8s.io
+kind: MutatingWebhookConfiguration
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJI
+GE"Cpath(name of the MutatingWebhookConfiguration"name*stringòJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK˙	
+K/apis/admissionregistration.k8s.io/v1/watch/validatingwebhookconfigurations™	√
+admissionregistration_v1äwatch individual changes to a list of ValidatingWebhookConfiguration. deprecated: use the 'watch' parameter with a list operation instead.*>watchAdmissionregistrationV1ValidatingWebhookConfigurationList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jz
+x-kubernetes-group-version-kindWUgroup: admissionregistration.k8s.io
+kind: ValidatingWebhookConfiguration
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKÅ
+R/apis/admissionregistration.k8s.io/v1/watch/validatingwebhookconfigurations/{name}™
+ˆ
+admissionregistration_v1≈watch changes to an object of kind ValidatingWebhookConfiguration. deprecated: use the 'watch' parameter with a list operation instead, filtered to a single item with the 'fieldSelector' parameter.*:watchAdmissionregistrationV1ValidatingWebhookConfiguration2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionwatch
+jz
+x-kubernetes-group-version-kindWUgroup: admissionregistration.k8s.io
+kind: ValidatingWebhookConfiguration
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJK
+IG"Epath*name of the ValidatingWebhookConfiguration"name*stringòJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKê
 /apis/apiextensions.k8s.io/Ì
 apiextensionsget information of a group*getApiextensionsAPIGroup2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJi
 N
@@ -11310,7 +11867,417 @@ J-+
 '#/parameters/sendInitialEvents-rLXlEK_kJ'%
 ##/parameters/shardSelector-Kgyki_3_J(&
 $#/parameters/timeoutSeconds-yvYezaOCJ
-#/parameters/watch-XNNPZGbKJ—“"
+#/parameters/watch-XNNPZGbKJÑ†$
+ò
+2io.k8s.api.admissionregistration.v1.MatchCondition·"dMatchCondition represents a condition which must by fulfilled for a request to be sent to a webhook.önameö
+expression≤
+object ÿ
+å
+
+expression˝"Ôexpression represents the expression which will be evaluated by CEL. Must evaluate to bool. CEL expressions have access to the contents of the AdmissionRequest and Authorizer, organized into CEL variables:
+
+'object' - The object from the incoming request. The value is null for DELETE requests. 'oldObject' - The existing object. The value is null for CREATE requests. 'request' - Attributes of the admission request(/pkg/apis/admission/types.go#AdmissionRequest). 'authorizer' - A CEL Authorizer. May be used to perform authorization checks for the principal (user or service account) of the request.
+  See https://pkg.go.dev/k8s.io/apiserver/pkg/cel/library#Authz
+'authorizer.requestResource' - A CEL ResourceCheck constructed from the 'authorizer' and configured with the
+  request resource.
+Documentation on CEL: https://kubernetes.io/docs/reference/using-api/cel/
+
+Required.≤
+string
+∆
+nameΩ"Øname is an identifier for this match condition, used for strategic merging of MatchConditions, as well as providing an identifier for logging purposes. A good name should be descriptive of the associated expression. Name must be a qualified name consisting of alphanumeric characters, '-', '_' or '.', and must start and end with an alphanumeric character (e.g. 'MyName',  or 'my.name',  or '123-abc', regex used for validation is '([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9]') with an optional DNS subdomain prefix and '/' (e.g. 'example.com/MyName')
+
+Required.≤
+string
+”<
+3io.k8s.api.admissionregistration.v1.MutatingWebhookõ<"^MutatingWebhook describes an admission webhook and the resources and operations it applies to.önameöclientConfigösideEffectsöadmissionReviewVersions≤
+object Ó:
+º
+admissionReviewVersions†"›admissionReviewVersions is an ordered list of preferred `AdmissionReview` versions the Webhook expects. API server will try to use first version in the list which it supports. If none of the versions specified in this list supported by API server, validation will fail for this object. If a persisted webhook configuration specifies allowed versions and does not include any versions known to the API Server, calls to the webhook will fail and be subject to the failure policy.≤
+array∫
+≤
+string˙#
+x-kubernetes-list-type	atomic
+
+ô
+clientConfigà
+E#/definitions/io.k8s.api.admissionregistration.v1.WebhookClientConfig"?clientConfig defines how to communicate with the hook. Required
+¨
+failurePolicyö"åfailurePolicy defines how unrecognized errors from the admission endpoint are handled - allowed values are Ignore or Fail. Defaults to Fail.≤
+string
+»
+matchConditions¥"ømatchConditions is a list of conditions that must be met for a request to be sent to this webhook. Match conditions filter requests that have already been matched by the rules, namespaceSelector, and objectSelector. An empty list of matchConditions matches all requests. There are a maximum of 64 match conditions allowed.
+
+The exact matching logic is (in order):
+  1. If ANY matchCondition evaluates to FALSE, the webhook is skipped.
+  2. If ALL matchConditions evaluate to TRUE, the webhook is called.
+  3. If any matchCondition evaluates to an error (but none are FALSE):
+     - If failurePolicy=Fail, reject the request
+     - If failurePolicy=Ignore, the error is ignored and the webhook is skipped≤
+array∫D
+B
+@#/definitions/io.k8s.api.admissionregistration.v1.MatchCondition˙'
+x-kubernetes-list-map-keys	- name
+˙ 
+x-kubernetes-list-typemap
+˙'
+x-kubernetes-patch-merge-keyname
+˙'
+x-kubernetes-patch-strategymerge
+
+ú
+matchPolicyå"˛matchPolicy defines how the "rules" list is used to match incoming requests. Allowed values are "Exact" or "Equivalent".
+
+- Exact: match a request only if it exactly matches a specified rule. For example, if deployments can be modified via apps/v1, apps/v1beta1, and extensions/v1beta1, but "rules" only included `apiGroups:["apps"], apiVersions:["v1"], resources: ["deployments"]`, a request to apps/v1beta1 or extensions/v1beta1 would not be sent to the webhook.
+
+- Equivalent: match a request if modifies a resource listed in rules, even via another API group or version. For example, if deployments can be modified via apps/v1, apps/v1beta1, and extensions/v1beta1, and "rules" only included `apiGroups:["apps"], apiVersions:["v1"], resources: ["deployments"]`, a request to apps/v1beta1 or extensions/v1beta1 would be converted to apps/v1 and sent to the webhook.
+
+Defaults to "Equivalent"≤
+string
+Ô
+nameÊ"ÿname is the name of the admission webhook. Name should be fully qualified, e.g., imagepolicy.kubernetes.io, where "imagepolicy" is the name of the webhook, and kubernetes.io is the name of the organization. Required.≤
+string
+›	
+namespaceSelector«	
+@#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.LabelSelector"Ç	namespaceSelector decides whether to run the webhook on an object based on whether the namespace for that object matches the selector. If the object itself is a namespace, the matching is performed on object.metadata.labels. If the object is another cluster scoped resource, it never skips the webhook.
+
+For example, to run the webhook on any objects whose namespace is not associated with "runlevel" of "0" or "1";  you will set the selector as follows: "namespaceSelector": {
+  "matchExpressions": [
+    {
+      "key": "runlevel",
+      "operator": "NotIn",
+      "values": [
+        "0",
+        "1"
+      ]
+    }
+  ]
+}
+
+If instead you want to only run the webhook on any objects whose namespace is associated with the "environment" of "prod" or "staging"; you will set the selector as follows: "namespaceSelector": {
+  "matchExpressions": [
+    {
+      "key": "environment",
+      "operator": "In",
+      "values": [
+        "prod",
+        "staging"
+      ]
+    }
+  ]
+}
+
+See https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/ for more examples of label selectors.
+
+Default to the empty LabelSelector, which matches everything.
+È
+objectSelector÷
+@#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.LabelSelector"ëobjectSelector decides whether to run the webhook based on if the object has matching labels. objectSelector is evaluated against both the oldObject and newObject that would be sent to the webhook, and is considered to match if either object matches the selector. A null object (oldObject in the case of create, or newObject in the case of delete) or an object that cannot have labels (like a DeploymentRollback or a PodProxyOptions object) is not considered to match. Use the object selector only if the webhook is opt-in, because end users may skip the admission webhook by setting the labels. Default to the empty LabelSelector, which matches everything.
+ê
+reinvocationPolicy˘"ÎreinvocationPolicy indicates whether this webhook should be called multiple times as part of a single admission evaluation. Allowed values are "Never" and "IfNeeded".
+
+Never: the webhook will not be called more than once in a single admission evaluation.
+
+IfNeeded: the webhook will be called at least one additional time as part of the admission evaluation if the object being admitted is modified by other admission plugins after the initial webhook call. Webhooks that specify this option *must* be idempotent, able to process objects they previously admitted. Note: * the number of additional invocations is not guaranteed to be exactly one. * if additional invocations result in further modifications to the object, webhooks are not guaranteed to be invoked again. * webhooks that use this option may be reordered to minimize the number of additional invocations. * to validate an object after all mutations are guaranteed complete, use a validating admission webhook instead.
+
+Defaults to "Never".≤
+string
+è
+rulesÖ"árules describes what operations on what resources/subresources the webhook cares about. The webhook cares about an operation if it matches _any_ Rule. However, in order to prevent ValidatingAdmissionWebhooks and MutatingAdmissionWebhooks from putting the cluster in a state which cannot be recovered from without completely disabling the plugin, ValidatingAdmissionWebhooks and MutatingAdmissionWebhooks are never called on admission requests for ValidatingWebhookConfiguration and MutatingWebhookConfiguration objects.≤
+array∫H
+F
+D#/definitions/io.k8s.api.admissionregistration.v1.RuleWithOperations˙#
+x-kubernetes-list-type	atomic
+
+ı
+sideEffectsÂ"◊sideEffects states whether this webhook has side effects. Acceptable values are: None, NoneOnDryRun (webhooks created via v1beta1 may also specify Some or Unknown). Webhooks with side effects MUST implement a reconciliation system, since a request may be rejected by a future step in the admission chain and the side effects therefore need to be undone. Requests with the dryRun attribute will be auto-rejected if they match a webhook with sideEffects == Unknown or Some.≤
+string
+ú
+timeoutSecondsâint32"ÛtimeoutSeconds specifies the timeout for this webhook. After the timeout passes, the webhook call will be ignored or the API call will fail based on the failure policy. The timeout value must be between 1 and 30 seconds. Default to 10 seconds.≤	
+integer
+â
+@io.k8s.api.admissionregistration.v1.MutatingWebhookConfigurationƒ"ÇMutatingWebhookConfiguration describes the configuration of and admission webhook that accept or reject and may change the object.≤
+object Ø	
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+·
+metadata‘
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"ímetadata is the standard object metadata; More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata.
+À
+webhooksæ"Iwebhooks is a list of webhooks and the affected resources and operations.≤
+array∫E
+C
+A#/definitions/io.k8s.api.admissionregistration.v1.MutatingWebhook˙'
+x-kubernetes-list-map-keys	- name
+˙ 
+x-kubernetes-list-typemap
+˙'
+x-kubernetes-patch-merge-keyname
+˙'
+x-kubernetes-patch-strategymerge
+˙~
+x-kubernetes-group-version-kind[Y- group: admissionregistration.k8s.io
+  kind: MutatingWebhookConfiguration
+  version: v1
+
+•
+
+Dio.k8s.api.admissionregistration.v1.MutatingWebhookConfigurationList‹	"KMutatingWebhookConfigurationList is a list of MutatingWebhookConfiguration.öitems≤
+object Ú
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+ê
+itemsÜ"%List of MutatingWebhookConfiguration.≤
+array∫R
+P
+N#/definitions/io.k8s.api.admissionregistration.v1.MutatingWebhookConfiguration
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+ﬂ
+metadata“
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"ímetadata is the standard list metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds˙Ç
+x-kubernetes-group-version-kind_]- group: admissionregistration.k8s.io
+  kind: MutatingWebhookConfigurationList
+  version: v1
+
+ø
+6io.k8s.api.admissionregistration.v1.RuleWithOperationsÑ"ÇRuleWithOperations is a tuple of Operations and Resources. It is recommended to make sure that all the tuple expansions are valid.≤
+object 
+⁄
+	apiGroupsÃ"âapiGroups is the API groups the resources belong to. '*' is all groups. If '*' is present, the length of the slice must be one. Required.≤
+array∫
+≤
+string˙#
+x-kubernetes-list-type	atomic
+
+‚
+apiVersions“"èapiVersions is the API versions the resources belong to. '*' is all versions. If '*' is present, the length of the slice must be one. Required.≤
+array∫
+≤
+string˙#
+x-kubernetes-list-type	atomic
+
+∆
+
+operations∑"Ùoperations is the operations the admission hook cares about - CREATE, UPDATE, DELETE, CONNECT or * for all of those operations and any future admission operations that are added. If '*' is present, the length of the slice must be one. Required.≤
+array∫
+≤
+string˙#
+x-kubernetes-list-type	atomic
+
+º
+	resourcesÆ"Îresources is a list of resources this rule applies to.
+
+For example: 'pods' means pods. 'pods/log' means the log subresource of pods. '*' means all resources, but not subresources. 'pods/*' means all subresources of pods. '*/scale' means all scale subresources. '*/*' means all resources and their subresources.
+
+If wildcard is present, the validation rule will ensure resources do not overlap with each other.
+
+Depending on the enclosing object, subresources might not be allowed. Required.≤
+array∫
+≤
+string˙#
+x-kubernetes-list-type	atomic
+
+£
+scopeô"ãscope specifies the scope of this rule. Valid values are "Cluster", "Namespaced", and "*" "Cluster" means that only cluster-scoped resources will match this rule. Namespace API objects are cluster-scoped. "Namespaced" means that only namespaced resources will match this rule. "*" means that there are no scope restrictions. Subresources match the scope of their parent resource. Default is "*".≤
+string
+Ã
+4io.k8s.api.admissionregistration.v1.ServiceReferenceì";ServiceReference holds a reference to Service.legacy.k8s.ioö	namespaceöname≤
+object ¥
+>
+name6")name is the name of the service. Required≤
+string
+M
+	namespace@"3namespace is the namespace of the service. Required≤
+string
+d
+path\"Opath is an optional URL path which will be sent in any request to this service.≤
+string
+º
+port≥int32"ùport is the port on the service that hosts the webhook. Default to 443 for backward compatibility. `port` should be a valid port number (1-65535, inclusive).≤	
+integer
+√4
+5io.k8s.api.admissionregistration.v1.ValidatingWebhookâ4"`ValidatingWebhook describes an admission webhook and the resources and operations it applies to.önameöclientConfigösideEffectsöadmissionReviewVersions≤
+object ⁄2
+º
+admissionReviewVersions†"›admissionReviewVersions is an ordered list of preferred `AdmissionReview` versions the Webhook expects. API server will try to use first version in the list which it supports. If none of the versions specified in this list supported by API server, validation will fail for this object. If a persisted webhook configuration specifies allowed versions and does not include any versions known to the API Server, calls to the webhook will fail and be subject to the failure policy.≤
+array∫
+≤
+string˙#
+x-kubernetes-list-type	atomic
+
+ô
+clientConfigà
+E#/definitions/io.k8s.api.admissionregistration.v1.WebhookClientConfig"?clientConfig defines how to communicate with the hook. Required
+¨
+failurePolicyö"åfailurePolicy defines how unrecognized errors from the admission endpoint are handled - allowed values are Ignore or Fail. Defaults to Fail.≤
+string
+»
+matchConditions¥"ømatchConditions is a list of conditions that must be met for a request to be sent to this webhook. Match conditions filter requests that have already been matched by the rules, namespaceSelector, and objectSelector. An empty list of matchConditions matches all requests. There are a maximum of 64 match conditions allowed.
+
+The exact matching logic is (in order):
+  1. If ANY matchCondition evaluates to FALSE, the webhook is skipped.
+  2. If ALL matchConditions evaluate to TRUE, the webhook is called.
+  3. If any matchCondition evaluates to an error (but none are FALSE):
+     - If failurePolicy=Fail, reject the request
+     - If failurePolicy=Ignore, the error is ignored and the webhook is skipped≤
+array∫D
+B
+@#/definitions/io.k8s.api.admissionregistration.v1.MatchCondition˙'
+x-kubernetes-list-map-keys	- name
+˙ 
+x-kubernetes-list-typemap
+˙'
+x-kubernetes-patch-merge-keyname
+˙'
+x-kubernetes-patch-strategymerge
+
+ú
+matchPolicyå"˛matchPolicy defines how the "rules" list is used to match incoming requests. Allowed values are "Exact" or "Equivalent".
+
+- Exact: match a request only if it exactly matches a specified rule. For example, if deployments can be modified via apps/v1, apps/v1beta1, and extensions/v1beta1, but "rules" only included `apiGroups:["apps"], apiVersions:["v1"], resources: ["deployments"]`, a request to apps/v1beta1 or extensions/v1beta1 would not be sent to the webhook.
+
+- Equivalent: match a request if modifies a resource listed in rules, even via another API group or version. For example, if deployments can be modified via apps/v1, apps/v1beta1, and extensions/v1beta1, and "rules" only included `apiGroups:["apps"], apiVersions:["v1"], resources: ["deployments"]`, a request to apps/v1beta1 or extensions/v1beta1 would be converted to apps/v1 and sent to the webhook.
+
+Defaults to "Equivalent"≤
+string
+Ô
+nameÊ"ÿname is the name of the admission webhook. Name should be fully qualified, e.g., imagepolicy.kubernetes.io, where "imagepolicy" is the name of the webhook, and kubernetes.io is the name of the organization. Required.≤
+string
+‹	
+namespaceSelector∆	
+@#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.LabelSelector"Å	namespaceSelector decides whether to run the webhook on an object based on whether the namespace for that object matches the selector. If the object itself is a namespace, the matching is performed on object.metadata.labels. If the object is another cluster scoped resource, it never skips the webhook.
+
+For example, to run the webhook on any objects whose namespace is not associated with "runlevel" of "0" or "1";  you will set the selector as follows: "namespaceSelector": {
+  "matchExpressions": [
+    {
+      "key": "runlevel",
+      "operator": "NotIn",
+      "values": [
+        "0",
+        "1"
+      ]
+    }
+  ]
+}
+
+If instead you want to only run the webhook on any objects whose namespace is associated with the "environment" of "prod" or "staging"; you will set the selector as follows: "namespaceSelector": {
+  "matchExpressions": [
+    {
+      "key": "environment",
+      "operator": "In",
+      "values": [
+        "prod",
+        "staging"
+      ]
+    }
+  ]
+}
+
+See https://kubernetes.io/docs/concepts/overview/working-with-objects/labels for more examples of label selectors.
+
+Default to the empty LabelSelector, which matches everything.
+È
+objectSelector÷
+@#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.LabelSelector"ëobjectSelector decides whether to run the webhook based on if the object has matching labels. objectSelector is evaluated against both the oldObject and newObject that would be sent to the webhook, and is considered to match if either object matches the selector. A null object (oldObject in the case of create, or newObject in the case of delete) or an object that cannot have labels (like a DeploymentRollback or a PodProxyOptions object) is not considered to match. Use the object selector only if the webhook is opt-in, because end users may skip the admission webhook by setting the labels. Default to the empty LabelSelector, which matches everything.
+è
+rulesÖ"árules describes what operations on what resources/subresources the webhook cares about. The webhook cares about an operation if it matches _any_ Rule. However, in order to prevent ValidatingAdmissionWebhooks and MutatingAdmissionWebhooks from putting the cluster in a state which cannot be recovered from without completely disabling the plugin, ValidatingAdmissionWebhooks and MutatingAdmissionWebhooks are never called on admission requests for ValidatingWebhookConfiguration and MutatingWebhookConfiguration objects.≤
+array∫H
+F
+D#/definitions/io.k8s.api.admissionregistration.v1.RuleWithOperations˙#
+x-kubernetes-list-type	atomic
+
+ı
+sideEffectsÂ"◊sideEffects states whether this webhook has side effects. Acceptable values are: None, NoneOnDryRun (webhooks created via v1beta1 may also specify Some or Unknown). Webhooks with side effects MUST implement a reconciliation system, since a request may be rejected by a future step in the admission chain and the side effects therefore need to be undone. Requests with the dryRun attribute will be auto-rejected if they match a webhook with sideEffects == Unknown or Some.≤
+string
+ú
+timeoutSecondsâint32"ÛtimeoutSeconds specifies the timeout for this webhook. After the timeout passes, the webhook call will be ignored or the API call will fail based on the failure policy. The timeout value must be between 1 and 30 seconds. Default to 10 seconds.≤	
+integer
+ó
+Bio.k8s.api.admissionregistration.v1.ValidatingWebhookConfiguration–"âValidatingWebhookConfiguration describes the configuration of and admission webhook that accept or reject and object without changing it.≤
+object ±	
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+·
+metadata‘
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"ímetadata is the standard object metadata; More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata.
+Õ
+webhooks¿"Iwebhooks is a list of webhooks and the affected resources and operations.≤
+array∫G
+E
+C#/definitions/io.k8s.api.admissionregistration.v1.ValidatingWebhook˙'
+x-kubernetes-list-map-keys	- name
+˙ 
+x-kubernetes-list-typemap
+˙'
+x-kubernetes-patch-merge-keyname
+˙'
+x-kubernetes-patch-strategymerge
+˙Ä
+x-kubernetes-group-version-kind][- group: admissionregistration.k8s.io
+  kind: ValidatingWebhookConfiguration
+  version: v1
+
+±
+
+Fio.k8s.api.admissionregistration.v1.ValidatingWebhookConfigurationListÊ	"OValidatingWebhookConfigurationList is a list of ValidatingWebhookConfiguration.öitems≤
+object ˆ
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+î
+itemsä"'List of ValidatingWebhookConfiguration.≤
+array∫T
+R
+P#/definitions/io.k8s.api.admissionregistration.v1.ValidatingWebhookConfiguration
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+ﬂ
+metadata“
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"ímetadata is the standard list metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds˙Ñ
+x-kubernetes-group-version-kinda_- group: admissionregistration.k8s.io
+  kind: ValidatingWebhookConfigurationList
+  version: v1
+
+Ê
+7io.k8s.api.admissionregistration.v1.WebhookClientConfig™"VWebhookClientConfig contains the information to make a TLS connection with the webhook≤
+object √
+√
+caBundle∂byte"¢caBundle is a PEM encoded CA bundle which will be used to validate the webhook's server certificate. If unspecified, system trust roots on the apiserver are used.≤
+string
+Ö
+service˘
+B#/definitions/io.k8s.api.admissionregistration.v1.ServiceReference"≤service is a reference to the service for this webhook. Either `service` or `url` must be specified.
+
+If the webhook is running within the cluster, then you should use `service`.
+Ú
+urlÍ"‹url gives the location of the webhook, in standard URL form (`scheme://host:port/path`). Exactly one of `url` or `service` must be specified.
+
+The `host` should not refer to a service running in the cluster; use the `service` field instead. The host might be resolved via external DNS in some apiservers (e.g., `kube-apiserver` cannot resolve in-cluster DNS as that would be a layering violation). `host` may also be an IP address.
+
+Please note that using `localhost` or `127.0.0.1` as a `host` is risky unless you take great care to run this webhook on all hosts which run an apiserver which might need to make calls to this webhook. Such installs are likely to be non-portable, i.e., not easy to turn up in a new cluster.
+
+The scheme must be "https"; the URL must begin with "https://".
+
+A path is optional, and if present may be any string permissible in a URL. You may use the path to pass an arbitrary string to the webhook, for example, a cluster identifier.
+
+Attempting to use a user or basic auth e.g. "user:password@" is not allowed. Fragments ("#...") and query parameters ("?...") are not allowed, either.≤
+string
 Ñ
 %io.k8s.api.apps.v1.ControllerRevision⁄"±ControllerRevision implements an immutable snapshot of state data. Clients are responsible for serializing and deserializing the objects that contain their internal state. Once a ControllerRevision has been successfully created, it can not be updated. The API Server will fail validation of all requests that attempt to mutate the Data field. ControllerRevisions may, however, be deleted. Note that, due to its use by both the DaemonSet and StatefulSet controllers for update and rollback, this object is beta. However, it may be subject to name and representation changes in future releases, and clients should not depend on its stability. It is primarily for internal use by controllers.ödata≤
 object ±

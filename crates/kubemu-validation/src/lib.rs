@@ -5,6 +5,7 @@
 //! Everything here is a pure function of JSON objects: core code, run under
 //! DST.
 
+mod admission;
 pub mod crd_cel;
 pub mod cron;
 pub mod defaults;

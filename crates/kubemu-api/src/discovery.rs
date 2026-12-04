@@ -324,6 +324,7 @@ mod tests {
         assert_eq!(
             names,
             [
+                "admissionregistration.k8s.io",
                 "apiextensions.k8s.io",
                 "apps",
                 "authentication.k8s.io",
