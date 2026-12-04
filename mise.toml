@@ -128,6 +128,11 @@ description = "cert-manager's chart under `kubemu up --executor real`: helm inst
 depends = ["build-kubemu"]
 run = 'sudo -E KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" scripts/cert-manager-check.sh'
 
+[tasks.cloudnative-pg]
+description = "CloudNativePG's release manifest under `kubemu up --executor real`: the operator, a three-instance Cluster, a write read on a replica, switchover and failover, a clean deletion (needs sudo and network; CI's cloudnative-pg job)"
+depends = ["build-kubemu"]
+run = 'sudo -E KUBECTL="$(mise which kubectl)" scripts/cloudnative-pg-check.sh'
+
 [tasks.image]
 description = "kubemu-image tests including real pulls and rootful extraction (needs network and sudo; CI's privileged job)"
 env = { CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER = "sudo -E" }
@@ -145,7 +150,7 @@ run = "scripts/check-k8s-pins.sh"
 [tasks.ci]
 description = "Everything the PR pipeline runs locally"
 # test-fast: the sweep below covers the 100-seed DST test's seeds.
-depends = ["lint", "test-fast", "oracle", "pins", "core-deps", "fuzz", "openapi-v2-pb-check", "smoke", "informer", "bench", "image", "real-pods", "reference-app", "cert-manager"]
+depends = ["lint", "test-fast", "oracle", "pins", "core-deps", "fuzz", "openapi-v2-pb-check", "smoke", "informer", "bench", "image", "real-pods", "reference-app", "cert-manager", "cloudnative-pg"]
 # bench-reference checks wall-clock budgets, so it runs alone after everything else (issue #27).
 run = [
   "scripts/dst-sweep.sh 0 1000",

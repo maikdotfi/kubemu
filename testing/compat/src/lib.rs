@@ -197,6 +197,10 @@ mod tests {
             include_str!("../../../scripts/cert-manager-check.sh"),
         ),
         (
+            "scripts/cloudnative-pg-check.sh",
+            include_str!("../../../scripts/cloudnative-pg-check.sh"),
+        ),
+        (
             "scripts/kind-diff.sh",
             include_str!("../../../scripts/kind-diff.sh"),
         ),
