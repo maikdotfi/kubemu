@@ -1,4 +1,4 @@
-//! The kubelet (README §12.3 step 3, ADR 0015): it registers a logical
+//! The kubelet (ADR 0015): it registers a logical
 //! Node and runs the pods bound to it through a [`WorkloadExecutor`].
 //! Every decision is made here, in the core, following upstream
 //! `pkg/kubelet` at v1.37.3; the executor only carries out commands and

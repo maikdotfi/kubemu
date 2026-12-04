@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# M2's exit criterion (README §12.3 step 10): the reference chart
+# M2's exit criterion: the reference chart
 # (testing/corpus/reference-app: PostgREST over a Postgres StatefulSet with
 # a PVC, credentials from a Secret, an Ingress) installs with Helm against
 # `kubemu up --executor real` and serves traffic through the built-in

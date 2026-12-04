@@ -1,4 +1,4 @@
-//! The real `WorkloadExecutor` (README §12.3 step 5, ADR 0016, 0017).
+//! The real `WorkloadExecutor` (ADR 0016, 0017).
 //!
 //! The kubelet core (`kubemu_controllers::kubelet`) decides everything;
 //! this crate carries its commands out. Every command returns at once and
@@ -116,8 +116,7 @@ pub fn check_host(cfg: &Config) -> Result<(), String> {
     Ok(())
 }
 
-/// Removes what killed kubemu processes left (README §12.3 step 5,
-/// follow-up (d)), as `network::sweep` does for links: the cgroups
+/// Removes what killed kubemu processes left, as `network::sweep` does for links: the cgroups
 /// `kubemu-<pid>` whose PID is this process's (reused) or not a running
 /// kubemu process, after SIGKILLing what still runs in them; and this
 /// cluster directory's pod dirs (unmounting what is mounted under them)

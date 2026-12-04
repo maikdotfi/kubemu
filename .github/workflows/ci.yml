@@ -112,7 +112,7 @@ jobs:
       - name: Install toolchain from rust-toolchain.toml
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
-      # Image store (README §12.3 step 4, ADR 0005): rootful layer extraction
+      # Image store (ADR 0005): rootful layer extraction
       # (ownership, device nodes, trusted.overlay.opaque) and real pulls from
       # registry.k8s.io and ghcr.io. Builds as the runner user, runs as root.
       - name: kubemu-image tests, including root and network ones
@@ -122,9 +122,9 @@ jobs:
       - uses: jdx/mise-action@v4
         with:
           install_args: kubectl go
-      # Real executor (README §12.3 step 5, ADR 0016, 0017): busybox pods run
+      # Real executor (ADR 0016, 0017): busybox pods run
       # as containers under `kubemu up --executor real`; a static client-go
-      # program reaches the API from a pod (README §12.3 step 3, ADR 0027).
+      # program reaches the API from a pod (ADR 0027).
       - name: real pods
         run: |
           cargo build -q -p kubemu-cli
@@ -140,7 +140,7 @@ jobs:
           if-no-files-found: ignore
 
   reference-app:
-    # M2 exit criterion (README §12.3 step 10): the reference chart
+    # M2 exit criterion: the reference chart
     # (testing/corpus/reference-app) installs with Helm under
     # `kubemu up --executor real`, serves traffic through the built-in
     # ingress and uninstalls cleanly; then its budgets (README §4.4).

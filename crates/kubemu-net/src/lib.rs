@@ -9,7 +9,7 @@
 //! `clusterIPs`, live pods' `podIPs`), so snapshots and forks carry them.
 //!
 //! This crate is checked as a core crate (`scripts/check-core-deps.sh`):
-//! the privileged parts (netlink, nftables, sockets; README §12.3 step 6)
+//! the privileged parts (netlink, nftables, sockets; ADR 0003)
 //! live in `kubemu-env-real` and `kubemu-runtime`.
 //!
 //! IPv4 only, single-stack: a cluster has one pod and one Service CIDR.

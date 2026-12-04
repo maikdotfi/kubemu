@@ -1,4 +1,4 @@
-//! Service cluster IPs (README §12.3 step 1, ADR 0003): what upstream's
+//! Service cluster IPs (ADR 0003): what upstream's
 //! Service REST storage does to a Service before the registry strategy
 //! sees it (`pkg/registry/core/service/storage`, `beginCreate` and
 //! `beginUpdate`), for a single-stack IPv4 cluster:

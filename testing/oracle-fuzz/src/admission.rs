@@ -371,8 +371,8 @@ pub fn admission_case(oracle: &mut Oracle, seed: u64) -> CaseResult {
         .map(|c| (c.reason.to_owned(), c.field, c.message))
         .collect();
     ours.sort();
-    // CEL compile errors are cel-core's texts, not cel-go's (README
-    // §12.1): compare that a condition's expression is refused, not why.
+    // CEL compile errors are cel-core's texts, not cel-go's (issue
+    // #37): compare that a condition's expression is refused, not why.
     let cel = |v: &mut Vec<(String, String, String)>| {
         for c in v.iter_mut() {
             if c.1.ends_with(".expression") && c.0 == "FieldValueInvalid" {
@@ -793,7 +793,7 @@ fn match_case(oracle: &mut Oracle, seed: u64, api: &mut Api, cl: &str) -> CaseRe
             }
         }
     };
-    // Error texts of failed conditions are cel-core's (README §12.1).
+    // Error texts of failed conditions are cel-core's (issue #37).
     let strip = |v: &Value| json!({"call": v["call"], "code": v["code"]});
     Ok(if strip(&ours) == strip(&theirs) {
         Ok(ours["call"] == true)

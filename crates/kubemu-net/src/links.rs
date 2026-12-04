@@ -1,7 +1,7 @@
 //! Names of the host objects a `kubemu up` process creates (ADR 0003):
 //! its cluster bridge, the host ends of its pods' veths, and its nftables
 //! table. Every name carries the owning process's PID, so several kubemu
-//! processes on one host never share a name (README §12.4), and a startup
+//! processes on one host never share a name, and a startup
 //! sweep can tell its own leftovers (an owner that no longer runs) from
 //! another live process's links, which it must not touch.
 

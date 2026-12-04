@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# M1 exit criterion (README §12.1): kubectl get/apply/delete/watch against
-# `kubemu up`, kubectl logs/exec/attach/port-forward (README §12.3 step 7), plus the typed clients that send protobuf bodies (kubectl's
+# M1 exit criterion: kubectl get/apply/delete/watch against
+# `kubemu up`, kubectl logs/exec/attach/port-forward, plus the typed clients that send protobuf bodies (kubectl's
 # typed commands, a Helm install; ADR 0014). Uses the kubectl and helm
 # pinned in mise.toml.
 set -euo pipefail
@@ -88,7 +88,7 @@ expect "$(k -n smoke get endpoints web -o jsonpath='{.subsets[0].addresses[0].ip
 expect "$(k -n smoke get endpointslices -l kubernetes.io/service-name=web -o jsonpath='{.items[0].endpoints[0].addresses[0]}')" "$ip" "endpointslice"
 
 compat_scenario sim-pod-streams
-# Pod streams (README §12.3 step 7, ADR 0021) with kubectl's own clients:
+# Pod streams (ADR 0021) with kubectl's own clients:
 # WebSocket by default, SPDY with the fallback forced. Under the sim they
 # are synthetic: lifecycle log lines, exec builtins, echoing attach and
 # port-forward.
@@ -159,7 +159,7 @@ k -n smoke create secret generic typed --from-literal=p=q >/dev/null
 expect "$(k -n smoke get secret typed -o jsonpath='{.data.p}')" "cQ==" "typed create secret"
 expect "$(k auth can-i create pods)" "yes" "auth can-i"
 compat_scenario deployment-rollout
-# apps/v1 and batch/v1 (README §12.3 step 2): typed creates, the scale
+# apps/v1 and batch/v1: typed creates, the scale
 # subresource, a generated Job selector, category `all`.
 k -n smoke create deployment web --image=nginx --replicas=2 >/dev/null
 expect "$(k -n smoke get deploy web -o jsonpath='{.spec.replicas}/{.metadata.generation}')" "2/1" "typed create deployment"

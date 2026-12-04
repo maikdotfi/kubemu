@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Trace differential against kind (README §10, §12.4, issue #5): runs the same
+# Trace differential against kind (README §10, issue #5): runs the same
 # short kubectl workflows against `kubemu up` and a kind cluster and compares
 # what a client sees. Each step records one normalized observation as
 #   scenario | step | value

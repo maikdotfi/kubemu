@@ -1,4 +1,4 @@
-//! The built-in Ingress controller's routing (README §6, §12.3 step 8,
+//! The built-in Ingress controller's routing (README §6,
 //! ADR 0022): which Ingresses kubemu owns, the routing table built from
 //! them and the Services, EndpointSlices and Secrets they name, which rule
 //! and backend a request matches, and which certificate a TLS client gets.

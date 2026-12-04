@@ -1,4 +1,4 @@
-//! The built-in Ingress controller (README §6, §12.3 step 8, ADR 0022):
+//! The built-in Ingress controller (README §6, ADR 0022):
 //! from the stored Ingresses, IngressClasses, Services, EndpointSlices and
 //! Secrets it builds the routing table ([`kubemu_ingress::Table`]), hands
 //! it to an [`IngressDataplane`] when one of them changed, and writes the

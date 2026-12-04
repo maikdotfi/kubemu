@@ -1,4 +1,4 @@
-//! Service cluster IPs (README §12.3 step 1) against the oracle's `service`
+//! Service cluster IPs against the oracle's `service`
 //! op: a Service create or update through kubemu's API, and through
 //! upstream's Service REST storage. Compared: the status code, the causes
 //! of an `Invalid` error, and on success what allocation decides

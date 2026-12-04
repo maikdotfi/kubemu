@@ -1,5 +1,5 @@
-// Command informer-go is the client-go informer harness (README §10, §12.1
-// step 8). It starts `kubemu up` with a short watch log, runs shared
+// Command informer-go is the client-go informer harness (README §10). It
+// starts `kubemu up` with a short watch log, runs shared
 // informers on client-go's default settings against it while writers churn
 // objects and a seeded fault injector cuts, delays and fails list and watch
 // requests. Then it checks that every informer's cache converges on what

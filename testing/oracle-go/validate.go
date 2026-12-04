@@ -13,7 +13,7 @@ package main
 //	          PrepareForCreate, strategy validation, object meta validation
 //	          and declarative validation, exactly as a create or update
 //	          (with the status strategy for a `/status` update)
-//	strategy  per-kind registry strategy answers kubemu guessed (README §12.2)
+//	strategy  per-kind registry strategy answers kubemu guessed (issue #36)
 //	proto     protobuf encoding of a typed object, and the JSON the
 //	          apiserver makes of it (ADR 0014)
 

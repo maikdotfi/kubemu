@@ -1,6 +1,6 @@
 package main
 
-// The service op (README §12.3 step 1): a Service create or update through
+// The service op: a Service create or update through
 // upstream's Service REST storage (pkg/registry/core/service/storage), the
 // code behind the apiserver's services endpoint once the body is decoded.
 // It defaults ipFamilyPolicy and ipFamilies, allocates cluster IPs and

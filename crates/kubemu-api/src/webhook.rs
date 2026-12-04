@@ -37,7 +37,7 @@ pub struct WebhookCall {
     /// The TLS server name: `<service>.<namespace>.svc`, or the URL's host.
     pub server_name: String,
     /// PEM certificates the server's chain must verify against. Empty
-    /// fails verification (upstream falls back to system roots; §12.1).
+    /// fails verification (upstream falls back to system roots; issue #37).
     pub ca_bundle: Vec<u8>,
     pub timeout: Duration,
     /// The `AdmissionReview` to send.
@@ -737,7 +737,7 @@ impl Api {
             return Ok(false);
         }
         // A DELETE has no object; CONNECT's options are not patched either
-        // (upstream decodes them into the resource's kind, §12.1).
+        // (upstream decodes them into the resource's kind, issue #37).
         if obj.is_null() || op.name == "CONNECT" {
             return Err(internal(&format!(
                 "admission webhook {:?} attempted to modify the object, which is not supported for this operation",

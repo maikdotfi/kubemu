@@ -1,4 +1,4 @@
-//! Pod networking on the host (README §12.3 step 6, ADR 0003): the
+//! Pod networking on the host (ADR 0003): the
 //! cluster bridge, the egress masquerade, the startup sweep of leftover
 //! links, and the shell of the Service proxy and cluster DNS. What they
 //! serve is decided in the core (`kubemu_net::proxy`, `kubemu_net::dns`,

@@ -1,6 +1,6 @@
 name: Kind diff
 
-# Trace differential against kind (README §10, §12.4, issue #5): the same
+# Trace differential against kind (README §10, issue #5): the same
 # kubectl workflows against `kubemu up` and a kind cluster, compared step by
 # step after normalization (scripts/kind-diff.sh). Nightly, like
 # nightly.yml, and on demand; mismatches are filed as `nightly` issues.

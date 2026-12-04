@@ -623,7 +623,7 @@ impl Api {
                 kind: Some(("", "v1", kind)),
             };
             let opts = stream::connect_options(sub, &ctx.query)?;
-            // A stream has no headers to carry warnings (§12.1).
+            // A stream has no headers to carry warnings (issue #37).
             self.admit_webhooks(&ctx, &op, None, opts)?;
         }
         if ctx.subresource.as_deref().is_some_and(stream::is_stream) {
@@ -870,7 +870,7 @@ impl Api {
 /// The `kubernetes` Service in `default`, with the Service CIDR's first
 /// IP, as the API server creates it at startup and its bootstrap
 /// controller recreates it (`kubemu_controllers::bootstrap`). Its
-/// endpoints (the API server, for pods) wait for TLS (README §12.4).
+/// endpoints (the API server, for pods) wait for TLS.
 pub fn kubernetes_service(net: &ClusterNetwork) -> Value {
     json!({
         "apiVersion": "v1", "kind": "Service",

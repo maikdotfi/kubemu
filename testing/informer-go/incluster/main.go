@@ -1,4 +1,4 @@
-// Command incluster is M3 step 3's "Done when" (README §12.3, ADR 0027): run
+// Command incluster is the in-cluster API access check (ADR 0027): run
 // in a pod by scripts/real-pod-check.sh, it uses client-go's in-cluster
 // config (KUBERNETES_SERVICE_HOST/PORT, the projected token and
 // kube-root-ca.crt) to reach the API server through the `kubernetes`

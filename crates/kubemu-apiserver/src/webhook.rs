@@ -43,7 +43,7 @@ fn transport(e: impl std::fmt::Display) -> Failure {
 
 async fn attempt(c: &WebhookCall) -> Result<Vec<u8>, Failure> {
     let addr: SocketAddr = c.address.parse().map_err(|_| {
-        // No resolver for webhook URLs with host names yet (§12.1).
+        // No resolver for webhook URLs with host names yet (issue #37).
         Failure::Transport(format!("dial tcp: lookup {}: no such host", c.server_name))
     })?;
     let mut roots = rustls::RootCertStore::empty();

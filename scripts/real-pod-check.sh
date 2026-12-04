@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Real pods (README §12.3 step 5, ADR 0016, 0017): `kubemu up --executor real`
+# Real pods (ADR 0016, 0017): `kubemu up --executor real`
 # runs busybox pods as containers. Run as root after building as the user:
 #   cargo build -q -p kubemu-cli
 #   (cd testing/informer-go && CGO_ENABLED=0 go build -o ../../target/incluster ./incluster)
@@ -16,7 +16,7 @@
 # API and the ServiceAccount's projected volume mounted with upstream's
 # `..data` layout and modes, a ConfigMap update reaching the mounted file but
 # not a subPath one, a missing key failing with CreateContainerConfigError,
-# and `kubectl create token` (ADR 0020); pod networking (README §12.3 step 6, ADR
+# and `kubectl create token` (ADR 0020); pod networking (ADR
 # 0003): two pods reach each other by IP, a pod reaches a Service by DNS
 # name and by cluster IP, a NodePort works from the host, startup removes a
 # dead kubemu's links but not a running one's; a pod pulling from a local
@@ -26,10 +26,10 @@
 # SIGKILL together with its zygote leaves a running container, pod dirs,
 # mounts and its cgroup, which the next start in its state dir removes
 # while a running kubemu's stay; and nothing (mounts, pod dirs, cgroups,
-# links) is left after the pods are deleted and after shutdown. Ingress (README §12.3 step 8, ADR 0022): a request through the
+# links) is left after the pods are deleted and after shutdown. Ingress (ADR 0022): a request through the
 # ingress host port reaches a real pod by host, by path, and over TLS
-# with the certificate from a Secret. In-cluster API access (README §12.3
-# step 3, ADR 0027): the kubernetes Service's endpoints are the bridge
+# with the certificate from a Secret. In-cluster API access
+# (ADR 0027): the kubernetes Service's endpoints are the bridge
 # gateway, and a client-go program in a pod lists, watches and holds a
 # leader-election Lease through it over HTTPS, and a forged token gets 401.
 set -euo pipefail
@@ -295,7 +295,7 @@ claims=$(cut -d. -f2 <<<"$token" | tr '_-' '/+' | base64 -d 2>/dev/null || true)
 grep -q '"sub":"system:serviceaccount:default:default"' <<<"$claims" || fail "token claims: $claims"
 
 compat_scenario real-pod-streams
-# Pod streams (README §12.3 step 7, ADR 0021) with kubectl's own clients,
+# Pod streams (ADR 0021) with kubectl's own clients,
 # WebSocket by default and SPDY with the fallback forced.
 k apply -f - <<YAML
 apiVersion: v1
@@ -574,7 +574,7 @@ expect "$(jp loaded '{.status.containerStatuses[0].imageID}')" "local.test/app@$
 k delete pod loaded --wait=true --timeout=30s >/dev/null
 
 compat_scenario real-in-cluster-client
-# In-cluster API access (README §12.3 step 3, ADR 0027): a static client-go
+# In-cluster API access (ADR 0027): a static client-go
 # program (testing/informer-go/incluster), loaded as a one-layer image,
 # reaches the API server through the kubernetes Service over HTTPS with its
 # ServiceAccount token and the CA from kube-root-ca.crt, lists and watches,

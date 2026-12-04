@@ -18,7 +18,7 @@
 //! Exits 1 when a metric is over budget. Idle RSS more than
 //! [`MAX_RSS_GROWTH`] over the baseline is reported, not gated: the
 //! baseline comes from another machine, and shared CI runners differ by
-//! more than that between runs (README §12.4). Gating against a baseline
+//! more than that between runs (issue #34). Gating against a baseline
 //! waits for the self-hosted runners (ADR 0008). `--record` prints a new
 //! `baseline.json`.
 

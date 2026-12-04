@@ -1,4 +1,4 @@
-//! Built-in controllers (README §12.1 step 5), as ADR 0001 shapes them:
+//! Built-in controllers, as ADR 0001 shapes them:
 //! `reconcile(view, now) -> Vec<Action>`. A controller reads a consistent
 //! [`View`] of one cluster and returns [`Action`]s: API requests, and when
 //! to be woken again. It never writes itself. The [`Manager`] carries the

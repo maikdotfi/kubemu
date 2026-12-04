@@ -139,7 +139,7 @@ func webhookMatch(raw json.RawMessage) ([]byte, error) {
 	attr := admission.NewAttributesRecord(obj, old, gvk, p.Namespace, p.Name, gvr, p.Subresource,
 		admission.Operation(p.Operation), nil, false, userInfo)
 	va := &admission.VersionedAttributes{Attributes: attr, VersionedKind: gvk, VersionedObject: admission.NewLazyObject(obj), VersionedOldObject: admission.NewLazyObject(old)}
-	// One served version per kind (README §12.1): no equivalent resources.
+	// One served version per kind (issue #36): no equivalent resources.
 	o := admission.NewObjectInterfacesFromScheme(legacyscheme.Scheme)
 	accessor := webhook.NewMutatingWebhookAccessor("0", "config", &h)
 	inv, serr := w.ShouldCallHook(context.Background(), accessor, attr, o, versioned{va})
