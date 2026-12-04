@@ -179,9 +179,13 @@ k delete namespace app --wait=false >/dev/null
 k delete clusterissuers --all >/dev/null
 "$HELM" uninstall cert-manager --namespace cert-manager --wait >/dev/null || fail "helm uninstall"
 k delete crd -l app.kubernetes.io/instance=cert-manager >/dev/null || fail "deleting the CRDs"
+# What any cluster keeps after the uninstall: the webhook's own CA Secret
+# (not part of the release) and the CA Certificate's Secret (cert-manager
+# sets no owner on certificate Secrets unless enableCertificateOwnerRef).
+# Deleting the namespace, as cert-manager's uninstall docs do, removes them.
 left() {
   k get all,secrets,configmaps,serviceaccounts,roles,rolebindings,leases -n cert-manager -o name |
-    grep -vE '^(configmap/kube-root-ca.crt|serviceaccount/default)$' || true
+    grep -vE '^(configmap/kube-root-ca.crt|serviceaccount/default|secret/cert-manager-webhook-ca|secret/root-ca)$' || true
   k get crd,clusterroles,clusterrolebindings,validatingwebhookconfigurations,mutatingwebhookconfigurations -o name |
     grep -i cert-manager || true
   k get namespace app -o name 2>/dev/null || true
@@ -189,4 +193,6 @@ left() {
 nothing_left() { [ -z "$(left)" ]; }
 for _ in $(seq 240); do nothing_left && break; sleep 0.25; done
 nothing_left || fail "left after the uninstall: $(left | tr '\n' ' ')"
+k delete namespace cert-manager --wait=false >/dev/null
+wait_for 60 "the cert-manager namespace gone" eval '! k get namespace cert-manager'
 echo "cert-manager check passed: helm install with startupapicheck, cainjector, self-signed and CA issuers whose certificates verify, a webhook refusal, a clean uninstall"

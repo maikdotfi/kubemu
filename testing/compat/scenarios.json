@@ -402,6 +402,42 @@
       "baseline": {"type": "real-pods", "ref": "host directories and mounts"}
     },
     {
+      "id": "cert-manager-install",
+      "title": "helm install of cert-manager v1.19.1 with Helm 4's defaults: CRDs, its admission webhooks with the CA cainjector injects, the startupapicheck hook",
+      "kinds": ["CustomResourceDefinition", "ValidatingWebhookConfiguration", "MutatingWebhookConfiguration", "APIService", "Deployment", "Job", "Pod", "Secret", "Lease"],
+      "verbs": ["create", "get", "list", "watch", "patch", "update"],
+      "executor": "real",
+      "requires": ["root", "network"],
+      "support": "supported",
+      "test": "scripts/cert-manager-check.sh",
+      "run": "mise run cert-manager",
+      "baseline": {"type": "real-pods", "ref": "cert-manager's own startupapicheck"}
+    },
+    {
+      "id": "cert-manager-issue",
+      "title": "A self-signed and a CA ClusterIssuer issue Certificates whose Secrets verify with openssl; a Certificate the validating webhook refuses is refused",
+      "kinds": ["ClusterIssuer", "Certificate", "CertificateRequest", "Secret", "Namespace"],
+      "verbs": ["create", "get", "list", "watch", "update", "delete"],
+      "executor": "real",
+      "requires": ["root", "network"],
+      "support": "supported",
+      "test": "scripts/cert-manager-check.sh",
+      "run": "mise run cert-manager",
+      "baseline": {"type": "real-pods", "ref": "openssl verify and the webhook's denial"}
+    },
+    {
+      "id": "cert-manager-uninstall",
+      "title": "helm uninstall of cert-manager and deleting its CRDs leave nothing of the release",
+      "kinds": ["CustomResourceDefinition", "Deployment", "Secret", "ClusterRole", "ValidatingWebhookConfiguration", "Namespace"],
+      "verbs": ["delete", "list"],
+      "executor": "real",
+      "requires": ["root", "network"],
+      "support": "supported",
+      "test": "scripts/cert-manager-check.sh",
+      "run": "mise run cert-manager",
+      "baseline": {"type": "real-pods", "ref": "the remaining objects listed"}
+    },
+    {
       "id": "helm-upgrade-continuity",
       "title": "helm upgrade of a setting: the app serves it after the rollout, a row survives, the Service keeps its UID and IP",
       "kinds": ["Secret", "ConfigMap", "Service", "Deployment", "StatefulSet", "Ingress", "PersistentVolumeClaim", "Pod"],

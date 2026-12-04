@@ -193,6 +193,10 @@ mod tests {
     /// The scripts that write results, by the path the manifest names.
     const SCRIPTS: &[(&str, &str)] = &[
         (
+            "scripts/cert-manager-check.sh",
+            include_str!("../../../scripts/cert-manager-check.sh"),
+        ),
+        (
             "scripts/kind-diff.sh",
             include_str!("../../../scripts/kind-diff.sh"),
         ),
