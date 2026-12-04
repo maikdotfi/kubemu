@@ -354,7 +354,7 @@ pub fn default_case(oracle: &mut Oracle, seed: u64) -> CaseResult {
 }
 
 /// One registry strategy question, per stored kind in turn: kubemu's
-/// answers were guesses until checked here (README §12.2).
+/// answers were guesses until checked here (issue #36).
 pub fn strategy_case(oracle: &mut Oracle, seed: u64) -> CaseResult {
     let stored: Vec<_> = kubemu_api_types::RESOURCES
         .iter()

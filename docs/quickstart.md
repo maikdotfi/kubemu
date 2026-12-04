@@ -81,4 +81,4 @@ Press Ctrl-C in the `kubemu up` terminal. It removes its containers, network and
 - Server-side apply works for built-in kinds; apply bodies in CBOR get 415.
 - Events (`kubectl describe`, `kubectl get events`) come from the kubelet, scheduler, Deployments, ReplicaSets and Jobs only; StatefulSets, DaemonSets and CronJobs emit none yet.
 - Local images go in with `kubemu image load` (see step 3); `imagePullPolicy: Always`, the default for `:latest`, still asks a registry, so give local builds another tag.
-- The full list of gaps is in README §12.1.
+- The full list of gaps is in the GitHub issues labelled [`known-gap`](https://github.com/maikdotfi/kubemu/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-gap).

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# M3 step 4's corpus case (README §12.3, ADR 0028): cert-manager v1.19.1's
+# M3 step 4's corpus case (README §12.2, ADR 0028): cert-manager v1.19.1's
 # published chart installs with Helm 4's defaults against
 # `kubemu up --executor real` and issues certificates through its own
 # admission webhooks. Run as root after building as the user:

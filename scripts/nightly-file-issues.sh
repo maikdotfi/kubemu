@@ -81,7 +81,7 @@ for line in "${found[@]:0:max_issues}"; do
   note=""
   if [[ $kind == informer ]]; then
     note="
-Faults are seeded, but their interleaving with the real server is not (README §12.2), so the replay may pass."
+Faults are seeded, but their interleaving with the real server is not (issue #46), so the replay may pass."
   fi
   file "$title" "Found by the nightly workflow: $run_url (${#found[@]} failing seeds in that run).
 
