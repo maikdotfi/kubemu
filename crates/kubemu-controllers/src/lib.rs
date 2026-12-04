@@ -69,7 +69,7 @@ use std::fmt;
 
 use kubemu_api::object::{self, Obj, path};
 use kubemu_api::{Api, HttpRequest, Reply};
-use kubemu_api_types::{RESOURCES, ResourceInfo, resource};
+use kubemu_api_types::{RESOURCES, ResourceDescriptor, ResourceInfo, resource};
 use kubemu_env::MonoTime;
 use kubemu_store::ClusterStore;
 use serde_json::{Value, json};
@@ -96,7 +96,7 @@ impl Action {
 
     /// PUT `obj` (with its resourceVersion as the precondition) to the
     /// object or one of its subresources.
-    pub fn update(r: &ResourceInfo, obj: &Value, sub: Option<&str>) -> Self {
+    pub fn update(r: &ResourceDescriptor<'_>, obj: &Value, sub: Option<&str>) -> Self {
         let p = path(r, object::namespace(obj), Some(object::name(obj)), sub);
         Self::Request(HttpRequest::new("PUT", &p).json(obj))
     }
@@ -107,7 +107,12 @@ impl Action {
 
     /// DELETE with a UID precondition, so a recreated object of the same
     /// name is left alone.
-    pub fn delete(r: &ResourceInfo, obj: &Value, propagation: &str, grace: Option<i64>) -> Self {
+    pub fn delete(
+        r: &ResourceDescriptor<'_>,
+        obj: &Value,
+        propagation: &str,
+        grace: Option<i64>,
+    ) -> Self {
         let p = path(r, object::namespace(obj), Some(object::name(obj)), None);
         let mut opts = json!({"propagationPolicy": propagation});
         if let Some(uid) = object::uid(obj) {
@@ -208,6 +213,16 @@ impl<'a> View<'a> {
     pub fn get_custom(&self, group: &str, plural: &str, ns: &str, name: &str) -> Option<&'a Value> {
         let k = kubemu_store::ObjectKey::new(format!("{plural}.{group}"), ns, name);
         self.cs.get(&k).map(|o| o.value.as_ref())
+    }
+
+    /// Custom resources of every namespace, by their group and plural.
+    pub fn list_custom(&self, group: &str, plural: &str) -> Vec<&'a Value> {
+        self.cs
+            .list(&format!("{plural}.{group}"), None)
+            .0
+            .into_iter()
+            .map(|(_, o)| o.value.as_ref())
+            .collect()
     }
 
     pub fn resource_version(&self) -> u64 {

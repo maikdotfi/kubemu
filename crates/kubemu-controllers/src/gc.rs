@@ -10,16 +10,17 @@
 //!   from its dependents, then the finalizer.
 //!
 //! An owner is identified by UID, as upstream does; a namesake with
-//! another UID is not the owner.
+//! another UID is not the owner. Custom resources own and are owned as
+//! built-in objects are.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use kubemu_api::object::{self, owner_refs};
-use kubemu_api_types::ResourceInfo;
+use kubemu_api_types::ResourceDescriptor;
 use kubemu_env::MonoTime;
 use serde_json::{Value, json};
 
-use crate::{Action, Controller, View, stored};
+use crate::{Action, Controller, View, res, stored};
 
 pub const FOREGROUND: &str = "foregroundDeletion";
 pub const ORPHAN: &str = "orphan";
@@ -58,18 +59,49 @@ impl Controller for GarbageCollector {
     }
 
     fn reconcile(&mut self, view: View<'_>, _now: MonoTime) -> Vec<Action> {
-        let all: Vec<(&'static ResourceInfo, &Value)> = stored()
-            .flat_map(|r| view.list(r, None).into_iter().map(move |v| (r, v)))
+        let mut all: Vec<(ResourceDescriptor<'_>, &Value)> = stored()
+            .flat_map(|r| {
+                view.list(r, None)
+                    .into_iter()
+                    .map(move |v| (r.descriptor, v))
+            })
             .collect();
+        for crd in view.list(
+            res("apiextensions.k8s.io", "customresourcedefinitions"),
+            None,
+        ) {
+            let s = &crd["spec"];
+            fn text(v: &Value) -> &str {
+                v.as_str().unwrap_or("")
+            }
+            let (group, plural) = (text(&s["group"]), text(&s["names"]["plural"]));
+            for v in view.list_custom(group, plural) {
+                // Its stored version: requests name the version they send.
+                let version = text(&v["apiVersion"]).rsplit('/').next().unwrap_or("");
+                let d = ResourceDescriptor {
+                    group,
+                    version,
+                    kind: text(&s["names"]["kind"]),
+                    plural,
+                    singular: text(&s["names"]["singular"]),
+                    namespaced: s["scope"] == "Namespaced",
+                    short_names: &[],
+                    categories: &[],
+                    verbs: &[],
+                    subresources: &[],
+                };
+                all.push((d, v));
+            }
+        }
         let by_uid: BTreeMap<&str, &Value> = all
             .iter()
             .filter_map(|(_, v)| object::uid(v).map(|u| (u, *v)))
             .collect();
         // owner UID -> dependents
-        let mut dependents: BTreeMap<&str, Vec<(&'static ResourceInfo, &Value)>> = BTreeMap::new();
+        let mut dependents: BTreeMap<&str, Vec<(ResourceDescriptor<'_>, &Value)>> = BTreeMap::new();
         for (r, v) in &all {
             for o in owner_refs(v) {
-                dependents.entry(ref_uid(o)).or_default().push((r, v));
+                dependents.entry(ref_uid(o)).or_default().push((*r, v));
             }
         }
 
@@ -206,6 +238,69 @@ mod tests {
             owner_refs(&shared).len(),
             1,
             "the dangling reference is dropped"
+        );
+    }
+
+    #[test]
+    fn custom_resources_own_and_are_owned() {
+        // cert-manager's Certificates own their key Secrets and
+        // CertificateRequests: a live custom owner keeps them.
+        let (mut api, mut m) = setup();
+        let crd = json!({"metadata": {"name": "widgets.example.com"}, "spec": {"group": "example.com",
+            "names": {"kind": "Widget", "plural": "widgets"}, "scope": "Namespaced",
+            "versions": [{"name": "v1", "served": true, "storage": true,
+                "schema": {"openAPIV3Schema": {"type": "object", "x-kubernetes-preserve-unknown-fields": true}}}]}});
+        let post = |api: &mut Api, path: &str, body: Value| {
+            let r = api
+                .handle("c", &HttpRequest::new("POST", path).json(&body))
+                .response();
+            assert_eq!(r.status, 201, "{:?}", r.value());
+            r.value().unwrap()
+        };
+        post(
+            &mut api,
+            "/apis/apiextensions.k8s.io/v1/customresourcedefinitions",
+            crd,
+        );
+        let widgets = "/apis/example.com/v1/namespaces/default/widgets";
+        let w = post(&mut api, widgets, json!({"metadata": {"name": "w"}}));
+        let owned_by = |o: &Value, kind: &str| {
+            json!([{"apiVersion": o["apiVersion"], "kind": kind,
+            "name": object::name(o), "uid": object::uid(o)}])
+        };
+        post(
+            &mut api,
+            CMS,
+            json!({"metadata": {"name": "key", "ownerReferences": owned_by(&w, "Widget")}}),
+        );
+        let a = create(&mut api, "a", &[]);
+        post(
+            &mut api,
+            widgets,
+            json!({"metadata": {"name": "child", "ownerReferences": owned_by(&a, "ConfigMap")}}),
+        );
+        m.settle(&mut api, "c", 10);
+        assert!(exists(&mut api, "key"), "its custom owner exists");
+        let widget = |api: &mut Api, name: &str| {
+            api.handle("c", &HttpRequest::new("GET", &format!("{widgets}/{name}")))
+                .status()
+                == 200
+        };
+        assert!(widget(&mut api, "child"));
+        delete(&mut api, "a", "Background");
+        assert_eq!(
+            api.handle("c", &HttpRequest::new("DELETE", &format!("{widgets}/w")))
+                .status(),
+            200
+        );
+        m.settle(&mut api, "c", 10);
+        assert!(
+            !widget(&mut api, "child"),
+            "a custom dependent goes with its owner"
+        );
+        assert!(
+            !exists(&mut api, "key"),
+            "so does a custom owner's dependent"
         );
     }
 
