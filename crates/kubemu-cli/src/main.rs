@@ -367,6 +367,7 @@ fn up(o: Opts) -> ExitCode {
     let executor_changed = Arc::new(tokio::sync::Notify::new());
     // Pod streams follow the executor (ADR 0021): the sim's are synthetic.
     let mut streams: Arc<dyn kubemu_apiserver::PodStreams> = Arc::new(kubemu_apiserver::SimStreams);
+    let mut pull_cancel = None;
     let executor: Box<dyn kubemu_controllers::kubelet::executor::WorkloadExecutor> = match zygote {
         Some(z) => match kubemu_runtime::RealExecutor::new(
             z,
@@ -378,6 +379,7 @@ fn up(o: Opts) -> ExitCode {
         ) {
             Ok(x) => {
                 streams = x.streams();
+                pull_cancel = Some(x.pull_cancel_flag());
                 Box::new(x)
             }
             Err(e) => {
@@ -557,6 +559,14 @@ fn up(o: Opts) -> ExitCode {
         let _ = tokio::signal::ctrl_c().await;
         eprintln!("kubemu: shutting down");
     }));
+    // Pulls run on blocking threads, which the runtime's shutdown waits for:
+    // abandoned, they end at their next read and remove their temporary
+    // files. The bound covers a download stalled mid-read; exiting closes
+    // the zygote's socket, which removes the pods, bridge and cgroups.
+    if let Some(flag) = pull_cancel {
+        flag.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    rt.shutdown_timeout(std::time::Duration::from_secs(5));
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

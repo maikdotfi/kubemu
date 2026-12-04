@@ -1039,3 +1039,83 @@ fn refuses_archives_that_reach_outside_themselves() {
         "{err}"
     );
 }
+
+/// Cancels its store's pulls once the blob `cancel_in` has started arriving.
+struct CancelMidBlob {
+    layout: OciLayout,
+    cancel_in: Digest,
+    flag: Arc<std::sync::OnceLock<Arc<std::sync::atomic::AtomicBool>>>,
+}
+
+struct CancelAfterFirstRead(Box<dyn Read + Send>, Arc<std::sync::atomic::AtomicBool>);
+
+impl Read for CancelAfterFirstRead {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.0.read(buf)?;
+        self.1.store(true, Ordering::SeqCst);
+        Ok(n)
+    }
+}
+
+impl Source for CancelMidBlob {
+    fn manifest(
+        &self,
+        i: &Reference,
+        r: &str,
+        c: Option<&Credentials>,
+    ) -> Result<kubemu_image::source::Fetched, String> {
+        self.layout.manifest(i, r, c)
+    }
+    fn blob(
+        &self,
+        i: &Reference,
+        d: &Digest,
+        c: Option<&Credentials>,
+    ) -> Result<Box<dyn Read + Send>, String> {
+        let body = self.layout.blob(i, d, c)?;
+        if *d != self.cancel_in {
+            return Ok(body);
+        }
+        let flag = Arc::clone(self.flag.get().expect("set after opening"));
+        Ok(Box::new(CancelAfterFirstRead(body, flag)))
+    }
+}
+
+/// Issue #31: a shutdown abandons a download mid-blob instead of waiting
+/// for it, leaving nothing behind, and a later pull still succeeds.
+#[test]
+fn a_cancelled_pull_stops_mid_blob_and_leaves_no_files() {
+    let dir = scratch("cancel");
+    let mut l = Layout::new(dir.join("layout"));
+    // Uncompressed and large, so the blob takes many reads.
+    let big = Tar::new().file("big", &vec![7u8; 1 << 20], 0o644).finish();
+    l.image("linux/amd64", &[(big.clone(), Compression::None)], None);
+    l.tag("v1");
+    let root = dir.join("store");
+    let flag = Arc::new(std::sync::OnceLock::new());
+    let source = CancelMidBlob {
+        layout: OciLayout::open(&l.root).unwrap(),
+        cancel_in: Digest::of(&big),
+        flag: Arc::clone(&flag),
+    };
+    let store =
+        OverlayStore::open(&root, Mode::Unprivileged, amd64(), env(), Box::new(source)).unwrap();
+    flag.set(store.cancel_flag()).unwrap();
+    let err = store
+        .ensure("x.io/a:v1", PullPolicy::Always, None)
+        .unwrap_err();
+    assert!(
+        matches!(err, Error::Pull(_)) && err.to_string().contains("pull cancelled"),
+        "{err}"
+    );
+    assert!(tmp_is_empty(&root));
+    assert!(!exists(
+        &root.join("blobs/sha256").join(Digest::of(&big).hex())
+    ));
+    assert!(!exists(&layer_dir(&root, &big)));
+
+    // Cancelling is the store's, not the cache's: a new store pulls.
+    let (store, _) = open_store(&root, &l.root, Mode::Unprivileged, amd64());
+    store.ensure("x.io/a:v1", PullPolicy::Always, None).unwrap();
+    assert!(is_dir(&layer_dir(&root, &big)));
+}

@@ -946,6 +946,12 @@ impl RealExecutor {
             inner: Arc::clone(&self.inner),
         })
     }
+
+    /// Setting it abandons image pulls, in progress and later, so a
+    /// shutdown need not wait for a download to finish.
+    pub fn pull_cancel_flag(&self) -> Arc<std::sync::atomic::AtomicBool> {
+        self.inner.store.cancel_flag()
+    }
 }
 
 impl WorkloadExecutor for RealExecutor {

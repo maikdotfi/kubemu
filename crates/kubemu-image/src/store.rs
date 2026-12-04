@@ -15,6 +15,8 @@
 
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use kubemu_env::Env;
 use kubemu_env_real::fs;
@@ -41,6 +43,19 @@ pub struct OverlayStore {
     platform: Platform,
     env: Env,
     source: Box<dyn Source>,
+    cancelled: Arc<AtomicBool>,
+}
+
+/// Fails every read once its store's pulls are cancelled.
+struct Cancellable<'a, R>(R, &'a AtomicBool);
+
+impl<R: Read> Read for Cancellable<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.1.load(Ordering::Relaxed) {
+            return Err(io::Error::other("pull cancelled"));
+        }
+        self.0.read(buf)
+    }
 }
 
 impl std::fmt::Debug for OverlayStore {
@@ -75,6 +90,7 @@ impl OverlayStore {
             platform,
             env,
             source,
+            cancelled: Arc::default(),
         };
         for d in ["blobs/sha256", "layers/sha256", "refs", "tmp"] {
             let p = store.root.join(d);
@@ -115,6 +131,13 @@ impl OverlayStore {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Setting this flag abandons the store's pulls, in progress and later:
+    /// downloads and extractions fail at their next read and remove their
+    /// temporary files, so a shutdown need not wait for them.
+    pub fn cancel_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.cancelled)
     }
 
     /// A fresh empty directory under `tmp/`; the caller removes it.
@@ -203,7 +226,7 @@ impl OverlayStore {
             .with_temp(|p| fs::create_new(p, 0o644))
             .map_err(|e| store_err("tmp", e))?;
         let res = (|| {
-            let mut r = HashingReader::new(body.take(desc.size + 1));
+            let mut r = HashingReader::new(Cancellable(body, &self.cancelled).take(desc.size + 1));
             let n = io::copy(&mut r, &mut f)
                 .map_err(|e| Error::Pull(format!("{image}: blob {}: {e}", desc.digest)))?;
             let got = r.finish().map_err(|e| store_err(&desc.digest, e))?;
@@ -251,7 +274,7 @@ impl OverlayStore {
             .map_err(|e| store_err("tmp", e))?;
         let res = (|| {
             let f = fs::open(&blob).map_err(|e| store_err(&desc.digest, e))?;
-            let x = layer::extract(f, &tmp, self.mode)
+            let x = layer::extract(Cancellable(f, &self.cancelled), &tmp, self.mode)
                 .map_err(|e| Error::Pull(format!("{image}: layer {}: {e}", desc.digest)))?;
             if &x.diff_id != diff_id {
                 return Err(Error::Pull(format!(
