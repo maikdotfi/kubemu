@@ -126,17 +126,29 @@ impl Rtnl {
             .map(|l| l.index))
     }
 
-    fn new_link(&mut self, name: &str, info: Vec<LinkInfo>) -> io::Result<()> {
+    fn new_link(
+        &mut self,
+        name: &str,
+        info: Vec<LinkInfo>,
+        extra: Vec<LinkAttribute>,
+    ) -> io::Result<()> {
         let mut m = LinkMessage::default();
         m.attributes = vec![
             LinkAttribute::IfName(name.into()),
             LinkAttribute::LinkInfo(info),
         ];
+        m.attributes.extend(extra);
         self.change(RouteNetlinkMessage::NewLink(m), NLM_F_CREATE | NLM_F_EXCL)
     }
 
-    pub fn add_bridge(&mut self, name: &str) -> io::Result<u32> {
-        self.new_link(name, vec![LinkInfo::Kind(InfoKind::Bridge)])?;
+    /// Creates bridge `name` with the fixed MAC address `mac`, which it
+    /// keeps whatever ports join or leave it.
+    pub fn add_bridge(&mut self, name: &str, mac: [u8; 6]) -> io::Result<u32> {
+        self.new_link(
+            name,
+            vec![LinkInfo::Kind(InfoKind::Bridge)],
+            vec![LinkAttribute::Address(mac.to_vec())],
+        )?;
         self.link_index(name)?
             .ok_or_else(|| io::Error::other(format!("bridge {name} vanished")))
     }
@@ -155,6 +167,7 @@ impl Rtnl {
                 LinkInfo::Kind(InfoKind::Veth),
                 LinkInfo::Data(InfoData::Veth(InfoVeth::Peer(p))),
             ],
+            Vec::new(),
         )
     }
 

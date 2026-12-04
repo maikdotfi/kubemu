@@ -5,13 +5,17 @@
 
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use kubemu_env_real::netlink::Rtnl;
 use kubemu_env_real::{fs, linux};
 use libcontainer::container::Container;
 use libcontainer::container::builder::ContainerBuilder;
+use libcontainer::oci_spec::runtime::Spec;
 use libcontainer::syscall::syscall::SyscallType;
+use libcontainer::workload::default::DefaultExecutor;
+use libcontainer::workload::{Executor, ExecutorError, ExecutorValidationError};
 use serde_json::{Value, json};
 
 use crate::spec;
@@ -86,6 +90,34 @@ fn sandbox(r: &Value) -> Reply {
     }
     for d in r["dirs"].as_array().into_iter().flatten() {
         fs::create_dir_all(&path(d)).map_err(|e| err("volume directory", e))?;
+    }
+    // emptyDirs as the kubelet's: world-writable, and with an fsGroup
+    // group-owned with setgid (`SetVolumeOwnership`).
+    let fs_group = r["fsGroup"].as_u64().and_then(|g| u32::try_from(g).ok());
+    for d in r["emptyDirs"].as_array().into_iter().flatten() {
+        let d = path(d);
+        fs::create_dir_all(&d).map_err(|e| err("emptyDir", e))?;
+        let mode = match fs_group {
+            Some(g) => {
+                fs::lchown(&d, 0, g).map_err(|e| err("emptyDir fsGroup", e))?;
+                0o2777
+            }
+            None => 0o777,
+        };
+        fs::chmod(&d, mode).map_err(|e| err("emptyDir mode", e))?;
+    }
+    // Provisioned volumes as local-path-provisioner's: 0777 when created,
+    // then left to the workload.
+    for d in r["provisioned"].as_array().into_iter().flatten() {
+        let d = path(d);
+        if let Some(parent) = d.parent() {
+            fs::create_dir_all(parent).map_err(|e| err("volume root", e))?;
+        }
+        match fs::create_dir(&d, 0o777) {
+            Ok(()) => fs::chmod(&d, 0o777).map_err(|e| err("volume mode", e))?,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(err("volume directory", e)),
+        }
     }
     // Secret, ConfigMap, downward API and projected volumes: a tmpfs each,
     // as the kubelet's, filled by the executor (ADR 0020).
@@ -241,6 +273,7 @@ fn start(r: &Value) -> Reply {
     };
     let id = r["id"].as_str().unwrap_or("").to_owned();
     let (mut container, _) = ContainerBuilder::new(id, SyscallType::Linux)
+        .with_executor(Workload)
         .with_root_path(path(&r["root"]))
         .map_err(|e| err("container root", e))?
         .with_stdin(stdin)
@@ -300,6 +333,7 @@ fn exec(r: &Value) -> Reply {
     let null = || fs::open(Path::new("/dev/null")).map(OwnedFd::from);
     let id = r["id"].as_str().unwrap_or("").to_owned();
     let (pid, _) = ContainerBuilder::new(id, SyscallType::Linux)
+        .with_executor(Workload)
         .with_root_path(path(&r["root"]))
         .map_err(|e| err("container root", e))?
         .with_stdin(null().map_err(|e| err("/dev/null", e))?)
@@ -343,6 +377,7 @@ fn exec_stream(r: &Value) -> Reply {
     let (err_r, err_w) = linux::pipe().map_err(|e| err("pipe", e))?;
     let id = r["id"].as_str().unwrap_or("").to_owned();
     let (pid, _) = ContainerBuilder::new(id, SyscallType::Linux)
+        .with_executor(Workload)
         .with_root_path(path(&r["root"]))
         .map_err(|e| err("container root", e))?
         .with_stdin(in_r)
@@ -398,11 +433,20 @@ fn probe(r: &Value) -> Reply {
             )
         })
         .collect();
+    // HTTPS as the kubelet: no certificate verification, and no SNI for
+    // the IP address it dials.
+    let tls = (r["tls"] == true).then(|| {
+        (
+            Arc::clone(&NO_VERIFY_TLS),
+            rustls_pki_types::ServerName::IpAddress(addr.ip().into()),
+        )
+    });
     let code = kubemu_env_real::net::probe_http(
         addr,
         r["path"].as_str().unwrap_or("/"),
         &headers,
         timeout,
+        tls,
     )
     .map_err(|e| err("GET", e))?;
     Ok((json!(code), Vec::new()))
@@ -462,5 +506,210 @@ fn close(r: &Value) {
     // The bridge, any veth left and the nftables table (ADR 0003).
     if let Some(pid) = r["pid"].as_u64() {
         let _ = crate::network::remove_owned(pid as u32);
+    }
+}
+
+/// The kubelet's HTTPS probe client: `InsecureSkipVerify`, so any
+/// certificate is accepted, but handshake signatures are still checked.
+static NO_VERIFY_TLS: LazyLock<Arc<rustls::ClientConfig>> = LazyLock::new(|| {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let cfg = rustls::ClientConfig::builder_with_provider(Arc::clone(&provider))
+        .with_safe_default_protocol_versions()
+        .expect("ring supports the default protocol versions")
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(AnyCertificate(provider)))
+        .with_no_client_auth();
+    Arc::new(cfg)
+});
+
+#[derive(Debug)]
+struct AnyCertificate(Arc<rustls::crypto::CryptoProvider>);
+
+impl rustls::client::danger::ServerCertVerifier for AnyCertificate {
+    fn verify_server_cert(
+        &self,
+        _: &rustls_pki_types::CertificateDer<'_>,
+        _: &[rustls_pki_types::CertificateDer<'_>],
+        _: &rustls_pki_types::ServerName<'_>,
+        _: &[u8],
+        _: rustls_pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        Ok(rustls::client::danger::ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        msg: &[u8],
+        cert: &rustls_pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(
+            msg,
+            cert,
+            dss,
+            &self.0.signature_verification_algorithms,
+        )
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        msg: &[u8],
+        cert: &rustls_pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(
+            msg,
+            cert,
+            dss,
+            &self.0.signature_verification_algorithms,
+        )
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.0.signature_verification_algorithms.supported_schemes()
+    }
+}
+
+/// libcontainer's default executor with runc's executable check (ADR
+/// 0031). `DefaultExecutor::validate` wants the *others* execute bit,
+/// whoever runs the file, so a `0750` binary its non-root owner runs
+/// fails; runc looks the file up as Go's `exec.LookPath` does (a regular
+/// file with any execute bit) and leaves the rest to `execve` as the
+/// container's user.
+#[derive(Clone)]
+struct Workload;
+
+/// containerd's default `PATH`, for a process without one.
+const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
+impl Executor for Workload {
+    fn exec(&self, spec: &Spec) -> Result<(), ExecutorError> {
+        DefaultExecutor {}.exec(spec)
+    }
+
+    fn validate(&self, spec: &Spec) -> Result<(), ExecutorValidationError> {
+        let invalid = ExecutorValidationError::ArgValidationError;
+        let process = spec
+            .process()
+            .as_ref()
+            .ok_or_else(|| invalid("spec did not contain process".into()))?;
+        let Some(name) = process.args().as_ref().and_then(|a| a.first()) else {
+            return Ok(());
+        };
+        let path_var = process
+            .env()
+            .as_ref()
+            .and_then(|e| e.iter().find_map(|v| v.strip_prefix("PATH=")))
+            .unwrap_or(DEFAULT_PATH);
+        let candidates: Vec<PathBuf> = match name.contains('/') {
+            true => vec![PathBuf::from(name)],
+            false => path_var
+                .split(':')
+                .map(|d| Path::new(if d.is_empty() { "." } else { d }).join(name))
+                .collect(),
+        };
+        use std::os::unix::fs::PermissionsExt;
+        let executable = |p: &Path| {
+            std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        };
+        if candidates.iter().any(|p| executable(p)) {
+            return Ok(());
+        }
+        Err(invalid(match candidates.iter().any(|p| p.exists()) {
+            true => format!("exec: {name:?}: permission denied"),
+            false if name.contains('/') => format!("exec: {name:?}: no such file or directory"),
+            false => format!("exec: {name:?}: executable file not found in $PATH"),
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustls_pki_types::pem::PemObject;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// A server on loopback answering `GET /bad` with 503 and anything
+    /// else with 200, over TLS with a certificate no client trusts, or
+    /// over plain TCP.
+    fn server(tls: bool) -> u16 {
+        let crt = include_bytes!("ingress/testdata/a.crt");
+        let key = include_bytes!("ingress/testdata/a.key");
+        let cfg = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            rustls_pki_types::CertificateDer::pem_slice_iter(crt)
+                .map(Result::unwrap)
+                .collect(),
+            rustls_pki_types::PrivateKeyDer::from_pem_slice(key).unwrap(),
+        )
+        .unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(cfg));
+        let l = kubemu_env_real::net::bind_tcp("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let l = tokio::net::TcpListener::from_std(l.into_std()).unwrap();
+        tokio::spawn(async move {
+            while let Ok((s, _)) = l.accept().await {
+                let acceptor = acceptor.clone();
+                tokio::spawn(async move {
+                    async fn answer(mut s: impl AsyncReadExt + AsyncWriteExt + Unpin) {
+                        let mut req = Vec::new();
+                        let mut buf = [0u8; 1024];
+                        while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                            match s.read(&mut buf).await {
+                                Ok(0) | Err(_) => return,
+                                Ok(n) => req.extend_from_slice(&buf[..n]),
+                            }
+                        }
+                        let code = match req.starts_with(b"GET /bad ") {
+                            true => "503 Service Unavailable",
+                            false => "200 OK",
+                        };
+                        let resp = format!("HTTP/1.1 {code}\r\nContent-Length: 0\r\n\r\n");
+                        let _ = s.write_all(resp.as_bytes()).await;
+                        let _ = s.shutdown().await;
+                    }
+                    match tls {
+                        true => {
+                            if let Ok(t) = acceptor.accept(s).await {
+                                answer(t).await;
+                            }
+                        }
+                        false => answer(s).await,
+                    }
+                });
+            }
+        });
+        port
+    }
+
+    async fn probe(port: u16, path: &str, tls: bool) -> Value {
+        let req = json!({"op": "probe", "host": "127.0.0.1", "port": port, "path": path,
+                         "timeoutMs": 2000, "tls": tls});
+        let reply =
+            tokio::task::spawn_blocking(move || handle(req.to_string().as_bytes(), Vec::new()).0)
+                .await
+                .unwrap();
+        serde_json::from_slice(&reply).unwrap()
+    }
+
+    /// HTTPS probes as the kubelet's (ADR 0031): any certificate, the
+    /// status code decides; a server that does not speak TLS fails.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn https_probes_skip_verification() {
+        let https = server(true);
+        assert_eq!(probe(https, "/", true).await, json!({"ok": 200}));
+        assert_eq!(probe(https, "/bad", true).await, json!({"ok": 503}));
+        let http = server(false);
+        assert_eq!(probe(http, "/", false).await, json!({"ok": 200}));
+        let r = probe(http, "/", true).await;
+        assert!(
+            r["error"].as_str().is_some_and(|e| e.starts_with("GET: ")),
+            "{r}"
+        );
     }
 }

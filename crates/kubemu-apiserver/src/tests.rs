@@ -239,15 +239,22 @@ async fn serves_https_and_plain_http_on_one_port() {
 
 /// An HTTPS webhook server on loopback with its own CA (ADR 0028): answers
 /// each `AdmissionReview` with `respond(request)`, or never when `hang`.
-/// Returns its address and CA (PEM).
+/// Returns its address, CA and serving certificate (PEM).
 async fn webhook_server(
     seed: u64,
     respond: fn(&Value) -> Value,
     hang: bool,
-) -> (SocketAddr, String) {
+) -> (SocketAddr, String, String) {
     let (env, _) = kubemu_env_real::real_env(Some(seed));
     let pki = kubemu_api::pki::Pki::new(&env, "cluster.local", &["127.0.0.1".parse().unwrap()]);
     let serving = pki.serving().clone();
+    let leaf = kubemu_api::base64::encode(&serving.chain[0]);
+    let leaf = leaf
+        .as_bytes()
+        .chunks(64)
+        .map(|l| format!("{}\n", std::str::from_utf8(l).unwrap()))
+        .collect::<String>();
+    let leaf = format!("-----BEGIN CERTIFICATE-----\n{leaf}-----END CERTIFICATE-----\n");
     let key = rustls_pki_types::PrivateKeyDer::Pkcs8(serving.key.clone().into());
     let chain = serving.chain.iter().map(|c| c.clone().into()).collect();
     let cfg = rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(
@@ -301,7 +308,7 @@ async fn webhook_server(
             });
         }
     });
-    (addr, pki.ca_pem().to_owned())
+    (addr, pki.ca_pem().to_owned(), leaf)
 }
 
 fn webhook_call(addr: SocketAddr, ca: &str, timeout: Duration) -> kubemu_api::WebhookCall {
@@ -318,7 +325,7 @@ fn webhook_call(addr: SocketAddr, ca: &str, timeout: Duration) -> kubemu_api::We
 
 #[tokio::test]
 async fn webhooks_deny_through_the_shell_over_https() {
-    let (hook, hook_ca) = webhook_server(
+    let (hook, hook_ca, _) = webhook_server(
         2,
         |req| {
             let allowed = req["object"]["metadata"]["name"] != "bad";
@@ -361,7 +368,7 @@ async fn webhooks_deny_through_the_shell_over_https() {
 
 #[tokio::test]
 async fn webhook_calls_fail_on_a_wrong_ca_and_time_out() {
-    let (hook, ca) = webhook_server(3, |_| json!({"allowed": true}), false).await;
+    let (hook, ca, leaf) = webhook_server(3, |_| json!({"allowed": true}), false).await;
     let ok = webhook::call(&webhook_call(hook, &ca, Duration::from_secs(5))).await;
     let kubemu_api::CallResult::Response(body) = ok else {
         panic!("{ok:?}")
@@ -369,19 +376,44 @@ async fn webhook_calls_fail_on_a_wrong_ca_and_time_out() {
     let v: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(v["response"]["uid"], "u1");
 
-    let (_, other_ca) = webhook_server(4, |_| json!({"allowed": true}), false).await;
+    let (_, other_ca, other_leaf) = webhook_server(4, |_| json!({"allowed": true}), false).await;
     let wrong = webhook::call(&webhook_call(hook, &other_ca, Duration::from_secs(5))).await;
     let kubemu_api::CallResult::Failed(why) = wrong else {
         panic!("{wrong:?}")
     };
-    assert!(
-        why.starts_with(&format!(
-            "Post \"https://{hook}/v?timeout=1s\": tls: failed to verify certificate"
-        )),
-        "{why}"
+    assert_eq!(
+        why,
+        format!(
+            "Post \"https://{hook}/v?timeout=1s\": tls: failed to verify certificate: x509: certificate signed by unknown authority"
+        )
     );
 
-    let (hung, hung_ca) = webhook_server(5, |_| json!({"allowed": true}), true).await;
+    // Go's rule: the served leaf itself in caBundle is trusted (CloudNativePG
+    // injects its serving certificate, not its CA; ADR 0031)...
+    let own = webhook::call(&webhook_call(hook, &leaf, Duration::from_secs(5))).await;
+    assert!(
+        matches!(own, kubemu_api::CallResult::Response(_)),
+        "{own:?}"
+    );
+    // ...but only that exact certificate, and still for its names only.
+    let other = webhook::call(&webhook_call(hook, &other_leaf, Duration::from_secs(5))).await;
+    assert_eq!(
+        other,
+        kubemu_api::CallResult::Failed(format!(
+            "Post \"https://{hook}/v?timeout=1s\": tls: failed to verify certificate: x509: certificate signed by unknown authority"
+        ))
+    );
+    let mut renamed = webhook_call(hook, &leaf, Duration::from_secs(5));
+    renamed.server_name = "w.example.com".into();
+    let renamed = webhook::call(&renamed).await;
+    assert_eq!(
+        renamed,
+        kubemu_api::CallResult::Failed(format!(
+            "Post \"https://{hook}/v?timeout=1s\": tls: failed to verify certificate: x509: certificate is not valid for the server name"
+        ))
+    );
+
+    let (hung, hung_ca, _) = webhook_server(5, |_| json!({"allowed": true}), true).await;
     // The call's own 1 s deadline ends it, well before this bound.
     let slow = tokio::time::timeout(
         Duration::from_secs(3),

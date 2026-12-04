@@ -84,6 +84,9 @@ pub enum ContainerState {
         finished_at: MonoTime,
         exit_code: i64,
         reason: String,
+        /// Why it could not start (`StartError`), as the runtime said;
+        /// otherwise empty.
+        message: String,
     },
 }
 

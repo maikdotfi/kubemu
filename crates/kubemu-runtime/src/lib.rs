@@ -63,6 +63,9 @@ pub struct Config {
     /// `--state-dir`: images under `images/`, clusters under `clusters/`.
     pub state_dir: PathBuf,
     pub cluster: String,
+    /// The cluster's volume root (`--volume-dir`/`<cluster>`): `pvc-*`
+    /// directories under it are provisioned volumes (ADR 0018).
+    pub volume_root: PathBuf,
 }
 
 impl Config {
@@ -353,6 +356,7 @@ impl Inner {
             finished_at: now,
             exit_code: code,
             reason: if code == 0 { "Completed" } else { "Error" }.into(),
+            message: String::new(),
         };
         c.pidfd = None;
         // Attached clients see the output end once the log copiers finish.
@@ -584,6 +588,7 @@ impl Inner {
                         finished_at: now,
                         exit_code: 128,
                         reason: "StartError".into(),
+                        message: msg,
                     };
                 }
                 drop(s);
@@ -729,19 +734,15 @@ impl Inner {
         let req = if let Some(cmd) = handler["exec"]["command"].as_array() {
             json!({"op": "exec", "root": self.cfg.containers_dir(), "id": id, "args": cmd, "timeoutMs": ms})
         } else if let Some(h) = handler.get("httpGet") {
-            if h["scheme"]
+            let tls = h["scheme"]
                 .as_str()
-                .is_some_and(|s| s.eq_ignore_ascii_case("HTTPS"))
-            {
-                return HandlerOutcome::Failure(
-                    "HTTPS handlers are not supported by kubemu yet".into(),
-                );
-            }
+                .is_some_and(|s| s.eq_ignore_ascii_case("HTTPS"));
             let Some(port) = port(&h["port"], &spec) else {
                 return HandlerOutcome::Failure(format!("unknown port {}", h["port"]));
             };
             json!({"op": "probe", "netns": netns, "host": host_of(h),
-                   "port": port, "path": h["path"].as_str().unwrap_or("/"), "headers": h["httpHeaders"], "timeoutMs": ms})
+                   "port": port, "path": h["path"].as_str().unwrap_or("/"), "headers": h["httpHeaders"], "timeoutMs": ms,
+                   "tls": tls})
         } else if let Some(t) = handler.get("tcpSocket") {
             let Some(port) = port(&t["port"], &spec) else {
                 return HandlerOutcome::Failure(format!("unknown port {}", t["port"]));
@@ -809,6 +810,7 @@ fn never_started(now: MonoTime) -> ContainerState {
         finished_at: now,
         exit_code: 137,
         reason: "ContainerStatusUnknown".into(),
+        message: String::new(),
     }
 }
 
@@ -993,16 +995,27 @@ impl WorkloadExecutor for RealExecutor {
             .map(|n| dir.join("volumes").join(n))
             .collect();
         let names: Vec<String> = volumes.keys().cloned().collect();
-        let mut dirs = Vec::new();
+        // Created with the kubelet's modes (ADR 0031): emptyDirs 0777 (with
+        // an fsGroup, group-owned and setgid); provisioned volumes 0777 as
+        // local-path-provisioner makes them; other hostPaths 0755.
+        let (mut dirs, mut empty_dirs, mut provisioned) = (Vec::new(), Vec::new(), Vec::new());
         for v in pod["spec"]["volumes"].as_array().into_iter().flatten() {
             if v["emptyDir"].is_object() {
-                dirs.push(dir.join("volumes").join(v["name"].as_str().unwrap_or("")));
+                empty_dirs.push(dir.join("volumes").join(v["name"].as_str().unwrap_or("")));
             } else if v["hostPath"]["type"] == "DirectoryOrCreate"
                 && let Some(p) = v["hostPath"]["path"].as_str()
             {
-                dirs.push(PathBuf::from(p));
+                let p = PathBuf::from(p);
+                let is_provisioned = p.parent() == Some(self.inner.cfg.volume_root.as_path())
+                    && p.file_name()
+                        .is_some_and(|n| n.to_string_lossy().starts_with("pvc-"));
+                match is_provisioned {
+                    true => provisioned.push(p),
+                    false => dirs.push(p),
+                }
             }
         }
+        let fs_group = pod["spec"]["securityContext"]["fsGroup"].as_u64();
         let resolv =
             kubemu_net::dns::pod_resolv_conf(pod, net.gateway, &net.domain, &net.host_resolv);
         let link = veth.map(|v| {
@@ -1010,7 +1023,8 @@ impl WorkloadExecutor for RealExecutor {
                    "prefix": net.cluster.pod_cidr.prefix()})
         });
         let req = json!({"op": "sandbox", "dir": dir, "hostname": spec::hostname(pod), "ip": ip,
-                         "dirs": dirs, "tmpfs": tmpfs, "resolv": resolv, "network": link});
+                         "dirs": dirs, "emptyDirs": empty_dirs, "provisioned": provisioned,
+                         "fsGroup": fs_group, "tmpfs": tmpfs, "resolv": resolv, "network": link});
         let inner = Arc::clone(inner);
         self.rt.spawn(async move {
             let mut r = inner.call(req).await.map(|_| ());

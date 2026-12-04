@@ -7,7 +7,9 @@
 # Checks: a run-to-completion pod goes Running, Ready (exec probe), then
 # Succeeded with its output in a CRI log; a failing one reports its exit
 # code; a server pod gets Ready through httpGet and tcpSocket probes and
-# shares an emptyDir; deleting a pod whose container ignores SIGTERM kills
+# shares an emptyDir; a non-root pod with an fsGroup writes its emptyDir
+# and PVC and runs a 0750 binary it installed, and a missing executable's
+# StartError says why in terminated.message (ADR 0031); deleting a pod whose container ignores SIGTERM kills
 # it after the grace period; RuntimeDefault seccomp runs with a
 # SeccompNotApplied warning (ADR 0029); unsupported fields fail with
 # CreateContainerConfigError; kubectl logs (-f, --previous, --tail), exec,
@@ -165,6 +167,38 @@ spec:
     volumeMounts: [{name: scratch, mountPath: /data}]
 ---
 apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: nonroot}
+spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Mi}}}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: nonroot}
+spec:
+  restartPolicy: Never
+  securityContext: {runAsUser: 26, runAsGroup: 26, fsGroup: 26, runAsNonRoot: true}
+  volumes:
+  - {name: scratch, emptyDir: {}}
+  - {name: data, persistentVolumeClaim: {claimName: nonroot}}
+  initContainers:
+  - name: install
+    image: $IMAGE
+    command: ["sh", "-c", "cp /bin/busybox /scratch/sh && chmod 0750 /scratch/sh"]
+    volumeMounts: [{name: scratch, mountPath: /scratch}]
+  containers:
+  - name: main
+    image: $IMAGE
+    command: ["/scratch/sh", "-c", "echo pg > /data/PG_VERSION && stat -c '%a %u:%g' /scratch /scratch/sh && echo ran"]
+    volumeMounts: [{name: scratch, mountPath: /scratch}, {name: data, mountPath: /data}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: missing}
+spec:
+  restartPolicy: Never
+  containers: [{name: main, image: $IMAGE, command: ["/nope"]}]
+---
+apiVersion: v1
 kind: Pod
 metadata: {name: unsupported}
 spec:
@@ -259,6 +293,15 @@ grep -Eq '^[0-9T:.-]+Z stderr F bye$' <<<"$logs" || fail "stderr in the CRI log:
 
 wait_for 30 "fail Failed" is fail '{.status.phase}' Failed
 expect "$(jp fail '{.status.containerStatuses[0].state.terminated.exitCode}')" 3 "fail exit code"
+
+# A non-root pod writes its emptyDir and PVC and runs a 0750 binary it
+# installed (ADR 0031, as CloudNativePG's instances do).
+wait_for 60 "nonroot Succeeded" is nonroot '{.status.phase}' Succeeded
+nlog=$(k logs nonroot)
+expect "$nlog" "$(printf '2777 0:26\n750 26:26\nran')" "nonroot output"
+wait_for 30 "missing StartError" is missing '{.status.containerStatuses[0].state.terminated.reason}' StartError
+grep -q 'exec: "/nope": no such file or directory' <<<"$(jp missing '{.status.containerStatuses[0].state.terminated.message}')" ||
+  fail "missing's terminated.message: $(jp missing '{.status.containerStatuses[0].state.terminated}')"
 
 wait_for 30 "web Ready" is web '{.status.conditions[?(@.type=="Ready")].status}' True
 wait_for 10 "the emptyDir shared" grep -q shared "$state"/clusters/real/logs/default_web_*/stubborn/0.log
@@ -642,6 +685,7 @@ took=$(($(date +%s) - start))
 [ "$took" -ge 2 ] && [ "$took" -le 15 ] || fail "deleting web took ${took}s, want about the 3 s grace"
 
 k delete pod --all --wait=true --timeout=30s >/dev/null
+k delete pvc nonroot --wait=true --timeout=30s >/dev/null
 # Sandboxes are removed in the background once their containers are reaped.
 no_pod_dirs() { [ -z "$(ls "$state/clusters/real/pods")" ]; }
 no_mounts() { ! grep -q " $state" /proc/self/mountinfo; }

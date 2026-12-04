@@ -237,16 +237,40 @@ pub mod net {
 
     /// An HTTP probe: `GET path` with `headers` (a `Host` among them
     /// replaces the default), all within `timeout`; returns the status code.
+    /// With `tls`, over TLS with that client configuration and server name
+    /// (HTTPS probes; the kubelet does not verify the certificate, so the
+    /// caller's configuration doesn't either).
+    #[cfg(feature = "zygote")]
     pub fn probe_http(
         addr: std::net::SocketAddr,
         path: &str,
         headers: &[(String, String)],
         timeout: std::time::Duration,
+        tls: Option<(
+            std::sync::Arc<rustls::ClientConfig>,
+            rustls::pki_types::ServerName<'static>,
+        )>,
     ) -> std::io::Result<u16> {
-        use std::io::{Read, Write};
-        let mut s = std::net::TcpStream::connect_timeout(&addr, timeout)?;
+        let s = std::net::TcpStream::connect_timeout(&addr, timeout)?;
         s.set_read_timeout(Some(timeout))?;
         s.set_write_timeout(Some(timeout))?;
+        match tls {
+            None => http_status(s, addr, path, headers),
+            Some((cfg, name)) => {
+                let conn =
+                    rustls::ClientConnection::new(cfg, name).map_err(std::io::Error::other)?;
+                http_status(rustls::StreamOwned::new(conn, s), addr, path, headers)
+            }
+        }
+    }
+
+    #[cfg(feature = "zygote")]
+    fn http_status(
+        mut s: impl std::io::Read + std::io::Write,
+        addr: std::net::SocketAddr,
+        path: &str,
+        headers: &[(String, String)],
+    ) -> std::io::Result<u16> {
         let mut req = format!("GET {path} HTTP/1.1\r\n");
         if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("host")) {
             req.push_str(&format!("Host: {addr}\r\n"));
@@ -262,6 +286,7 @@ pub mod net {
         }
         req.push_str("Connection: close\r\n\r\n");
         s.write_all(req.as_bytes())?;
+        s.flush()?;
         let mut head = [0u8; 12];
         s.read_exact(&mut head)?;
         std::str::from_utf8(&head[9..12])

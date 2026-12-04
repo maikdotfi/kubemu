@@ -274,11 +274,30 @@ fn up(o: Opts) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // Only the path: the executor creates each volume's directory when it
+    // mounts it (ADR 0018).
+    let volume_root = o
+        .volume_dir
+        .clone()
+        .unwrap_or_else(|| {
+            if real {
+                o.state_dir.join("volumes")
+            } else {
+                kubemu_env_real::fs::temp_dir()
+                    .join(format!("kubemu-volumes-{}", std::process::id()))
+            }
+        })
+        .join(&o.cluster);
+    if !volume_root.is_absolute() {
+        eprintln!("kubemu up: --volume-dir must be absolute\n{UP_USAGE}");
+        return ExitCode::from(2);
+    }
     // The real executor's checks and zygote come first: the zygote must be
     // forked while this process has one thread (ADR 0016).
     let runtime_cfg = kubemu_runtime::Config {
         state_dir: o.state_dir.clone(),
         cluster: o.cluster.clone(),
+        volume_root: volume_root.clone(),
     };
     let zygote = if real {
         if let Err(e) = kubemu_runtime::check_host(&runtime_cfg) {
@@ -322,24 +341,6 @@ fn up(o: Opts) -> ExitCode {
         }
     };
     let (env, seed) = kubemu_env_real::real_env(o.seed);
-    // Only the path: the executor creates each volume's directory when it
-    // mounts it (ADR 0018).
-    let volume_root = o
-        .volume_dir
-        .clone()
-        .unwrap_or_else(|| {
-            if real {
-                o.state_dir.join("volumes")
-            } else {
-                kubemu_env_real::fs::temp_dir()
-                    .join(format!("kubemu-volumes-{}", std::process::id()))
-            }
-        })
-        .join(&o.cluster);
-    if !volume_root.is_absolute() {
-        eprintln!("kubemu up: --volume-dir must be absolute\n{UP_USAGE}");
-        return ExitCode::from(2);
-    }
     // Pod networking (ADR 0003): this process's bridge, after a sweep of
     // dead kubemu processes' links; then cluster DNS and the Service proxy.
     let pod_net = if zygote.is_some() {

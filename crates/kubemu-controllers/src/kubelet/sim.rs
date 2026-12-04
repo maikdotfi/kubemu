@@ -97,6 +97,7 @@ impl SimContainer {
                 finished_at: at,
                 exit_code: code,
                 reason: if code == 0 { "Completed" } else { "Error" }.to_owned(),
+                message: String::new(),
             },
             _ if now < self.running_at => ContainerState::Waiting {
                 reason: "ContainerCreating".into(),

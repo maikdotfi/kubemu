@@ -16,6 +16,17 @@ pub fn bridge(pid: u32) -> String {
     format!("{PREFIX}{pid}")
 }
 
+/// The cluster bridge's MAC address for the pod CIDR it serves:
+/// `02:<network>:<prefix>`, locally administered and unicast. A bridge
+/// without one takes the lowest MAC among its ports, so it changes as pods
+/// come and go and pods' neighbour entries for the gateway go stale for
+/// tens of seconds (ADR 0031); fixed, as Docker and the CNI bridge plugin
+/// fix theirs. Two bridges on one host never share a pod CIDR.
+pub fn bridge_mac(pod_cidr: crate::Cidr) -> [u8; 6] {
+    let [a, b, c, d] = pod_cidr.network().octets();
+    [0x02, a, b, c, d, pod_cidr.prefix()]
+}
+
 /// The host end of process `pid`'s `n`th veth: `kmu<pid>v<n in base 36>`,
 /// with `n` wrapped to fit 15 bytes (36⁴ veths for a 7-digit PID).
 pub fn veth(pid: u32, n: u64) -> String {
@@ -77,6 +88,14 @@ fn base36(mut n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bridge_macs_are_local_unicast_and_per_cidr() {
+        let mac = |c: &str| bridge_mac(c.parse().unwrap());
+        assert_eq!(mac("10.84.0.0/16"), [0x02, 10, 84, 0, 0, 16]);
+        assert_ne!(mac("10.84.0.0/16"), mac("10.85.0.0/16"));
+        assert_ne!(mac("10.84.0.0/16"), mac("10.84.0.0/17"));
+    }
 
     #[test]
     fn names_fit_and_round_trip() {

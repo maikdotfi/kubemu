@@ -18,6 +18,7 @@ libc = { workspace = true, optional = true }
 netlink-packet-core = { workspace = true, optional = true }
 netlink-packet-route = { workspace = true, optional = true }
 netlink-sys = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
 
 [features]
 # Blocking HTTPS client for registry pulls (kubemu-image). Off by default so
@@ -26,7 +27,7 @@ http = ["dep:ureq"]
 # The zygote (ADR 0016): fork server, fd passing, reaper. Only the real
 # executor (kubemu-runtime) needs it.
 zygote = ["dep:libc", "rustix/net", "rustix/event", "rustix/thread", "rustix/system", "rustix/mount", "rustix/pipe",
-  "dep:netlink-packet-core", "dep:netlink-packet-route", "dep:netlink-sys"]
+  "dep:netlink-packet-core", "dep:netlink-packet-route", "dep:netlink-sys", "dep:rustls"]
 
 [dev-dependencies]
 libc.workspace = true

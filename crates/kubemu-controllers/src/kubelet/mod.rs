@@ -536,6 +536,7 @@ impl Round<'_> {
             finished_at,
             exit_code,
             reason,
+            message,
         } = state
         else {
             return json!({"exitCode": 255, "reason": "Unknown", "containerID": format!("kubemu://{id}")});
@@ -548,6 +549,9 @@ impl Round<'_> {
         });
         if let Some(s) = started_at {
             t["startedAt"] = json!(self.wall(*s));
+        }
+        if !message.is_empty() {
+            t["message"] = json!(message);
         }
         t
     }

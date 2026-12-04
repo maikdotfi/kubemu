@@ -131,7 +131,9 @@ pub fn setup(candidates: &[ClusterNetwork], domain: &str) -> Result<Network, Str
     };
     let bridge = links::bridge(pid);
     let gateway = cluster.pod_cidr.first_host();
-    let bridge_index = rtnl.add_bridge(&bridge).map_err(e("creating the bridge"))?;
+    let bridge_index = rtnl
+        .add_bridge(&bridge, links::bridge_mac(cluster.pod_cidr))
+        .map_err(e("creating the bridge"))?;
     rtnl.add_addr(bridge_index, gateway, cluster.pod_cidr.prefix())
         .map_err(e("addressing the bridge"))?;
     rtnl.set_up(bridge_index, None)
