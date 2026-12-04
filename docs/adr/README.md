@@ -32,3 +32,4 @@ The decisions in README §14 are written here first. Copy `0000-template.md`, ta
 | [0026](0026-runtime-crd-schemas.md) | Runtime schemas and CEL for custom resources | Accepted |
 | [0027](0027-in-cluster-api-access.md) | In-cluster API access: per-cluster PKI in the core, TLS in the shell, signed tokens, allow-all authorization (amends 0011) | Accepted |
 | [0028](0028-admission-webhooks.md) | Admission webhooks: matching and a resumable pipeline in the core, HTTPS calls in the shell (amends 0011) | Accepted |
+| [0029](0029-runtime-default-seccomp-and-apiservices.md) | `RuntimeDefault` seccomp in real pods, and APIService objects stored but not aggregated (amends 0017) | Proposed |
