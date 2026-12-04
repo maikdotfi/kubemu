@@ -1,7 +1,7 @@
 
 2.0
 
-KubernetesunversionedBÙñ!Ó
+KubernetesunversionedBñ•"Ó
 /api/‰·
 coreget available API versions*getCoreAPIVersions2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJl
 Q
@@ -5147,6 +5147,374 @@ J-+
 ##/parameters/labelSelector-5Zw57w4CJ
 #/parameters/limit-1NfNmdNHJE
 CA"?path$name of the CustomResourceDefinition"name*stringòJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKñ
+/apis/apiregistration.k8s.io/ÙÒ
+apiregistrationget information of a group*getApiregistrationAPIGroup2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJi
+N
+200G
+E
+OK?
+=
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.APIGroup
+
+401
+
+UnauthorizedRhttps¶
+ /apis/apiregistration.k8s.io/v1/Å˛
+apiregistration_v1get available resources* getApiregistrationV1APIResources2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJp
+U
+200N
+L
+OKF
+D
+B#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.APIResourceList
+
+401
+
+UnauthorizedRhttpsô#
++/apis/apiregistration.k8s.io/v1/apiservicesÈ"
+apiregistration_v1(list or watch objects of kind APIService*listApiregistrationV1APIService2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JB" 
+#/parameters/continue-QfD61s0iB'%
+##/parameters/fieldSelector-xIcQKXFGB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCB
+#/parameters/watch-XNNPZGbKJ}
+b
+200[
+Y
+OKS
+Q
+O#/definitions/io.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIServiceList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+j`
+x-kubernetes-group-version-kind=;group: apiregistration.k8s.io
+kind: APIService
+version: v1
+"à
+apiregistration_v1create an APIService*!createApiregistrationV1APIService2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Ba
+_
+]bodybody *M
+K#/definitions/io.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIServiceBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†Jƒ
+^
+200W
+U
+OKO
+M
+K#/definitions/io.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIService
+c
+201\
+Z
+CreatedO
+M
+K#/definitions/io.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIService
+d
+202]
+[
+AcceptedO
+M
+K#/definitions/io.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIService
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+j`
+x-kubernetes-group-version-kind=;group: apiregistration.k8s.io
+kind: APIService
+version: v1
+*∆
+
+apiregistration_v1delete collection of APIService*+deleteApiregistrationV1CollectionAPIService2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQB" 
+#/parameters/continue-QfD61s0iBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B'%
+##/parameters/fieldSelector-xIcQKXFGB,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCJg
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj*
+x-kubernetes-actiondeletecollection
+j`
+x-kubernetes-group-version-kind=;group: apiregistration.k8s.io
+kind: APIService
+version: v1
+J 
+#/parameters/pretty-tJGM1-ngº,
+2/apis/apiregistration.k8s.io/v1/apiservices/{name}Ö,∑
+apiregistration_v1read the specified APIService*readApiregistrationV1APIService2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Jy
+^
+200W
+U
+OKO
+M
+K#/definitions/io.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIService
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+j`
+x-kubernetes-group-version-kind=;group: apiregistration.k8s.io
+kind: APIService
+version: v1
+Æ
+apiregistration_v1 replace the specified APIService*"replaceApiregistrationV1APIService2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Ba
+_
+]bodybody *M
+K#/definitions/io.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIServiceBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†Jﬁ
+^
+200W
+U
+OKO
+M
+K#/definitions/io.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIService
+c
+201\
+Z
+CreatedO
+M
+K#/definitions/io.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIService
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+j`
+x-kubernetes-group-version-kind=;group: apiregistration.k8s.io
+kind: APIService
+version: v1
+*ä
+apiregistration_v1delete an APIService*!deleteApiregistrationV1APIService2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOJª
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+R
+202K
+I
+Accepted=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj 
+x-kubernetes-action	delete
+j`
+x-kubernetes-group-version-kind=;group: apiregistration.k8s.io
+kind: APIService
+version: v1
+BØ
+apiregistration_v1)partially update the specified APIService* patchApiregistrationV1APIService2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJﬁ
+^
+200W
+U
+OKO
+M
+K#/definitions/io.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIService
+c
+201\
+Z
+CreatedO
+M
+K#/definitions/io.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIService
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+j`
+x-kubernetes-group-version-kind=;group: apiregistration.k8s.io
+kind: APIService
+version: v1
+J7
+53"1pathname of the APIService"name*stringòJ 
+#/parameters/pretty-tJGM1-ngÊ$
+9/apis/apiregistration.k8s.io/v1/apiservices/{name}/status®$«
+apiregistration_v1'read status of the specified APIService*%readApiregistrationV1APIServiceStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Jy
+^
+200W
+U
+OKO
+M
+K#/definitions/io.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIService
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+j`
+x-kubernetes-group-version-kind=;group: apiregistration.k8s.io
+kind: APIService
+version: v1
+æ
+apiregistration_v1*replace status of the specified APIService*(replaceApiregistrationV1APIServiceStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Ba
+_
+]bodybody *M
+K#/definitions/io.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIServiceBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†Jﬁ
+^
+200W
+U
+OKO
+M
+K#/definitions/io.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIService
+c
+201\
+Z
+CreatedO
+M
+K#/definitions/io.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIService
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+j`
+x-kubernetes-group-version-kind=;group: apiregistration.k8s.io
+kind: APIService
+version: v1
+Bø
+apiregistration_v13partially update status of the specified APIService*&patchApiregistrationV1APIServiceStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJﬁ
+^
+200W
+U
+OKO
+M
+K#/definitions/io.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIService
+c
+201\
+Z
+CreatedO
+M
+K#/definitions/io.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIService
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+j`
+x-kubernetes-group-version-kind=;group: apiregistration.k8s.io
+kind: APIService
+version: v1
+J7
+53"1pathname of the APIService"name*stringòJ 
+#/parameters/pretty-tJGM1-ngë	
+1/apis/apiregistration.k8s.io/v1/watch/apiservices€Ù
+apiregistration_v1vwatch individual changes to a list of APIService. deprecated: use the 'watch' parameter with a list operation instead.*$watchApiregistrationV1APIServiceList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+j`
+x-kubernetes-group-version-kind=;group: apiregistration.k8s.io
+kind: APIService
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKÖ
+
+8/apis/apiregistration.k8s.io/v1/watch/apiservices/{name}»	®
+apiregistration_v1±watch changes to an object of kind APIService. deprecated: use the 'watch' parameter with a list operation instead, filtered to a single item with the 'fieldSelector' parameter.* watchApiregistrationV1APIService2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionwatch
+j`
+x-kubernetes-group-version-kind=;group: apiregistration.k8s.io
+kind: APIService
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ7
+53"1pathname of the APIService"name*stringòJ 
 #/parameters/pretty-tJGM1-ngJ)'
 %#/parameters/resourceVersion-5WAnf1kxJ.,
 *#/parameters/resourceVersionMatch-t8XhRHeCJ+)
@@ -11867,7 +12235,7 @@ J-+
 '#/parameters/sendInitialEvents-rLXlEK_kJ'%
 ##/parameters/shardSelector-Kgyki_3_J(&
 $#/parameters/timeoutSeconds-yvYezaOCJ
-#/parameters/watch-XNNPZGbKJÑ†$
+#/parameters/watch-XNNPZGbKJÁÿ$
 ò
 2io.k8s.api.admissionregistration.v1.MatchCondition·"dMatchCondition represents a condition which must by fulfilled for a request to be sent to a webhook.önameö
 expression≤
@@ -21473,7 +21841,126 @@ So what happens? Decode first uses json or yaml to unmarshal the serialized data
 object
 ¬
 /io.k8s.apimachinery.pkg.util.intstr.IntOrStringéint-or-string"ÒIntOrString is a type that can hold an int32 or a string.  When used in JSON or YAML marshalling and unmarshalling, it produces or consumes the inner type.  This allows you to have, for example, a JSON field that can accept a name or number.≤
-stringRüz
+string
+®
+=io.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIServiceÊ
+"[APIService represents a server for a particular GroupVersion. Name must be "version.group".≤
+object ë	
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+“
+metadata≈
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"ÉStandard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
+¢
+specô
+O#/definitions/io.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIServiceSpec"FSpec contains information for locating and communicating with a server
+ó
+statuså
+Q#/definitions/io.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIServiceStatus"7Status contains derived information about an API server˙f
+x-kubernetes-group-version-kindCA- group: apiregistration.k8s.io
+  kind: APIService
+  version: v1
+
+ù
+Fio.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIServiceCondition“"NAPIServiceCondition describes the state of an APIService at a particular pointötypeöstatus≤
+object „
+ë
+lastTransitionTime{
+7#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Time"@Last time the condition transitioned from one status to another.
+X
+messageM"@Human-readable message indicating details about last transition.≤
+string
+^
+reasonT"GUnique, one-word, CamelCase reason for the condition's last transition.≤
+string
+Z
+statusP"CStatus is the status of the condition. Can be True, False, Unknown.≤
+string
+7
+type/""Type is the type of the condition.≤
+string
+Œ	
+Aio.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIServiceListà	"/APIServiceList is a list of APIService objects.öitems≤
+object ”
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+Ü
+items}"Items is the list of APIService≤
+array∫O
+M
+K#/definitions/io.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIService
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+ 
+metadataΩ
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"~Standard list metadata More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata˙j
+x-kubernetes-group-version-kindGE- group: apiregistration.k8s.io
+  kind: APIServiceList
+  version: v1
+
+î
+Aio.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIServiceSpecŒ"£APIServiceSpec contains information for locating and communicating with a server. Only https is supported, though you are able to disable certificate verification.ögroupPriorityMinimumöversionPriority≤
+object 
+Ï
+caBundleﬂbyte"•CABundle is a PEM encoded CA bundle which will be used to validate an API server's serving certificate. If unspecified, system trust roots on the apiserver are used.≤
+string˙#
+x-kubernetes-list-type	atomic
+
+C
+group:"-Group is the API group name this server hosts≤
+string
+±
+groupPriorityMinimumòint32"ÇGroupPriorityMinimum is the priority this group should have at least. Higher priority means that the group is preferred by clients over lower priority ones. Note that other versions of this group might specify even higher GroupPriorityMinimum values such that the whole group gets a higher priority. The primary sort is based on GroupPriorityMinimum, ordered highest number to lowest (20 before 10). The secondary sort is based on the alphabetical comparison of the name of the object.  (v1.bar before v1.foo) We'd recommend something like: *.k8s.io (except extensions) at 18000 and PaaSes (OpenShift, Deis) are recommended to be in the 2000s≤	
+integer
+Õ
+insecureSkipTLSVerify≥"§InsecureSkipTLSVerify disables TLS certificate verification when communicating with this server. This is strongly discouraged.  You should use the CABundle instead.≤	
+boolean
+Ù
+serviceË
+Q#/definitions/io.k8s.kube-aggregator.pkg.apis.apiregistration.v1.ServiceReference"íService is a reference to the service for this API server.  It must communicate on port 443. If the Service is nil, that means the handling for the API groupversion is handled locally on this server. The call will simply delegate to the normal handler chain to be fulfilled.
+X
+versionM"@Version is the API version this server hosts.  For example, "v1"≤
+string
+‰
+versionPriority–int32"∫VersionPriority controls the ordering of this API version inside of its group.  Must be greater than zero. The primary sort is based on VersionPriority, ordered highest to lowest (20 before 10). Since it's inside of a group, the number can be small, probably in the 10s. In case of equal version priorities, the version string will be used to compute the order inside a group. If the version string is "kube-like", it will sort above non "kube-like" version strings, which are ordered lexicographically. "Kube-like" versions start with a "v", then are followed by a number (the major version), then optionally the string "alpha" or "beta" and another number (the minor version). These are sorted first by GA > beta > alpha (where GA is a version with no suffix such as beta or alpha), and then by comparing major version, then minor version. An example sorted list of versions: v10, v2, v1, v11beta2, v10beta3, v3beta1, v12alpha1, v11alpha2, foo1, foo10.≤	
+integer
+ÿ
+Cio.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIServiceStatusê"AAPIServiceStatus contains derived information about an API server≤
+object æ
+ª
+
+conditions¨"$Current service state of apiService.≤
+array∫X
+V
+T#/definitions/io.k8s.kube-aggregator.pkg.apis.apiregistration.v1.APIServiceCondition˙'
+x-kubernetes-list-map-keys	- type
+˙ 
+x-kubernetes-list-typemap
+˙'
+x-kubernetes-patch-merge-keytype
+˙'
+x-kubernetes-patch-strategymerge
+
+“
+Cio.k8s.kube-aggregator.pkg.apis.apiregistration.v1.ServiceReferenceä";ServiceReference holds a reference to Service.legacy.k8s.io≤
+object æ
+4
+name,"Name is the name of the service≤
+string
+C
+	namespace6")Namespace is the namespace of the service≤
+string
+¿
+port∑int32"°If specified, the port on the service that hosting webhook. Default to 443 for backward compatibility. `port` should be a valid port number (1-65535, inclusive).≤	
+integerRüz
 …
 allowWatchBookmarks-HC2hJt-J®•¢query˜allowWatchBookmarks requests watch events with type "BOOKMARK". Servers that do not implement bookmarks may ignore this flag and bookmarks are sent at the server's discretion. Clients should not assume bookmarks are returned at any specific interval, nor may they assume the server will send any BOOKMARK event during a session. If this is not a watch, this field is ignored."allowWatchBookmarks2boolean†
 c

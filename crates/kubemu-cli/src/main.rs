@@ -513,6 +513,9 @@ fn up(o: Opts) -> ExitCode {
     eprintln!(
         "kubemu: WARNING: authorization is allow-all and requests without credentials are cluster-admin; ServiceAccount tokens are checked, RBAC objects are stored but not enforced, and the keys derive from the seed (ADR 0027)"
     );
+    eprintln!(
+        "kubemu: APIServices are stored but not aggregated: those naming a Service report Available False and get no requests proxied (ADR 0030)"
+    );
     if let Some(addr) = ingress_addr {
         eprintln!(
             "kubemu: ingress on {addr} (HTTP and HTTPS, IngressClass kubemu is the default; Ingresses of other classes are left to their controllers){}",

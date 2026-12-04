@@ -235,6 +235,17 @@ pub const SERVED: &[Served] = &[
         categories: &["api-extensions"],
         subresources: &[],
     },
+    // ADR 0030: stored, never aggregated; an availability controller
+    // sets the condition.
+    Served {
+        group: "apiregistration.k8s.io",
+        version: "v1",
+        kind: "APIService",
+        plural: "apiservices",
+        short_names: &[],
+        categories: &["api-extensions"],
+        subresources: &["status"],
+    },
     Served {
         group: "apiextensions.k8s.io",
         version: "v1",

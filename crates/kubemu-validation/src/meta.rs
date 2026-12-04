@@ -24,6 +24,7 @@ pub fn name_rule(group: &str, resource: &str) -> NameRule {
         ("", "services") => NameRule::Dns1123Label,
         ("apps", "statefulsets") => NameRule::Dns1123Label,
         ("rbac.authorization.k8s.io", _) => NameRule::PathSegment,
+        ("apiregistration.k8s.io", "apiservices") => NameRule::PathSegment,
         _ => NameRule::Dns1123Subdomain,
     }
 }

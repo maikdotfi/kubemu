@@ -157,6 +157,7 @@ fn validate_with(
         ("", "Pod" | "PersistentVolumeClaim" | "PersistentVolume")
             | ("storage.k8s.io", "StorageClass")
             | ("networking.k8s.io", _)
+            | ("apiregistration.k8s.io", _)
     );
     object_meta(r, obj, old.is_none() || revalidates, &mut c);
     let spec = obj.get("spec").and_then(Value::as_object);
@@ -181,6 +182,9 @@ fn validate_with(
         ("networking.k8s.io", kind) => crate::networking::validate(kind, obj, old, &mut c),
         ("admissionregistration.k8s.io", kind) => {
             crate::admission::validate(kind == "MutatingWebhookConfiguration", obj, old, &mut c)
+        }
+        ("apiregistration.k8s.io", "APIService") => {
+            crate::apiregistration::validate(obj, status, &mut c)
         }
         ("coordination.k8s.io" | "policy" | "rbac.authorization.k8s.io", kind) => {
             crate::policy::validate(kind, obj, old, status, &mut c)

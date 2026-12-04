@@ -42,6 +42,7 @@
 //!
 //! The scheduler lives in `kubemu-scheduler`.
 
+pub mod apiservice;
 pub mod bootstrap;
 pub mod cronjob;
 pub mod daemonset;
@@ -274,6 +275,7 @@ pub fn standard_with(
         Box::new(cronjob::CronJobController::new(env.clone())),
         Box::new(disruption::DisruptionController::new(env.clone())),
         Box::new(rbac::ClusterRoleAggregationController),
+        Box::new(apiservice::ApiServiceController::new(env.clone())),
     ]
 }
 

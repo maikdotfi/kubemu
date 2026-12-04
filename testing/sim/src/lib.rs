@@ -47,8 +47,9 @@
 //! available), every ReplicaSet controls exactly its replicas, and no pod
 //! made from a template is left without its controller, every
 //! PodDisruptionBudget's status is current, the `kubernetes` Service's
-//! endpoints point at the advertised address, and the aggregated
-//! ClusterRoles hold their parts. Throughout: tokens authenticate exactly
+//! endpoints point at the advertised address, the aggregated
+//! ClusterRoles hold their parts, and every APIService's `Available`
+//! condition matches its Service (ADR 0030). Throughout: tokens authenticate exactly
 //! while valid, evictions never take more disruptions than a budget
 //! allows, Lease writes from stale copies are refused, no write succeeds
 //! that a webhook denied or a `Fail` webhook failed on, a patch a
@@ -973,6 +974,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
             40..=41 => apply_client(&mut sim, c, ns),
             42..=43 => auth_client(&mut sim, c, ns),
             44..=45 => pdb_client(&mut sim, c, ns),
+            46..=47 if rng.chance(0.2) => apiservice_client(&mut sim, c, ns),
             46..=47 => lease_client(&mut sim, c, ns),
             48..=51 => webhook_client(&mut sim, c, ns),
             30..=33 => {
@@ -1432,6 +1434,31 @@ fn micro_time(sim: &Sim<'_>) -> String {
         s.trim_end_matches('Z'),
         (ns % 1_000_000_000) / 1000
     )
+}
+
+/// APIServices (ADR 0030) come and go, local or naming a Service in
+/// `ns` that may not exist; the settled check reads their conditions.
+fn apiservice_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
+    let coll = "/apis/apiregistration.k8s.io/v1/apiservices";
+    let group = sim.pick(&["local.example.com", "metrics.example.com"]);
+    let name = format!("v1.{group}");
+    if sim.rng.chance(0.3) {
+        let (s, _) = sim.call(
+            c,
+            HttpRequest::new("DELETE", &format!("{coll}/{name}")),
+            &[200, 404],
+        );
+        return format!("delete apiservice {name} -> {s}");
+    }
+    let mut spec = json!({"group": group, "version": "v1",
+        "groupPriorityMinimum": 100, "versionPriority": 10});
+    if group.starts_with("metrics") {
+        let svc = sim.pick(&["web", "missing"]);
+        spec["service"] = json!({"namespace": ns, "name": svc, "port": 80});
+    }
+    let body = json!({"metadata": {"name": name}, "spec": spec});
+    let (s, _) = sim.call(c, HttpRequest::new("POST", coll).json(&body), CREATE_OK);
+    format!("create apiservice {name} -> {s}")
 }
 
 /// Leader election as client-go's `LeaseLock` does it: three candidates
@@ -3055,6 +3082,34 @@ fn check_settled(sim: &mut Sim<'_>, c: &str) {
             bad.push(format!(
                 "pdb {ns}/{} has {healthy} healthy pods, {allowed} disruptions allowed: {st}",
                 object::name(b)
+            ));
+        }
+    }
+    // APIServices (ADR 0030): local ones available, the others not, saying
+    // ServiceNotFound exactly when their Service is missing.
+    for a in of(&all, "apiservices") {
+        let cond = a["status"]["conditions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|c| c["type"] == "Available");
+        let svc = &a["spec"]["service"];
+        let ok = match cond {
+            None => false,
+            Some(cond) if svc.is_null() => cond["status"] == "True" && cond["reason"] == "Local",
+            Some(cond) => {
+                let present = of(&all, "services").any(|s| {
+                    object::namespace(s) == svc["namespace"].as_str().unwrap_or("")
+                        && object::name(s) == svc["name"].as_str().unwrap_or("")
+                });
+                cond["status"] == "False" && (cond["reason"] == "ServiceNotFound") != present
+            }
+        };
+        if !ok {
+            bad.push(format!(
+                "apiservice {} has {}",
+                object::name(a),
+                a["status"]
             ));
         }
     }

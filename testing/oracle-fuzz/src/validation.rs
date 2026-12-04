@@ -318,6 +318,7 @@ pub(crate) fn stored_kind(g: &mut Gen) -> &'static kubemu_api_types::ResourceInf
             "admissionregistration.k8s.io",
             "validatingwebhookconfigurations",
         ),
+        ("apiregistration.k8s.io", "apiservices"),
     ]);
     kubemu_api_types::resource(group, "v1", plural).expect("served")
 }

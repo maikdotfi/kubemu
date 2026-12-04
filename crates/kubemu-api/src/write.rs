@@ -719,6 +719,7 @@ impl Api {
             services::begin_create(&mut obj, &net, &used, ctx.dry_run()?, rng.as_ref())?;
         }
         strategy::prepare_for_create(r, &mut obj);
+        strategy::mark_local_api_service(r, &mut obj, || meta::now_rfc3339(&self.env));
         self.admit_service_account(ctx, &mut obj)?;
         Ok(obj)
     }

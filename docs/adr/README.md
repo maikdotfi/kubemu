@@ -33,4 +33,4 @@ The decisions in README §14 are written here first. Copy `0000-template.md`, ta
 | [0027](0027-in-cluster-api-access.md) | In-cluster API access: per-cluster PKI in the core, TLS in the shell, signed tokens, allow-all authorization (amends 0011) | Accepted |
 | [0028](0028-admission-webhooks.md) | Admission webhooks: matching and a resumable pipeline in the core, HTTPS calls in the shell (amends 0011) | Accepted |
 | [0029](0029-runtime-default-seccomp.md) | `RuntimeDefault` seccomp is not applied, said loudly (amends 0017) | Accepted |
-| [0030](0030-apiservices-stored-not-aggregated.md) | APIService objects stored, not aggregated | Proposed |
+| [0030](0030-apiservices-stored-not-aggregated.md) | APIService objects stored, not aggregated | Accepted |

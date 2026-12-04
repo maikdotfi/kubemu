@@ -43,6 +43,7 @@ pub fn allow_unconditional_update(r: &ResourceDescriptor<'_>, custom: bool) -> b
         && !is(r, "coordination.k8s.io", "leases")
         && !is(r, "policy", "poddisruptionbudgets")
         && r.group != "admissionregistration.k8s.io"
+        && !is(r, "apiregistration.k8s.io", "apiservices")
 }
 
 /// Whether DELETE answers with the deleted object rather than a `Status`.
@@ -261,6 +262,25 @@ pub fn stamp_phase_transition(
     } else if new_t.is_none() || new_t == old_t {
         obj["status"][t] = json!(now);
     }
+}
+
+/// An APIService without a Service is `Local`: the strategy's
+/// `PrepareForCreate` marks it available (ADR 0030).
+pub fn mark_local_api_service(
+    r: &ResourceDescriptor<'_>,
+    obj: &mut Value,
+    now: impl FnOnce() -> String,
+) {
+    if !is(r, "apiregistration.k8s.io", "apiservices") || !obj["spec"]["service"].is_null() {
+        return;
+    }
+    obj["status"] = json!({"conditions": [{
+        "type": "Available",
+        "status": "True",
+        "lastTransitionTime": now(),
+        "reason": "Local",
+        "message": "Local APIServices are always available",
+    }]});
 }
 
 /// `generateSelectorIfNeeded`: unless `spec.manualSelector`, a Job's pods

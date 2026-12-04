@@ -34,6 +34,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	genericapirequest "k8s.io/apiserver/pkg/endpoints/request"
 	"k8s.io/apiserver/pkg/registry/rest"
+	aggregatorinstall "k8s.io/kube-aggregator/pkg/apis/apiregistration/install"
+	"k8s.io/kube-aggregator/pkg/registry/apiservice"
 	"k8s.io/kubernetes/pkg/api/legacyscheme"
 	"k8s.io/kubernetes/pkg/registry/admissionregistration/mutatingwebhookconfiguration"
 	"k8s.io/kubernetes/pkg/registry/admissionregistration/validatingwebhookconfiguration"
@@ -79,6 +81,9 @@ import (
 	_ "k8s.io/kubernetes/pkg/apis/storage/install"
 )
 
+// kube-aggregator's group lives outside k8s.io/kubernetes' scheme.
+func init() { aggregatorinstall.Install(legacyscheme.Scheme) }
+
 // strategy is what the apiserver's generic store calls on writes.
 type strategy interface {
 	rest.RESTCreateStrategy
@@ -118,6 +123,7 @@ var strategies = map[string]struct {
 	"policy/PodDisruptionBudget":                                  {"poddisruptionbudgets", poddisruptionbudget.Strategy},
 	"rbac.authorization.k8s.io/ClusterRole":                       {"clusterroles", clusterrole.Strategy},
 	"rbac.authorization.k8s.io/ClusterRoleBinding":                {"clusterrolebindings", clusterrolebinding.Strategy},
+	"apiregistration.k8s.io/APIService":                           {"apiservices", apiservice.NewStrategy(legacyscheme.Scheme).(strategy)},
 	"rbac.authorization.k8s.io/Role":                              {"roles", role.Strategy},
 	"rbac.authorization.k8s.io/RoleBinding":                       {"rolebindings", rolebinding.Strategy},
 }
@@ -125,7 +131,8 @@ var strategies = map[string]struct {
 // statusStrategies are the `/status` update strategies of the kinds the
 // fuzz sends status updates of.
 var statusStrategies = map[string]rest.RESTUpdateStrategy{
-	"networking.k8s.io/Ingress": ingress.StatusStrategy,
+	"networking.k8s.io/Ingress":         ingress.StatusStrategy,
+	"apiregistration.k8s.io/APIService": apiservice.NewStatusStrategy(legacyscheme.Scheme),
 }
 
 type quantityPayload struct {

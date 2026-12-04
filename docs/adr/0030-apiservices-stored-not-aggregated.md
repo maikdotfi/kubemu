@@ -1,6 +1,6 @@
 # 0030: APIService objects stored, not aggregated
 
-- Status: Proposed
+- Status: Accepted (signed off by the project owner, 2026-12-04)
 - Date: 2026-12-04
 
 ## Context
@@ -17,7 +17,7 @@ Constraints: loud deviations (§1.6); every new resource needs a corpus case (§
 2. **1 plus autoregistered `Local` APIServices** for every served group version, as kube-apiserver does. More faithful listings; a few dozen extra objects per cluster, and they must follow CRDs coming and going.
 3. **Configure the corpus around it** (cainjector's `--enable-apiservices-injectable=false` through the chart's `extraArgs`). Passes the test, but every user's cert-manager install would still fail with the chart's defaults.
 
-## Decision (proposed)
+## Decision
 
 **Option 1**: the smallest thing that serves the kind cainjector needs; option 2 can follow if a corpus case lists APIServices.
 

@@ -118,6 +118,7 @@ pub fn default(group: &str, kind: &str, obj: &mut Value) {
         ("admissionregistration.k8s.io", kind) => {
             crate::admission::default(kind == "MutatingWebhookConfiguration", m)
         }
+        ("apiregistration.k8s.io", "APIService") => crate::apiregistration::default(m),
         ("batch", "Job") => job(m),
         ("batch", "CronJob") => cron_job(m),
         // ConfigMap's `data = {}` is invisible in JSON (omitempty);
