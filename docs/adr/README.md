@@ -34,3 +34,4 @@ The decisions in README §14 are written here first. Copy `0000-template.md`, ta
 | [0028](0028-admission-webhooks.md) | Admission webhooks: matching and a resumable pipeline in the core, HTTPS calls in the shell (amends 0011) | Accepted |
 | [0029](0029-runtime-default-seccomp.md) | `RuntimeDefault` seccomp is not applied, said loudly (amends 0017) | Accepted |
 | [0030](0030-apiservices-stored-not-aggregated.md) | APIService objects stored, not aggregated | Accepted |
+| [0031](0031-cloudnative-pg-corpus.md) | CloudNativePG: HTTPS probes, a leaf in `caBundle`, volume permissions, the executable check, the bridge's MAC, and the corpus case | Proposed |
