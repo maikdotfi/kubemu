@@ -92,8 +92,21 @@ fn int(v: &Value) -> i64 {
 
 impl Api {
     pub(crate) fn evict(&mut self, ctx: &Ctx<'_>, req: &HttpRequest) -> ApiResult<HttpResponse> {
-        let name = ctx.name.clone().unwrap_or_default();
         let ev = body_value(req, "policy/v1", "Eviction")?;
+        // The Eviction itself goes to webhooks as a CREATE of
+        // pods/eviction; the delete it makes does not (ADR 0028).
+        let op = crate::webhook::Op {
+            kind: Some(("policy", "v1", "Eviction")),
+            ..crate::webhook::Op::write(ctx, "CREATE", "CreateOptions", None)?
+        };
+        let (ev, warnings) = self.admit_webhooks(ctx, &op, None, ev)?;
+        let mut resp = self.evict_admitted(ctx, ev)?;
+        resp.warnings.extend(warnings);
+        Ok(resp)
+    }
+
+    fn evict_admitted(&mut self, ctx: &Ctx<'_>, ev: Value) -> ApiResult<HttpResponse> {
+        let name = ctx.name.clone().unwrap_or_default();
         if ev["kind"].as_str().is_some_and(|k| k != "Eviction") {
             return Err(ApiError::bad_request(format!(
                 "not a Eviction object: {}",
@@ -151,6 +164,7 @@ impl Api {
             query: Query::parse(&dq),
             user_agent: ctx.user_agent.clone(),
             user: ctx.user.clone(),
+            webhooks: false,
         };
         let dry = pod_ctx.dry_run()?;
         let empty = Map::new();
@@ -313,6 +327,7 @@ impl Api {
             query: Query::default(),
             user_agent: ctx.user_agent.clone(),
             user: ctx.user.clone(),
+            webhooks: false,
         };
         let expected = o::resource_version(pdb).and_then(|s| s.parse().ok());
         self.put(

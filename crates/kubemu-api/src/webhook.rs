@@ -70,13 +70,25 @@ pub struct Pending {
 pub(crate) struct Continuation {
     /// The original request, re-routed on resume.
     pub req: HttpRequest,
-    pub update: bool,
-    /// For an update, the stored object's resourceVersion it started from.
+    /// The operation, `CREATE`, `UPDATE`, `DELETE` or `CONNECT`.
+    pub op: &'static str,
+    /// For an update or a delete, the stored object's resourceVersion it
+    /// started from.
     pub old_rv: Option<String>,
     pub obj: Value,
     pub warnings: Vec<String>,
     pub admission: Admission,
     pub answers: Vec<CallResult>,
+    /// A deletecollection's progress: the names still to delete (the
+    /// suspended one first) and what it deleted so far.
+    pub collection: Option<Collection>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Collection {
+    pub names: Vec<String>,
+    pub items: Vec<Value>,
+    pub warnings: Vec<String>,
 }
 
 /// Where a write is in webhook admission.
@@ -117,13 +129,48 @@ impl Hook {
     }
 }
 
-/// The operation of a write, with what upstream's attributes carry.
+/// The operation of a request, with what upstream's attributes carry.
 pub(crate) struct Op<'a> {
-    /// `CREATE` or `UPDATE`.
+    /// `CREATE`, `UPDATE`, `DELETE` or `CONNECT`.
     pub name: &'static str,
-    /// `CreateOptions`, `UpdateOptions` or `PatchOptions`.
-    pub options: &'static str,
+    /// The review's `options`: Create-, Update-, Patch- or DeleteOptions,
+    /// null for CONNECT.
+    pub options: Value,
     pub old: Option<&'a Value>,
+    /// The request's group, version and kind when its object is not the
+    /// resource's own: a subresource's (`Scale`, `Eviction`, `Binding`,
+    /// connect options). Patches to such objects are applied as they are,
+    /// without decoding and defaulting.
+    pub kind: Option<(&'static str, &'static str, &'static str)>,
+}
+
+impl<'a> Op<'a> {
+    /// A create, update or patch of the resource's own kind, with the
+    /// options upstream's handler passes (`kind` is `CreateOptions`,
+    /// `UpdateOptions` or `PatchOptions`).
+    pub fn write(
+        ctx: &Ctx<'_>,
+        name: &'static str,
+        kind: &str,
+        old: Option<&'a Value>,
+    ) -> ApiResult<Self> {
+        let mut options = json!({"kind": kind, "apiVersion": "meta.k8s.io/v1"});
+        if ctx.dry_run()? {
+            options["dryRun"] = json!(["All"]);
+        }
+        if let Some(m) = ctx.query.get("fieldManager").filter(|m| !m.is_empty()) {
+            options["fieldManager"] = json!(m);
+        }
+        if kind == "PatchOptions" && ctx.query.bool("force").unwrap_or(false) {
+            options["force"] = json!(true);
+        }
+        Ok(Self {
+            name,
+            options,
+            old,
+            kind: None,
+        })
+    }
 }
 
 /// Why a call is not an answer: `ErrCallingWebhook`'s reason.
@@ -220,6 +267,16 @@ fn rule_matches(rule: &Value, ctx: &Ctx<'_>, op: &str) -> bool {
         && resource
 }
 
+/// An object as the review carries it: a custom resource at the request's
+/// version; a subresource's object and a DELETE's null as they are.
+fn present(ctx: &Ctx<'_>, op: &Op<'_>, obj: &Value) -> Value {
+    if obj.is_null() || op.kind.is_some() {
+        obj.clone()
+    } else {
+        ctx.present(obj.clone())
+    }
+}
+
 /// A label selector against labels; an absent selector matches everything
 /// (configurations are stored with `{}` defaults).
 fn selects(sel: &Value, labels: Option<&Value>) -> bool {
@@ -293,7 +350,9 @@ impl Api {
         }
         adm.started = true;
         // Configurations never go to webhooks (circular), nor do reviews.
-        let exempt = ctx.r.group == GROUP || crate::is_virtual(ctx.r.group);
+        // Nor do the API server's own writes on behalf of a request (an
+        // eviction's delete, a Scale's update of its parent).
+        let exempt = ctx.r.group == GROUP || crate::is_virtual(ctx.r.group) || !ctx.webhooks;
         if !exempt {
             adm.mutating = self.hooks(ctx.cluster, "mutatingwebhookconfigurations")?;
             adm.validating = self.hooks(ctx.cluster, "validatingwebhookconfigurations")?;
@@ -326,7 +385,7 @@ impl Api {
             || selector_empty(&spec["namespaceSelector"])
         {
             true
-        } else if is_ns_resource && sub.is_empty() {
+        } else if is_ns_resource && sub.is_empty() && matches!(op.name, "CREATE" | "UPDATE") {
             selects(&spec["namespaceSelector"], o::labels(obj))
         } else {
             namespace = self.namespace_object(ctx, ns_name)?;
@@ -369,8 +428,8 @@ impl Api {
             namespace = self.namespace_object(ctx, ns_name)?;
         }
         let request = self.review_request(ctx, op, obj, "")["request"].take();
-        let object = ctx.present(obj.clone());
-        let old = op.old.map_or(Value::Null, |v| ctx.present(v.clone()));
+        let object = present(ctx, op, obj);
+        let old = op.old.map_or(Value::Null, |v| present(ctx, op, v));
         let ns_obj = namespace.unwrap_or(Value::Null);
         let vars = [
             ("object", &object),
@@ -392,9 +451,12 @@ impl Api {
         match errors.as_slice() {
             [] => Ok(true),
             _ if hook.ignore() => Ok(false),
-            [one] => Err(ApiError::forbidden(ctx.subject(o::name(obj)), one)),
+            [one] => Err(ApiError::forbidden(
+                ctx.subject(ctx.name.as_deref().unwrap_or(o::name(obj))),
+                one,
+            )),
             many => Err(ApiError::forbidden(
-                ctx.subject(o::name(obj)),
+                ctx.subject(ctx.name.as_deref().unwrap_or(o::name(obj))),
                 &format!("[{}]", many.join(", ")),
             )),
         }
@@ -403,7 +465,8 @@ impl Api {
     /// An `AdmissionReview` v1 for the write (`CreateV1AdmissionReview`).
     fn review_request(&self, ctx: &Ctx<'_>, op: &Op<'_>, obj: &Value, uid: &str) -> Value {
         let r = ctx.r;
-        let kind = json!({"group": r.group, "version": r.version, "kind": r.kind});
+        let (g, v, k) = op.kind.unwrap_or((r.group, r.version, r.kind));
+        let kind = json!({"group": g, "version": v, "kind": k});
         let resource = json!({"group": r.group, "version": r.version, "resource": r.plural});
         let u = &ctx.user;
         let mut user = json!({"username": u.name});
@@ -417,16 +480,6 @@ impl Api {
             user["extra"] = json!(u.extra);
         }
         let dry = ctx.dry_run().unwrap_or(false);
-        let mut options = json!({"kind": op.options, "apiVersion": "meta.k8s.io/v1"});
-        if dry {
-            options["dryRun"] = json!(["All"]);
-        }
-        if let Some(m) = ctx.query.get("fieldManager").filter(|m| !m.is_empty()) {
-            options["fieldManager"] = json!(m);
-        }
-        if op.options == "PatchOptions" && ctx.query.bool("force").unwrap_or(false) {
-            options["force"] = json!(true);
-        }
         let mut req = json!({
             "uid": uid,
             "kind": kind,
@@ -435,10 +488,10 @@ impl Api {
             "requestResource": resource,
             "operation": op.name,
             "userInfo": user,
-            "object": ctx.present(obj.clone()),
-            "oldObject": op.old.map_or(Value::Null, |v| ctx.present(v.clone())),
+            "object": present(ctx, op, obj),
+            "oldObject": op.old.map_or(Value::Null, |v| present(ctx, op, v)),
             "dryRun": dry,
-            "options": options,
+            "options": op.options,
         });
         if let Some(s) = ctx.subresource.as_deref().filter(|s| !s.is_empty()) {
             req["subResource"] = json!(s);
@@ -635,8 +688,8 @@ impl Api {
     fn mutating_answer(
         &self,
         ctx: &Ctx<'_>,
-        hook: &Hook,
-        uid: &str,
+        op: &Op<'_>,
+        (hook, uid): (&Hook, &str),
         answer: Result<CallResult, CallError>,
         obj: &mut Value,
         warnings: &mut Vec<String>,
@@ -674,19 +727,31 @@ impl Api {
         if patch.as_array().is_some_and(Vec::is_empty) {
             return Ok(false);
         }
+        // A DELETE has no object; CONNECT's options are not patched either
+        // (upstream decodes them into the resource's kind, §12.1).
+        if obj.is_null() || op.name == "CONNECT" {
+            return Err(internal(&format!(
+                "admission webhook {:?} attempted to modify the object, which is not supported for this operation",
+                hook.name()
+            )));
+        }
         if resp["patchType"] != "JSONPatch" {
             return call_err(format!(
                 "unsupported patch type {:?}",
                 resp["patchType"].as_str().unwrap_or("")
             ));
         }
-        let current = ctx.present(obj.clone());
+        let current = present(ctx, op, obj);
         let patched =
             kubemu_patch::json_patch(&current, &patch).map_err(|e| internal(&e.to_string()))?;
         // Re-decoded and defaulted, as upstream decodes the patched JSON.
-        let (patched, _) = self
-            .decode_object(ctx, patched)
-            .map_err(|e| internal(&e.message))?;
+        let patched = if op.kind.is_some() {
+            patched
+        } else {
+            self.decode_object(ctx, patched)
+                .map_err(|e| internal(&e.message))?
+                .0
+        };
         let changed = patched != *obj;
         *obj = patched;
         Ok(changed)
@@ -715,7 +780,8 @@ impl Api {
         loop {
             if let Some((i, uid, answer)) = pending.take() {
                 let hook = adm.mutating[i].clone();
-                let changed = self.mutating_answer(ctx, &hook, &uid, answer, obj, warnings)?;
+                let changed =
+                    self.mutating_answer(ctx, op, (&hook, &uid), answer, obj, warnings)?;
                 if changed {
                     adm.reinvoke.append(&mut adm.previously);
                     adm.should_reinvoke = true;
@@ -853,11 +919,53 @@ impl Api {
     /// as upstream's `GuaranteedUpdate` does on conflict).
     pub(crate) fn take_continuation(
         &mut self,
-        update: bool,
+        op: &str,
         old_rv: Option<&str>,
     ) -> Option<Continuation> {
         let c = self.resuming.take()?;
-        (c.update == update && c.old_rv.as_deref() == old_rv).then_some(*c)
+        (c.op == op && c.old_rv.as_deref() == old_rv).then_some(*c)
+    }
+
+    /// Webhook admission of a request whose object is not stored as it is
+    /// (a DELETE's null, CONNECT's options, a subresource's `Scale`,
+    /// `Eviction` or `Binding`): mutating then validating webhooks, as
+    /// upstream's handlers call them. Returns the (patched) object and the
+    /// webhooks' warnings, or suspends. `old_rv` identifies the stored
+    /// object a resumed request must still find.
+    pub(crate) fn admit_webhooks(
+        &mut self,
+        ctx: &Ctx<'_>,
+        op: &Op<'_>,
+        old_rv: Option<&str>,
+        obj: Value,
+    ) -> ApiResult<(Value, Vec<String>)> {
+        let (mut obj, mut warnings, mut adm, answers) =
+            match self.take_continuation(op.name, old_rv) {
+                Some(c) => (c.obj, c.warnings, c.admission, c.answers),
+                None => (obj, Vec::new(), Admission::default(), Vec::new()),
+            };
+        let mut answers = Some(answers);
+        let cont = |obj: Value, warnings: Vec<String>, admission: Admission| Continuation {
+            req: HttpRequest::default(),
+            op: op.name,
+            old_rv: old_rv.map(str::to_owned),
+            obj,
+            warnings,
+            admission,
+            answers: Vec::new(),
+            collection: None,
+        };
+        if !adm.mutated {
+            let a = answers.take().unwrap_or_default();
+            if let Some(calls) = self.mutate(ctx, &mut adm, op, &mut obj, &mut warnings, a)? {
+                return Err(self.suspend(ctx, calls, cont(obj, warnings, adm)));
+            }
+        }
+        let a = answers.take().unwrap_or_default();
+        if let Some(calls) = self.validate_hooks(ctx, &mut adm, op, &obj, &mut warnings, a)? {
+            return Err(self.suspend(ctx, calls, cont(obj, warnings, adm)));
+        }
+        Ok((obj, warnings))
     }
 
     /// Continues a write suspended for webhook calls, with their results in
@@ -1299,5 +1407,257 @@ mod tests {
         assert_eq!(resp.status, 201);
         assert_eq!(calls[0].address, format!("{ip}:443"));
         assert_eq!(calls[0].server_name, "hooks.default.svc");
+    }
+
+    fn send(api: &mut Api, method: &str, path: &str, body: Value) -> crate::HttpResponse {
+        let mut req = HttpRequest::new(method, path);
+        if !body.is_null() {
+            req = req.json(&body);
+        }
+        if method == "PATCH" {
+            req.content_type = Some("application/merge-patch+json".into());
+        }
+        api.handle("c", &req).response()
+    }
+
+    fn deny(call: &WebhookCall) -> CallResult {
+        answer(
+            call,
+            json!({"allowed": false, "status": {"code": 403, "message": "no"}}),
+        )
+    }
+
+    #[test]
+    fn deletes_go_to_webhooks_with_the_old_object_only() {
+        let mut api = api();
+        let rules = json!({"rules": [{"operations": ["DELETE"], "apiGroups": [""],
+            "apiVersions": ["v1"], "resources": ["configmaps"]}]});
+        configure(
+            &mut api,
+            MWC,
+            "m",
+            vec![hook("mut.example.com", rules.clone())],
+        );
+        configure(&mut api, VWC, "v", vec![hook("val.example.com", rules)]);
+        for n in ["one", "two", "three", "four"] {
+            assert_eq!(api.handle("c", &cm(n)).response().status, 201);
+        }
+
+        let req = HttpRequest::new("DELETE", &format!("{CMS}/one"))
+            .json(&json!({"propagationPolicy": "Background"}));
+        let (resp, calls) = drive(&mut api, &req, |_, c| match c.webhook.as_str() {
+            "val.example.com" => deny(c),
+            _ => allow(c),
+        });
+        assert_eq!(resp.status, 403, "{:?}", resp.value());
+        assert_eq!(
+            send(&mut api, "GET", &format!("{CMS}/one"), Value::Null).status,
+            200
+        );
+        let names: Vec<&str> = calls.iter().map(|c| c.webhook.as_str()).collect();
+        assert_eq!(names, ["mut.example.com", "val.example.com"]);
+        let r = &calls[1].review["request"];
+        assert_eq!(r["operation"], "DELETE");
+        assert_eq!(r["name"], "one");
+        assert_eq!(r["object"], Value::Null);
+        assert_eq!(r["oldObject"]["metadata"]["name"], "one");
+        assert_eq!(
+            r["options"],
+            json!({"kind": "DeleteOptions", "apiVersion": "meta.k8s.io/v1",
+                "propagationPolicy": "Background"})
+        );
+
+        // A mutating webhook has nothing to patch on a delete.
+        let req = HttpRequest::new("DELETE", &format!("{CMS}/one"));
+        let (resp, _) = drive(&mut api, &req, |_, c| {
+            patch(c, json!([{"op": "add", "path": "/data/x", "value": "1"}]))
+        });
+        assert_eq!(resp.status, 500);
+        assert_eq!(
+            resp.value().unwrap()["message"],
+            r#"Internal error occurred: admission webhook "mut.example.com" attempted to modify the object, which is not supported for this operation"#
+        );
+
+        // The object changes while the delete waits: admission starts over
+        // and validating webhooks see the new object.
+        let req = HttpRequest::new("DELETE", &format!("{CMS}/two"));
+        let mut changed = false;
+        let (resp, calls) = drive(&mut api, &req, |api, c| {
+            if !changed {
+                changed = true;
+                let r = send(
+                    api,
+                    "PATCH",
+                    &format!("{CMS}/two"),
+                    json!({"data": {"k": "new"}}),
+                );
+                assert_eq!(r.status, 200);
+            }
+            allow(c)
+        });
+        assert_eq!(resp.status, 200, "{:?}", resp.value());
+        let names: Vec<&str> = calls.iter().map(|c| c.webhook.as_str()).collect();
+        assert_eq!(
+            names,
+            ["mut.example.com", "mut.example.com", "val.example.com"]
+        );
+        assert_eq!(calls[2].review["request"]["oldObject"]["data"]["k"], "new");
+        assert_eq!(
+            send(&mut api, "GET", &format!("{CMS}/two"), Value::Null).status,
+            404
+        );
+
+        // A deletecollection admits each object once, across suspensions,
+        // with no name (upstream's attributes carry the collection's).
+        let req = HttpRequest::new("DELETE", CMS);
+        let (resp, calls) = drive(&mut api, &req, |_, c| match c.webhook.as_str() {
+            "val.example.com" => {
+                let warn = format!(
+                    "bye {}",
+                    c.review["request"]["oldObject"]["metadata"]["name"]
+                );
+                answer(c, json!({"allowed": true, "warnings": [warn]}))
+            }
+            _ => allow(c),
+        });
+        assert_eq!(resp.status, 200, "{:?}", resp.value());
+        let left = send(&mut api, "GET", CMS, Value::Null);
+        assert_eq!(left.value().unwrap()["items"], json!([]));
+        let seen: Vec<(String, String)> = calls
+            .iter()
+            .map(|c| {
+                assert!(c.review["request"].get("name").is_none());
+                let r = &c.review["request"]["oldObject"]["metadata"]["name"];
+                (c.webhook.clone(), r.as_str().unwrap().to_owned())
+            })
+            .collect();
+        let want: Vec<(String, String)> = ["four", "one", "three"]
+            .iter()
+            .flat_map(|n| {
+                [
+                    ("mut.example.com".to_owned(), (*n).to_owned()),
+                    ("val.example.com".to_owned(), (*n).to_owned()),
+                ]
+            })
+            .collect();
+        assert_eq!(seen, want);
+        assert_eq!(
+            resp.warnings,
+            ["bye \"four\"", "bye \"one\"", "bye \"three\""]
+        );
+    }
+
+    #[test]
+    fn subresources_and_connect_go_to_webhooks_as_their_own_kinds() {
+        let mut api = api();
+        let pods = "/api/v1/namespaces/default/pods";
+        let deps = "/apis/apps/v1/namespaces/default/deployments";
+        let pod = json!({"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "p"},
+            "spec": {"containers": [{"name": "c", "image": "i"}]}});
+        assert_eq!(send(&mut api, "POST", pods, pod).status, 201);
+        let dep = json!({"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "web"},
+            "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "web"}},
+                "template": {"metadata": {"labels": {"app": "web"}},
+                    "spec": {"containers": [{"name": "c", "image": "i"}]}}}});
+        assert_eq!(send(&mut api, "POST", deps, dep).status, 201);
+        configure(
+            &mut api,
+            MWC,
+            "m",
+            vec![
+                hook(
+                    "sub.example.com",
+                    json!({"rules": [{"operations": ["CREATE", "UPDATE", "CONNECT"],
+                        "apiGroups": ["", "apps"], "apiVersions": ["v1"],
+                        "resources": ["pods/eviction", "pods/binding", "pods/exec",
+                            "deployments/scale"]}]}),
+                ),
+                // The API server's own writes on their behalf skip webhooks.
+                hook(
+                    "parent.example.com",
+                    json!({"rules": [{"operations": ["*"], "apiGroups": ["", "apps"],
+                        "apiVersions": ["v1"], "resources": ["pods", "deployments"]}]}),
+                ),
+            ],
+        );
+
+        let req = HttpRequest::new("POST", &format!("{pods}/p/exec?command=ls&stdout=true"));
+        let (resp, calls) = drive(&mut api, &req, |_, c| deny(c));
+        assert_eq!(resp.status, 403);
+        let r = &calls[0].review["request"];
+        assert_eq!(
+            (&r["operation"], &r["kind"]["kind"], &r["subResource"]),
+            (&json!("CONNECT"), &json!("PodExecOptions"), &json!("exec"))
+        );
+        assert_eq!(
+            r["object"],
+            json!({"kind": "PodExecOptions", "apiVersion": "v1", "stdout": true, "command": ["ls"]})
+        );
+        assert_eq!(r["options"], Value::Null);
+
+        let binding = json!({"apiVersion": "v1", "kind": "Binding", "metadata": {"name": "p"},
+            "target": {"kind": "Node", "name": "n1"}});
+        let req = HttpRequest::new("POST", &format!("{pods}/p/binding")).json(&binding);
+        let (resp, calls) = drive(&mut api, &req, |_, c| {
+            // The webhook moves the pod to another node.
+            patch(
+                c,
+                json!([{"op": "replace", "path": "/target/name", "value": "n2"}]),
+            )
+        });
+        assert_eq!(resp.status, 201, "{:?}", resp.value());
+        let names: Vec<&str> = calls.iter().map(|c| c.webhook.as_str()).collect();
+        assert_eq!(names, ["sub.example.com"]);
+        assert_eq!(
+            calls[0].review["request"]["kind"],
+            json!({"group": "", "version": "v1", "kind": "Binding"})
+        );
+        let p = send(&mut api, "GET", &format!("{pods}/p"), Value::Null);
+        assert_eq!(p.value().unwrap()["spec"]["nodeName"], "n2");
+
+        let req = HttpRequest::new("PATCH", &format!("{deps}/web/scale"));
+        let mut req = req.json(&json!({"spec": {"replicas": 3}}));
+        req.content_type = Some("application/merge-patch+json".into());
+        let (resp, calls) = drive(&mut api, &req, |_, c| {
+            patch(
+                c,
+                json!([{"op": "replace", "path": "/spec/replicas", "value": 5}]),
+            )
+        });
+        assert_eq!(resp.status, 200, "{:?}", resp.value());
+        assert_eq!(resp.value().unwrap()["spec"]["replicas"], 5);
+        let names: Vec<&str> = calls.iter().map(|c| c.webhook.as_str()).collect();
+        assert_eq!(names, ["sub.example.com"]);
+        let r = &calls[0].review["request"];
+        assert_eq!(
+            r["kind"],
+            json!({"group": "autoscaling", "version": "v1", "kind": "Scale"})
+        );
+        assert_eq!(r["resource"]["resource"], "deployments");
+        assert_eq!(
+            (
+                &r["object"]["spec"]["replicas"],
+                &r["oldObject"]["spec"]["replicas"]
+            ),
+            (&json!(3), &json!(1))
+        );
+        let d = send(&mut api, "GET", &format!("{deps}/web"), Value::Null);
+        assert_eq!(d.value().unwrap()["spec"]["replicas"], 5);
+
+        let ev = json!({"apiVersion": "policy/v1", "kind": "Eviction", "metadata": {"name": "p"}});
+        let req = HttpRequest::new("POST", &format!("{pods}/p/eviction")).json(&ev);
+        let (resp, calls) = drive(&mut api, &req, |_, c| allow(c));
+        assert!(resp.status < 300, "{:?}", resp.value());
+        let names: Vec<&str> = calls.iter().map(|c| c.webhook.as_str()).collect();
+        assert_eq!(names, ["sub.example.com"]);
+        let r = &calls[0].review["request"];
+        assert_eq!(
+            r["kind"],
+            json!({"group": "policy", "version": "v1", "kind": "Eviction"})
+        );
+        assert_eq!(
+            (&r["operation"], &r["subResource"]),
+            (&json!("CREATE"), &json!("eviction"))
+        );
     }
 }

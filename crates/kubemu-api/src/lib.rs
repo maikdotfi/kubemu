@@ -124,6 +124,10 @@ pub(crate) struct Ctx<'a> {
     pub user_agent: Option<String>,
     /// Who sent it (ADR 0027).
     pub user: token::User,
+    /// Whether admission webhooks see it: false for the API server's own
+    /// writes (system objects, an eviction's delete, a Scale's update of
+    /// its parent), which upstream makes without admission (ADR 0028).
+    pub webhooks: bool,
 }
 
 impl Ctx<'_> {
@@ -320,6 +324,7 @@ impl Api {
             query: Query::default(),
             user_agent: Some(SYSTEM_USER_AGENT.to_owned()),
             user: token::User::admin(),
+            webhooks: false,
         };
         self.create(&ctx, &req).expect("system objects are valid");
     }
@@ -570,6 +575,7 @@ impl Api {
             query: Query::parse(&req.query),
             user_agent: req.user_agent.clone(),
             user,
+            webhooks: true,
         };
         let verb = match (req.method.as_str(), &ctx.name) {
             ("GET", _) if p.legacy_watch => "watch",
@@ -601,6 +607,24 @@ impl Api {
         }
         if ctx.subresource.as_deref() == Some("scale") {
             return self.scale(&ctx, verb, req).map(Reply::Response);
+        }
+        if let Some(sub) = ctx.subresource.as_deref().filter(|s| stream::is_connect(s)) {
+            // Before the connection is set up, as upstream's connect
+            // handler admits it (ADR 0028).
+            let kind = match sub {
+                "exec" => "PodExecOptions",
+                "attach" => "PodAttachOptions",
+                _ => "PodPortForwardOptions",
+            };
+            let op = webhook::Op {
+                name: "CONNECT",
+                options: Value::Null,
+                old: None,
+                kind: Some(("", "v1", kind)),
+            };
+            let opts = stream::connect_options(sub, &ctx.query)?;
+            // A stream has no headers to carry warnings (§12.1).
+            self.admit_webhooks(&ctx, &op, None, opts)?;
         }
         if ctx.subresource.as_deref().is_some_and(stream::is_stream) {
             return Ok(match self.stream(&ctx, req)? {

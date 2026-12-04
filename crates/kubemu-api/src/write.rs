@@ -482,6 +482,13 @@ impl Api {
                 vec![meta::required("target.name", "")],
             ));
         }
+        // The Binding goes to webhooks as a CREATE of pods/binding.
+        let op = webhook::Op {
+            kind: Some(("", "v1", "Binding")),
+            ..webhook::Op::write(ctx, "CREATE", "CreateOptions", None)?
+        };
+        let (b, warnings) = self.admit_webhooks(ctx, &op, None, b)?;
+        let node = b["target"]["name"].as_str().unwrap_or("").to_owned();
         let k = key(ctx.r, ctx.ns(), &name);
         let old = self
             .cluster(ctx.cluster)?
@@ -520,9 +527,12 @@ impl Api {
             let expected = o::resource_version(&old).and_then(|s| s.parse().ok());
             self.put(ctx, k, obj, expected, false)?;
         }
-        Ok(HttpResponse::json(
-            201,
-            json!({"kind": "Status", "apiVersion": "v1", "metadata": {}, "status": "Success", "code": 201}),
+        Ok(with_warnings(
+            HttpResponse::json(
+                201,
+                json!({"kind": "Status", "apiVersion": "v1", "metadata": {}, "status": "Success", "code": 201}),
+            ),
+            warnings,
         ))
     }
 
@@ -583,17 +593,15 @@ impl Api {
         fields: Fields,
     ) -> ApiResult<HttpResponse> {
         let r = ctx.r;
-        let op = webhook::Op {
-            name: "CREATE",
-            // Apply is the only create that brings its own managed fields.
-            options: if fields == Fields::Keep {
-                "PatchOptions"
-            } else {
-                "CreateOptions"
-            },
-            old: None,
+        // Apply is the only create that brings its own managed fields.
+        let options = if fields == Fields::Keep {
+            "PatchOptions"
+        } else {
+            "CreateOptions"
         };
-        let (mut obj, mut warnings, mut adm, answers) = match self.take_continuation(false, None) {
+        let op = webhook::Op::write(ctx, "CREATE", options, None)?;
+        let (mut obj, mut warnings, mut adm, answers) = match self.take_continuation("CREATE", None)
+        {
             Some(c) => (c.obj, c.warnings, c.admission, c.answers),
             None => (
                 self.admit_create(ctx, obj, fields)?,
@@ -607,12 +615,13 @@ impl Api {
         let cont = |obj: Value, warnings: Vec<String>, admission: webhook::Admission| {
             webhook::Continuation {
                 req: HttpRequest::default(),
-                update: false,
+                op: "CREATE",
                 old_rv: None,
                 obj,
                 warnings,
                 admission,
                 answers: Vec::new(),
+                collection: None,
             }
         };
         if !adm.mutated {
@@ -819,30 +828,28 @@ impl Api {
             self.field_manager(ctx)
                 .update(&old, &mut obj, &ctx.manager());
         }
-        let op = webhook::Op {
-            name: "UPDATE",
-            options: if patched_from.is_some() {
-                "PatchOptions"
-            } else {
-                "UpdateOptions"
-            },
-            old: Some(&old),
+        let options = if patched_from.is_some() {
+            "PatchOptions"
+        } else {
+            "UpdateOptions"
         };
+        let op = webhook::Op::write(ctx, "UPDATE", options, Some(&old))?;
         let mut adm = webhook::Admission::default();
         let mut answers = Vec::new();
-        if let Some(c) = self.take_continuation(true, Some(&old_rv)) {
+        if let Some(c) = self.take_continuation("UPDATE", Some(&old_rv)) {
             (obj, warnings, adm, answers) = (c.obj, c.warnings, c.admission, c.answers);
         }
         let mut answers = Some(answers);
         let cont = |obj: Value, warnings: Vec<String>, admission: webhook::Admission| {
             webhook::Continuation {
                 req: HttpRequest::default(),
-                update: true,
+                op: "UPDATE",
                 old_rv: Some(old_rv.clone()),
                 obj,
                 warnings,
                 admission,
                 answers: Vec::new(),
+                collection: None,
             }
         };
         if !adm.mutated {
@@ -1115,6 +1122,16 @@ impl Api {
                 "this namespace may not be deleted",
             ));
         }
+        // After the preconditions, as upstream's store calls its
+        // deleteValidation; mutating webhooks see no object to patch.
+        let op = webhook::Op {
+            name: "DELETE",
+            options: opts.review_options(ctx.dry_run()?),
+            old: Some(&old),
+            kind: None,
+        };
+        let old_rv = o::resource_version(&old).map(str::to_owned);
+        let (_, warnings) = self.admit_webhooks(ctx, &op, old_rv.as_deref(), Value::Null)?;
 
         let mut obj = (*old).clone();
         let mut fins = o::finalizers(&obj);
@@ -1150,7 +1167,7 @@ impl Api {
             } else {
                 status::success(ctx.subject(name), o::uid(&old))
             };
-            return Ok(HttpResponse::json(200, body));
+            return Ok(with_warnings(HttpResponse::json(200, body), warnings));
         }
 
         let now_secs = self.env.clock.wall().0 / 1_000_000_000;
@@ -1186,11 +1203,11 @@ impl Api {
             obj["status"]["phase"] = json!("Terminating");
         }
         if obj == *old || dry {
-            return Ok(HttpResponse::json(200, obj));
+            return Ok(with_warnings(HttpResponse::json(200, obj), warnings));
         }
         let expected = o::resource_version(&old).and_then(|s| s.parse().ok());
         let stored = self.put(ctx, k, obj, expected, false)?;
-        Ok(HttpResponse::json(200, stored))
+        Ok(with_warnings(HttpResponse::json(200, stored), warnings))
     }
 
     pub(crate) fn delete_collection(
@@ -1200,24 +1217,48 @@ impl Api {
     ) -> ApiResult<HttpResponse> {
         let opts = DeleteOptions::parse(ctx, req)?;
         let filter = Filter::parse(&ctx.query, ctx.r.group, ctx.r.plural)?;
-        let names: Vec<String> = self
-            .cluster(ctx.cluster)?
-            .list(&o::storage_resource(ctx.r), ctx.namespace.as_deref())
-            .0
-            .into_iter()
-            .filter(|(_, v)| filter.matches(&v.value))
-            .map(|(k, _)| k.name.clone())
-            .collect();
-        let mut items = Vec::new();
-        for n in names {
-            match self.delete_one(ctx, &n, &opts) {
-                Ok(r) => items.extend(r.value().filter(|v| v["kind"] == ctx.r.kind)),
+        // A resumed deletecollection carries on with the names it had left
+        // (ADR 0028); the suspended one's continuation is still there.
+        let resumed = self.resuming.as_mut().and_then(|c| c.collection.take());
+        let webhook::Collection {
+            names,
+            mut items,
+            mut warnings,
+        } = match resumed {
+            Some(c) => c,
+            None => webhook::Collection {
+                names: self
+                    .cluster(ctx.cluster)?
+                    .list(&o::storage_resource(ctx.r), ctx.namespace.as_deref())
+                    .0
+                    .into_iter()
+                    .filter(|(_, v)| filter.matches(&v.value))
+                    .map(|(k, _)| k.name.clone())
+                    .collect(),
+                ..webhook::Collection::default()
+            },
+        };
+        for (i, n) in names.iter().enumerate() {
+            match self.delete_one(ctx, n, &opts) {
+                Ok(mut r) => {
+                    warnings.append(&mut r.warnings);
+                    items.extend(r.value().filter(|v| v["kind"] == ctx.r.kind));
+                }
                 Err(e) if e.code == 404 => {}
-                Err(e) => return Err(e),
+                Err(e) => {
+                    if let Some(p) = self.suspended.as_mut() {
+                        p.cont.collection = Some(webhook::Collection {
+                            names: names[i..].to_vec(),
+                            items,
+                            warnings,
+                        });
+                    }
+                    return Err(e);
+                }
             }
         }
         let rv = self.cluster(ctx.cluster)?.resource_version();
-        Ok(HttpResponse::json(
+        let list = HttpResponse::json(
             200,
             json!({
                 "kind": format!("{}List", ctx.r.kind),
@@ -1225,7 +1266,8 @@ impl Api {
                 "metadata": {"resourceVersion": rv.to_string()},
                 "items": items.iter().map(o::as_list_item).collect::<Vec<_>>(),
             }),
-        ))
+        );
+        Ok(with_warnings(list, warnings))
     }
 }
 
@@ -1314,6 +1356,33 @@ impl DeleteOptions {
             ));
         }
         Ok(o)
+    }
+
+    /// The `DeleteOptions` a webhook's review carries.
+    fn review_options(&self, dry: bool) -> Value {
+        let mut v = json!({"kind": "DeleteOptions", "apiVersion": "meta.k8s.io/v1"});
+        if let Some(g) = self.grace_period {
+            v["gracePeriodSeconds"] = json!(g);
+        }
+        if let Some(p) = &self.propagation {
+            v["propagationPolicy"] = json!(p);
+        }
+        if let Some(o) = self.orphan_dependents {
+            v["orphanDependents"] = json!(o);
+        }
+        if self.uid.is_some() || self.resource_version.is_some() {
+            v["preconditions"] = json!({});
+            if let Some(u) = &self.uid {
+                v["preconditions"]["uid"] = json!(u);
+            }
+            if let Some(rv) = &self.resource_version {
+                v["preconditions"]["resourceVersion"] = json!(rv);
+            }
+        }
+        if dry {
+            v["dryRun"] = json!(["All"]);
+        }
+        v
     }
 
     /// The finalizer the requested propagation adds, if any.

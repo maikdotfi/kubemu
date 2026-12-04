@@ -198,6 +198,23 @@ impl Api {
             )?;
             fm.update(&old, &mut scale, &ctx.manager());
         }
+        // Webhooks see the Scale (UPDATE of `<resource>/scale`), not the
+        // parent the API server then updates (ADR 0028).
+        let op = crate::webhook::Op {
+            kind: Some(("autoscaling", "v1", "Scale")),
+            ..crate::webhook::Op::write(
+                ctx,
+                "UPDATE",
+                if verb == "update" {
+                    "UpdateOptions"
+                } else {
+                    "PatchOptions"
+                },
+                Some(&old),
+            )?
+        };
+        let old_rv = o::resource_version(&current).map(str::to_owned);
+        let (scale, warnings) = self.admit_webhooks(ctx, &op, old_rv.as_deref(), scale)?;
         let replicas = &scale["spec"]["replicas"];
         let n = match replicas {
             Value::Null => 0,
@@ -251,10 +268,13 @@ impl Api {
             query: ctx.query.clone(),
             user_agent: ctx.user_agent.clone(),
             user: ctx.user.clone(),
+            webhooks: false,
         };
         let resp = self.update_value(&main, obj, Vec::new(), None, Fields::Keep)?;
         let stored = resp.value().unwrap_or_default();
-        Ok(HttpResponse::json(200, to_scale(&stored, ctx.custom)?))
+        let mut resp = HttpResponse::json(200, to_scale(&stored, ctx.custom)?);
+        resp.warnings = warnings;
+        Ok(resp)
     }
 }
 

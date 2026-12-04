@@ -307,6 +307,57 @@ fn streams(q: &Query) -> ApiResult<StdStreams> {
     })
 }
 
+/// A CONNECT request's options object, as webhooks see it (ADR 0028):
+/// `PodExecOptions`, `PodAttachOptions` or `PodPortForwardOptions`.
+pub(crate) fn connect_options(sub: &str, q: &Query) -> ApiResult<Value> {
+    let kind = match sub {
+        "exec" => "PodExecOptions",
+        "attach" => "PodAttachOptions",
+        _ => "PodPortForwardOptions",
+    };
+    let mut v = serde_json::json!({"kind": kind, "apiVersion": "v1"});
+    if sub == "portforward" {
+        let ports: Vec<Value> = q
+            .all("ports")
+            .iter()
+            .flat_map(|p| p.split(','))
+            .map(|p| p.trim().parse::<i64>().map_or(Value::Null, Value::from))
+            .collect();
+        if !ports.is_empty() {
+            v["ports"] = Value::Array(ports);
+        }
+        return Ok(v);
+    }
+    let s = streams(q)?;
+    for (k, on) in [
+        ("stdin", s.stdin),
+        ("stdout", s.stdout),
+        ("stderr", s.stderr),
+        ("tty", q.bool("tty")?),
+    ] {
+        if on {
+            v[k] = Value::Bool(true);
+        }
+    }
+    if let Some(c) = q.get("container").filter(|c| !c.is_empty()) {
+        v["container"] = Value::from(c);
+    }
+    if sub == "exec" {
+        let command = q.all("command");
+        v["command"] = if command.is_empty() {
+            Value::Null
+        } else {
+            Value::from(command.to_vec())
+        };
+    }
+    Ok(v)
+}
+
+/// Whether `sub` is a CONNECT subresource.
+pub(crate) fn is_connect(sub: &str) -> bool {
+    CONNECT.contains(&sub)
+}
+
 impl Api {
     pub(crate) fn stream(&self, ctx: &Ctx<'_>, req: &HttpRequest) -> ApiResult<Resolved> {
         let sub = ctx.subresource.as_deref().unwrap_or("");

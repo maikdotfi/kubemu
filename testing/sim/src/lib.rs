@@ -24,6 +24,13 @@
 //!   cluster; PodDisruptionBudgets come and go over the Deployments' pods,
 //!   which are evicted at random; three leader-election candidates contend
 //!   for a Lease from stale copies (ADR 0027);
+//! - admission webhook configurations come and go, and simulated webhook
+//!   servers answer their calls at seeded odds: allow, deny, patch a
+//!   label, warn, time out, refuse the connection or answer malformed,
+//!   under `Fail` and `Ignore`; labelled ConfigMaps are created (some as
+//!   dry runs), updated while another client writes between a suspension
+//!   and its resume, patched, applied, deleted and deletecollected, and
+//!   controllers' suspended writes are resumed the same way (ADR 0028);
 //! - the built-in controllers (`kubemu-controllers`, `kubemu-scheduler`)
 //!   are actors too, stepped one at a time between client requests.
 //!
@@ -43,7 +50,11 @@
 //! endpoints point at the advertised address, and the aggregated
 //! ClusterRoles hold their parts. Throughout: tokens authenticate exactly
 //! while valid, evictions never take more disruptions than a budget
-//! allows, and Lease writes from stale copies are refused.
+//! allows, Lease writes from stale copies are refused, no write succeeds
+//! that a webhook denied or a `Fail` webhook failed on, a patch a
+//! mutating webhook returned is in the stored object and validating
+//! webhooks see it, no webhook runs more than twice for one object, and
+//! an update whose object moved while it waited re-ran admission.
 
 pub mod fixture;
 
@@ -242,9 +253,256 @@ struct Sim<'a> {
     leases: BTreeMap<(String, String, String), Value>,
 }
 
+/// What a request's simulated webhook servers did (ADR 0028), for its
+/// invariants.
+#[derive(Default)]
+struct HookLog {
+    /// Calls since admission last started over: (webhook, object name).
+    calls: Vec<(String, String)>,
+    /// A `Fail` webhook failed, or any webhook denied: the request must
+    /// fail.
+    decisive: Option<String>,
+    /// Labels mutating webhooks set since admission last started over.
+    patched: BTreeMap<String, String>,
+    /// The stored object moved while the request waited, so admission
+    /// started over; and the resourceVersion it moved to.
+    moved: Option<Value>,
+    /// Reviews made after it moved, and the last one's oldObject.
+    after_move: Vec<Value>,
+}
+
 impl Sim<'_> {
+    /// Sends `req` to its final reply, answering webhook calls with the
+    /// simulated servers. `interleave` is written between the first
+    /// suspension and its resume, as another client would.
+    fn drive(
+        &mut self,
+        cluster: &str,
+        req: &HttpRequest,
+        mut interleave: Option<HttpRequest>,
+    ) -> Reply {
+        let mut reply = self.api.handle(cluster, req);
+        let mut log = HookLog::default();
+        loop {
+            let Reply::Admission(p) = reply else {
+                if let Reply::Response(r) = &reply {
+                    self.check_hooks(cluster, req, &log, r);
+                }
+                return reply;
+            };
+            let answers = p.calls.iter().map(|c| self.serve(c, &mut log)).collect();
+            if let Some(other) = interleave.take() {
+                let rv = |sim: &mut Sim<'_>| {
+                    let get = HttpRequest::new("GET", &req.path);
+                    let v = sim.api.handle(cluster, &get).response().value();
+                    v.map(|v| v["metadata"]["resourceVersion"].clone())
+                };
+                let before = rv(self);
+                let s = self.drive(cluster, &other, None).status();
+                let after = rv(self);
+                let _ = writeln!(
+                    self.trace,
+                    "{} {cluster} interleaved write -> {s}",
+                    self.step
+                );
+                if after != before && before.is_some() {
+                    // The core starts admission over (GuaranteedUpdate).
+                    // The answers just served are dropped with it.
+                    log.calls.clear();
+                    log.patched.clear();
+                    log.decisive = None;
+                    log.moved = Some(after.unwrap_or(Value::Null));
+                }
+            }
+            reply = self.api.resume(p, answers);
+        }
+    }
+
+    /// A simulated webhook server's answer to `call`. Its name says its
+    /// `failurePolicy`; it allows, denies, patches a label of its own
+    /// (mutating ones, on CREATE and UPDATE), warns, times out, fails or
+    /// answers malformed, at seeded odds.
+    fn serve(
+        &mut self,
+        call: &kubemu_api::WebhookCall,
+        log: &mut HookLog,
+    ) -> kubemu_api::CallResult {
+        use kubemu_api::CallResult;
+        let r = &call.review["request"];
+        let op = r["operation"].as_str().unwrap_or("");
+        let hook = call.webhook.clone();
+        let fail = hook.contains("-fail.");
+        let mutating = hook.starts_with('m');
+        let object = r["oldObject"]["metadata"]["name"]
+            .as_str()
+            .or(r["name"].as_str())
+            .or(r["object"]["metadata"]["name"].as_str())
+            .unwrap_or("")
+            .to_owned();
+        if !mutating {
+            // Validating webhooks see the final mutated object.
+            for (k, v) in &log.patched {
+                if r["object"]["metadata"]["labels"][k] != v.as_str() {
+                    self.violations.push(format!(
+                        "step {}: {hook} saw {object} without {k}={v} a mutating webhook set",
+                        self.step
+                    ));
+                }
+            }
+        }
+        if log.moved.is_some() {
+            log.after_move.push(r["oldObject"].clone());
+        }
+        log.calls.push((hook.clone(), object));
+        let respond = |resp: Value| {
+            let mut resp = resp;
+            resp["uid"] = r["uid"].clone();
+            CallResult::Response(
+                json!({"apiVersion": "admission.k8s.io/v1", "kind": "AdmissionReview", "response": resp})
+                    .to_string()
+                    .into_bytes(),
+            )
+        };
+        let roll = self.rng.below(100);
+        let patchable =
+            mutating && matches!(op, "CREATE" | "UPDATE") && r["kind"]["kind"] == "ConfigMap";
+        let (what, answer) = match roll {
+            0..=5 => (
+                "deny",
+                respond(json!({"allowed": false,
+                "status": {"code": 403, "message": format!("{hook} says no")}})),
+            ),
+            6..=9 => (
+                "timeout",
+                CallResult::Failed(format!("Post {:?}: context deadline exceeded", call.url)),
+            ),
+            10..=12 => (
+                "refused",
+                CallResult::Failed(format!(
+                    "Post {:?}: dial tcp {}: connect: connection refused",
+                    call.url, call.address
+                )),
+            ),
+            13..=15 => (
+                "malformed",
+                if self.rng.chance(0.5) {
+                    CallResult::Response(b"<html>oops</html>".to_vec())
+                } else {
+                    let mut b = json!({"apiVersion": "admission.k8s.io/v1", "kind": "AdmissionReview",
+                    "response": {"uid": "not-the-uid", "allowed": true}});
+                    b["response"]["allowed"] = json!(true);
+                    CallResult::Response(b.to_string().into_bytes())
+                },
+            ),
+            16..=25 => (
+                "warn",
+                respond(json!({"allowed": true, "warnings": [format!("{hook} warns")]})),
+            ),
+            _ if patchable && roll < 75 => {
+                let key = format!("sim.kubemu.dev/{}", hook.split('.').next().unwrap_or(""));
+                let value = self.rng.below(1000).to_string();
+                let ops = json!([{"op": "add",
+                    "path": format!("/metadata/labels/{}", key.replace('~', "~0").replace('/', "~1")),
+                    "value": value}]);
+                log.patched.insert(key, value);
+                (
+                    "patch",
+                    respond(json!({"allowed": true, "patchType": "JSONPatch",
+                    "patch": kubemu_api::base64::encode(ops.to_string().as_bytes())})),
+                )
+            }
+            _ => ("allow", respond(json!({"allowed": true}))),
+        };
+        if what == "deny" || (fail && matches!(what, "timeout" | "refused" | "malformed")) {
+            log.decisive
+                .get_or_insert_with(|| format!("{hook} answered {what}"));
+        }
+        let _ = writeln!(
+            self.trace,
+            "{} hook {hook} {op} {} -> {what}",
+            self.step,
+            r["resource"]["resource"].as_str().unwrap_or("")
+        );
+        answer
+    }
+
+    /// ADR 0028's invariants for a request that reached its final reply.
+    fn check_hooks(
+        &mut self,
+        cluster: &str,
+        req: &HttpRequest,
+        log: &HookLog,
+        r: &kubemu_api::HttpResponse,
+    ) {
+        let ok = (200..300).contains(&r.status);
+        let what = format!("step {}: {cluster} {} {}", self.step, req.method, req.path);
+        if ok && let Some(d) = &log.decisive {
+            self.violations
+                .push(format!("{what} -> {} although {d}", r.status));
+        }
+        let mut counts: BTreeMap<&(String, String), usize> = BTreeMap::new();
+        for c in &log.calls {
+            *counts.entry(c).or_default() += 1;
+        }
+        if let Some((c, n)) = counts.into_iter().find(|(_, n)| *n > 2) {
+            self.violations
+                .push(format!("{what}: {} called {n} times for {}", c.0, c.1));
+        }
+        if !ok {
+            return;
+        }
+        if let Some(v) = r.value().filter(|v| v["kind"] == "ConfigMap") {
+            for (k, val) in &log.patched {
+                if v["metadata"]["labels"][k] != val.as_str() {
+                    self.violations.push(format!(
+                        "{what}: {k}={val} a mutating webhook set is missing"
+                    ));
+                }
+            }
+        }
+        if let Some(rv) = &log.moved {
+            match log.after_move.last() {
+                Some(old) if old["metadata"]["resourceVersion"] == *rv => {}
+                Some(old) => self.violations.push(format!(
+                    "{what}: resumed after a conflict but webhooks last saw rv {} (now {rv})",
+                    old["metadata"]["resourceVersion"]
+                )),
+                None => self.violations.push(format!(
+                    "{what}: resumed after a conflict without re-running admission"
+                )),
+            }
+        }
+    }
+
+    /// Carries out the controllers' writes that wait for webhooks, as the
+    /// shell's controller loop does.
+    fn drain_suspended(&mut self, m: &mut Manager) {
+        for _ in 0..8 {
+            let pending = m.take_suspended();
+            if pending.is_empty() {
+                return;
+            }
+            for s in pending {
+                let mut log = HookLog::default();
+                let answers = s
+                    .pending
+                    .calls
+                    .iter()
+                    .map(|c| self.serve(c, &mut log))
+                    .collect();
+                let ok = m.resume(&mut self.api, s, answers);
+                if ok && let Some(d) = &log.decisive {
+                    self.violations.push(format!(
+                        "step {}: a controller write succeeded although {d}",
+                        self.step
+                    ));
+                }
+            }
+        }
+    }
+
     fn call(&mut self, cluster: &str, req: HttpRequest, ok: &[u16]) -> (u16, Value) {
-        let resp = self.api.handle(cluster, &req).response();
+        let resp = self.drive(cluster, &req, None).response();
         let v = resp.value().unwrap_or(Value::Null);
         if !ok.contains(&resp.status) {
             self.violations.push(format!(
@@ -434,7 +692,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         let path = format!("{}/{name}", cms(ns));
         let faults_before = faults.injected().len();
 
-        let what = match rng.below(48) {
+        let what = match rng.below(52) {
             0..=4 => {
                 let mut body =
                     json!({"metadata": {"name": name}, "data": {"v": rng.next_u64().to_string()}});
@@ -716,10 +974,12 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
             42..=43 => auth_client(&mut sim, c, ns),
             44..=45 => pdb_client(&mut sim, c, ns),
             46..=47 => lease_client(&mut sim, c, ns),
+            48..=51 => webhook_client(&mut sim, c, ns),
             30..=33 => {
                 let m = managers.get_mut(c).expect("manager exists");
                 let i = rng.below(m.len() as u64) as usize;
                 let r = m.step_one(i, &mut sim.api, c);
+                sim.drain_suspended(m);
                 format!("controller {} -> {} requests", m.name(i), r.requests)
             }
             _ => {
@@ -749,6 +1009,8 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
     // virtual time jumping to their requeues, then check the end state.
     let names: Vec<String> = informers.keys().cloned().collect();
     for c in &names {
+        remove_webhooks(&mut sim, c);
+        sim.drain_suspended(managers.get_mut(c).expect("manager exists"));
         release_holds(&mut sim, c);
         suspend_cronjobs(&mut sim, c);
         let m = managers.get_mut(c).expect("manager exists");
@@ -1264,6 +1526,157 @@ fn lease_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
         );
     }
     format!("{me} {what} lease {ns}/leader -> {s}")
+}
+
+/// Webhook configurations the webhook client keeps: (path, name, kind).
+const HOOK_CONFIGS: [(&str, &str, &str); 3] = [
+    (
+        "mutatingwebhookconfigurations",
+        "sim-a",
+        "MutatingWebhookConfiguration",
+    ),
+    (
+        "mutatingwebhookconfigurations",
+        "sim-b",
+        "MutatingWebhookConfiguration",
+    ),
+    (
+        "validatingwebhookconfigurations",
+        "sim-v",
+        "ValidatingWebhookConfiguration",
+    ),
+];
+const HOOKED: &str = "sim.kubemu.dev/hooked";
+
+/// A webhook of configuration `cfg`, its policy in its name, on labelled
+/// ConfigMaps only, so other clients' expectations hold.
+fn sim_hook(sim: &Sim<'_>, cfg: &str, i: u64) -> Value {
+    let policy = sim.pick(&["Fail", "Ignore"]);
+    let prefix = if cfg == "sim-v" { "v" } else { "m" };
+    let mut h = json!({
+        "name": format!("{prefix}{}{i}-{}.sim.kubemu.dev", &cfg[4..], policy.to_lowercase()),
+        "clientConfig": {"url": format!("https://{cfg}.hooks.test:8443/{i}")},
+        "admissionReviewVersions": ["v1"],
+        "sideEffects": sim.pick(&["None", "NoneOnDryRun"]),
+        "failurePolicy": policy,
+        "objectSelector": {"matchLabels": {HOOKED: "true"}},
+        "rules": [{"operations": ["CREATE", "UPDATE", "DELETE"], "apiGroups": [""],
+            "apiVersions": ["v1"], "resources": ["configmaps"]}],
+    });
+    if prefix == "m" {
+        h["reinvocationPolicy"] = json!(sim.pick(&["Never", "IfNeeded"]));
+    }
+    h
+}
+
+/// Configures simulated admission webhooks and writes the ConfigMaps they
+/// see (ADR 0028): creates (some dry runs), updates that another client
+/// races between suspension and resume, patches, applies, deletes and
+/// deletecollections. [`Sim::drive`] answers and checks the calls.
+fn webhook_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
+    let coll = cms(ns);
+    let name = format!("hooked-{}", sim.rng.below(4));
+    let one = format!("{coll}/{name}");
+    // Webhooks may refuse (403) or fail (500, or 400 for a patch they broke).
+    const ANY: &[u16] = &[200, 201, 400, 403, 404, 409, 422, 500];
+    let mut roll = sim.rng.below(10);
+    if (4..=6).contains(&roll) && sim.call(c, HttpRequest::new("GET", &one), &[200, 404]).0 == 404 {
+        roll = 2;
+    }
+    match roll {
+        0 | 1 => {
+            let (path, cfg, kind) = HOOK_CONFIGS[sim.rng.below(3) as usize];
+            let p = format!("/apis/admissionregistration.k8s.io/v1/{path}");
+            let hooks: Vec<Value> = (0..1 + sim.rng.below(2))
+                .map(|i| sim_hook(sim, cfg, i))
+                .collect();
+            let body = json!({"apiVersion": "admissionregistration.k8s.io/v1", "kind": kind,
+                "metadata": {"name": cfg}, "webhooks": hooks});
+            let (s, _) = sim.call(c, HttpRequest::new("POST", &p).json(&body), &[201, 409]);
+            if s == 409 {
+                let (s, _) = sim.call(c, HttpRequest::new("DELETE", &format!("{p}/{cfg}")), &[200]);
+                return format!("delete webhooks {cfg} -> {s}");
+            }
+            format!("create webhooks {cfg} -> {s}")
+        }
+        2 | 3 => {
+            let body = json!({"metadata": {"name": name, "labels": {HOOKED: "true"}},
+                "data": {"v": sim.rng.below(100).to_string()}});
+            let dry = if sim.rng.chance(0.2) {
+                "?dryRun=All"
+            } else {
+                ""
+            };
+            let (s, _) = sim.call(
+                c,
+                HttpRequest::new("POST", &format!("{coll}{dry}")).json(&body),
+                ANY,
+            );
+            format!("hooked create {ns}/{name}{dry} -> {s}")
+        }
+        4 | 5 => {
+            let (s, mut obj) = sim.call(c, HttpRequest::new("GET", &one), &[200, 404]);
+            if s != 200 {
+                return format!("hooked update {ns}/{name} -> missing");
+            }
+            obj["data"] = json!({"v": sim.rng.below(100).to_string()});
+            // Unconditional, so a race restarts admission instead of
+            // conflicting.
+            obj["metadata"]
+                .as_object_mut()
+                .map(|m| m.remove("resourceVersion"));
+            let race = sim.rng.chance(0.5).then(|| {
+                HttpRequest::new("PATCH", &one)
+                    .json(&json!({"data": {"raced": sim.rng.below(100).to_string()}}))
+                    .with_content_type("application/merge-patch+json")
+            });
+            let resp = sim
+                .drive(c, &HttpRequest::new("PUT", &one).json(&obj), race)
+                .response();
+            if !ANY.contains(&resp.status) {
+                sim.violations.push(format!(
+                    "step {}: {c} hooked update {ns}/{name} -> {}",
+                    sim.step, resp.status
+                ));
+            }
+            format!("hooked update {ns}/{name} -> {}", resp.status)
+        }
+        6 => {
+            let req = HttpRequest::new("PATCH", &one)
+                .json(&json!({"data": {"p": sim.rng.below(100).to_string()}}))
+                .with_content_type("application/merge-patch+json");
+            let (s, _) = sim.call(c, req, ANY);
+            format!("hooked patch {ns}/{name} -> {s}")
+        }
+        7 => {
+            let body = json!({"apiVersion": "v1", "kind": "ConfigMap",
+                "metadata": {"name": name, "labels": {HOOKED: "true"}},
+                "data": {"a": sim.rng.below(100).to_string()}});
+            let req = HttpRequest::new("PATCH", &format!("{one}?fieldManager=hooks&force=true"))
+                .json(&body)
+                .with_content_type("application/apply-patch+yaml");
+            let (s, _) = sim.call(c, req, ANY);
+            format!("hooked apply {ns}/{name} -> {s}")
+        }
+        8 => {
+            let (s, _) = sim.call(c, HttpRequest::new("DELETE", &one), ANY);
+            format!("hooked delete {ns}/{name} -> {s}")
+        }
+        _ => {
+            let q = format!("{coll}?labelSelector={HOOKED}%3Dtrue");
+            let (s, _) = sim.call(c, HttpRequest::new("DELETE", &q), ANY);
+            format!("hooked deletecollection {ns} -> {s}")
+        }
+    }
+}
+
+/// Removes the webhook configurations once clients stop, so the cluster
+/// can settle.
+fn remove_webhooks(sim: &mut Sim<'_>, c: &str) {
+    for (path, cfg, _) in HOOK_CONFIGS {
+        let p = format!("/apis/admissionregistration.k8s.io/v1/{path}/{cfg}");
+        sim.call(c, HttpRequest::new("DELETE", &p), &[200, 404]);
+    }
 }
 
 /// Field managers that server-side apply (ADR 0025).
