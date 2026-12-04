@@ -291,7 +291,7 @@ Each is a deliberate deferral unless it says otherwise.
 
 **Admission webhooks** (ADR 0028, in progress)
 - Mutating webhooks on a create see the object after the strategy's preparation: name, UID, `creationTimestamp`, `generation` and a Service's cluster IPs are already set (upstream: before). Built-in mutating plugins are not re-run on reinvocation. A Service create resumed after a webhook does not recheck its cluster IP.
-- `matchPolicy: Equivalent` matches the request's own version only (no other served CRD version is tried). `authorizer` is not declared in matchConditions, so configurations using it are refused (the ADR said it would always allow; open question). matchConditions error texts are not checked against upstream.
+- `matchPolicy: Equivalent` matches the request's own version only (no other served CRD version is tried). `authorizer` checks in matchConditions always allow (authorization is allow-all, ADR 0027), so a condition such as a break-glass exemption evaluates as if every user were permitted. matchConditions error texts are not checked against upstream.
 - Denials keep a webhook's code and message; their `details`, and reasons outside metav1's, are dropped. `managedFields` a webhook breaks are not reset. Webhook URLs must name an IP (no resolver), and an empty `caBundle` fails verification (upstream: system roots). `AdmissionReview` v1beta1 is not spoken.
 
 **Validation and defaulting** (partial by design, ADR 0013)

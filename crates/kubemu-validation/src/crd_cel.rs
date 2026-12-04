@@ -223,9 +223,9 @@ impl Rule {
 
 /// A webhook's `matchConditions` expression (ADR 0028), checked in
 /// upstream's admission environment: `object`, `oldObject`, `request` and
-/// `namespaceObject`, all dynamically typed. `authorizer` and
-/// `authorizer.requestResource` are not declared, so an expression that
-/// uses them fails to compile and its configuration is refused.
+/// `namespaceObject`, all dynamically typed, and `authorizer` and
+/// `authorizer.requestResource`, whose checks always allow: authorization
+/// is allow-all (ADR 0027), which the compatibility report says.
 #[derive(Clone, Debug)]
 pub struct Condition {
     program: Program,
@@ -240,7 +240,9 @@ impl Condition {
             .into_iter()
             .fold(library::environment(), |env, name| {
                 env.with_variable(name, CelType::Dyn)
-            });
+            })
+            .with_variable("authorizer", library::authorizer_type())
+            .with_variable("authorizer.requestResource", library::resource_check_type());
         let ast = env
             .compile(source)
             .map_err(|e| format!("compilation failed: {e}"))?;
@@ -259,6 +261,8 @@ impl Condition {
         for (name, value) in vars {
             activation.insert(*name, binding(None, value));
         }
+        activation.insert("authorizer", library::authorizer());
+        activation.insert("authorizer.requestResource", library::request_resource());
         let meter = Meter {
             remaining: Cell::new(MATCH_CONDITIONS_BUDGET),
             sizes: RefCell::default(),
@@ -386,5 +390,30 @@ mod tests {
             rule.evaluate(s, &object, Some(&json!([3])), &mut 100),
             Ok(false)
         );
+    }
+
+    #[test]
+    fn match_condition_authorizer_always_allows() {
+        let vars: [(&str, &Json); 0] = [];
+        for (src, want) in [
+            // Upstream's break-glass example: never matches under allow-all.
+            (
+                "!authorizer.group('admissionregistration.k8s.io').resource('validatingwebhookconfigurations').name('w').check('breakglass').allowed()",
+                false,
+            ),
+            ("authorizer.requestResource.check('create').allowed()", true),
+            (
+                "authorizer.path('/healthz').check('get').reason() == ''",
+                true,
+            ),
+            (
+                "authorizer.serviceAccount('ns', 'sa').group('').resource('pods').namespace('ns').subresource('log').check('get').errored()",
+                false,
+            ),
+        ] {
+            let c = Condition::compile(src).unwrap_or_else(|e| panic!("{src}: {e}"));
+            assert_eq!(c.evaluate(&vars), Ok(want), "{src}");
+        }
+        assert!(Condition::compile("authorizer.check('get')").is_err());
     }
 }

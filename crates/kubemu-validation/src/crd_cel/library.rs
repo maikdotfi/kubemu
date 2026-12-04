@@ -12,8 +12,40 @@ use cel_core::{
 #[derive(Debug, Clone)]
 enum Object {
     Quantity(Quantity),
-    Url { url: url::Url, absolute_path: bool },
+    Url {
+        url: url::Url,
+        absolute_path: bool,
+    },
     Format(String),
+    /// `kubernetes.authorization.*` (ADR 0028): checks against kubemu's
+    /// allow-all authorization (ADR 0027), so every decision allows.
+    Authz(&'static str),
+}
+
+const AUTHORIZER: &str = "kubernetes.authorization.Authorizer";
+const PATH_CHECK: &str = "kubernetes.authorization.PathCheck";
+const GROUP_CHECK: &str = "kubernetes.authorization.GroupCheck";
+const RESOURCE_CHECK: &str = "kubernetes.authorization.ResourceCheck";
+const DECISION: &str = "kubernetes.authorization.Decision";
+
+/// The `authorizer` binding of webhook matchConditions.
+pub(super) fn authorizer() -> V {
+    value(Object::Authz(AUTHORIZER))
+}
+
+/// The `authorizer.requestResource` binding.
+pub(super) fn request_resource() -> V {
+    value(Object::Authz(RESOURCE_CHECK))
+}
+
+/// `kubernetes.authorization.Authorizer`'s type.
+pub(super) fn authorizer_type() -> T {
+    T::message(AUTHORIZER)
+}
+
+/// `kubernetes.authorization.ResourceCheck`'s type.
+pub(super) fn resource_check_type() -> T {
+    T::message(RESOURCE_CHECK)
 }
 
 impl MessageValue for Object {
@@ -22,6 +54,7 @@ impl MessageValue for Object {
             Self::Quantity(_) => "kubernetes.Quantity",
             Self::Url { .. } => "kubernetes.URL",
             Self::Format(_) => "kubernetes.NamedFormat",
+            Self::Authz(t) => t,
         }
     }
     fn eq_message(&self, other: &dyn MessageValue) -> bool {
@@ -38,6 +71,7 @@ impl MessageValue for Object {
                 }),
             ) => a == b && x == y,
             (Self::Format(a), Some(Self::Format(b))) => a == b,
+            (Self::Authz(a), Some(Self::Authz(b))) => a == b,
             _ => false,
         }
     }
@@ -212,6 +246,18 @@ fn run(name: &str, args: &[V]) -> V {
                 }
                 _ => error("expected string"),
             },
+            Some(Object::Authz(_)) => match name {
+                "path" => value(Object::Authz(PATH_CHECK)),
+                "group" => value(Object::Authz(GROUP_CHECK)),
+                "serviceAccount" => value(Object::Authz(AUTHORIZER)),
+                "resource" | "subresource" | "namespace" | "name" | "fieldSelector"
+                | "labelSelector" => value(Object::Authz(RESOURCE_CHECK)),
+                "check" => value(Object::Authz(DECISION)),
+                "allowed" => V::Bool(true),
+                "errored" => V::Bool(false),
+                "error" | "reason" => V::from(""),
+                _ => error("no matching authorization overload"),
+            },
             None => error("no matching overload"),
         },
         _ => error("no matching overload"),
@@ -328,5 +374,40 @@ pub(super) fn environment() -> Env {
         vec![f, T::String],
         T::optional(T::list(T::String)),
     );
+    let (az, path, group, res, dec) = (
+        T::message(AUTHORIZER),
+        T::message(PATH_CHECK),
+        T::message(GROUP_CHECK),
+        T::message(RESOURCE_CHECK),
+        T::message(DECISION),
+    );
+    add("path", true, vec![az.clone(), T::String], path.clone());
+    add("group", true, vec![az.clone(), T::String], group.clone());
+    add(
+        "serviceAccount",
+        true,
+        vec![az.clone(), T::String, T::String],
+        az,
+    );
+    add("resource", true, vec![group, T::String], res.clone());
+    for name in [
+        "subresource",
+        "namespace",
+        "name",
+        "fieldSelector",
+        "labelSelector",
+    ] {
+        add(name, true, vec![res.clone(), T::String], res.clone());
+    }
+    add("check", true, vec![path, T::String], dec.clone());
+    add("check", true, vec![res, T::String], dec.clone());
+    for (name, result) in [
+        ("allowed", T::Bool),
+        ("errored", T::Bool),
+        ("error", T::String),
+        ("reason", T::String),
+    ] {
+        add(name, true, vec![dec.clone()], result);
+    }
     env
 }

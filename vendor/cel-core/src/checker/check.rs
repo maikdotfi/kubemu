@@ -436,7 +436,9 @@ impl<'a> Checker<'a> {
         // First, try to resolve as qualified identifier (e.g., pkg.Type),
         // but only if the leftmost identifier doesn't resolve locally.
         // This ensures comprehension variables shadow qualified names.
-        if !self.leftmost_ident_resolves(obj) {
+        // kubemu: a root-scope variable does not shadow a longer declared
+        // name (`authorizer` vs `authorizer.requestResource`), as cel-go.
+        if !self.leftmost_ident_is_local(obj) {
             if let Some(qualified_name) = self.try_qualified_name(obj, field) {
                 // Try variable/type resolution first
                 if let Some(decl) = self.resolve_qualified(&qualified_name) {
@@ -639,16 +641,14 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Check if the leftmost identifier in a member chain resolves in scope.
-    ///
-    /// Used to skip qualified name resolution when the receiver is a known variable
-    /// (e.g., comprehension variables should shadow qualified names).
-    fn leftmost_ident_resolves(&self, expr: &SpannedExpr) -> bool {
+    /// Whether the leftmost identifier of a member chain is a comprehension
+    /// or bind variable (kubemu).
+    fn leftmost_ident_is_local(&self, expr: &SpannedExpr) -> bool {
         match &expr.node {
-            Expr::Ident(name) => self.scopes.resolve(name).is_some(),
-            Expr::RootIdent(_) => false, // Leading dot always uses qualified resolution
-            Expr::Member { expr: inner, .. } => self.leftmost_ident_resolves(inner),
-            _ => true, // Non-identifier expressions always evaluate normally
+            Expr::Ident(name) => self.scopes.is_local(name),
+            Expr::RootIdent(_) => false,
+            Expr::Member { expr: inner, .. } => self.leftmost_ident_is_local(inner),
+            _ => true,
         }
     }
 

@@ -5,8 +5,8 @@
 //! by the caller.
 //!
 //! matchConditions compile with [`crate::crd_cel::Condition`]; an
-//! expression kubemu's CEL environment cannot check (such as one using
-//! `authorizer`) is refused here rather than accepted unevaluated.
+//! expression kubemu's CEL environment cannot check is refused here
+//! rather than accepted unevaluated. `authorizer` checks always allow.
 
 use serde_json::{Map, Value, json};
 
