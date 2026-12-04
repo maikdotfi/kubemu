@@ -1,6 +1,6 @@
 # 0031: CloudNativePG: what its first run broke, and the corpus case that closes M3
 
-- Status: Proposed
+- Status: Accepted (signed off by the project owner, 2026-12-04)
 - Date: 2026-12-04
 
 ## Context
