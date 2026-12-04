@@ -8,7 +8,8 @@
 # Succeeded with its output in a CRI log; a failing one reports its exit
 # code; a server pod gets Ready through httpGet and tcpSocket probes and
 # shares an emptyDir; deleting a pod whose container ignores SIGTERM kills
-# it after the grace period; unsupported fields fail with
+# it after the grace period; RuntimeDefault seccomp runs with a
+# SeccompNotApplied warning (ADR 0029); unsupported fields fail with
 # CreateContainerConfigError; kubectl logs (-f, --previous, --tail), exec,
 # attach and port-forward over WebSocket and SPDY (ADR 0021); env from
 # ConfigMaps, Secrets and the downward API, and Secret, ConfigMap, downward
@@ -170,7 +171,18 @@ spec:
   containers:
   - name: main
     image: $IMAGE
-    securityContext: {seccompProfile: {type: RuntimeDefault}}
+    securityContext: {seccompProfile: {type: Localhost, localhostProfile: profile.json}}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: seccomp}
+spec:
+  terminationGracePeriodSeconds: 1
+  securityContext: {seccompProfile: {type: RuntimeDefault}}
+  containers:
+  - name: main
+    image: $IMAGE
+    command: ["sleep", "3600"]
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -251,6 +263,10 @@ expect "$(jp fail '{.status.containerStatuses[0].state.terminated.exitCode}')" 3
 wait_for 30 "web Ready" is web '{.status.conditions[?(@.type=="Ready")].status}' True
 wait_for 10 "the emptyDir shared" grep -q shared "$state"/clusters/real/logs/default_web_*/stubborn/0.log
 wait_for 30 "unsupported refused" is unsupported '{.status.containerStatuses[0].state.waiting.reason}' CreateContainerConfigError
+# RuntimeDefault runs unconfined, said with a warning (ADR 0029).
+wait_for 30 "seccomp Running" is seccomp '{.status.phase}' Running
+seccomp_warned() { k get events --field-selector involvedObject.name=seccomp,reason=SeccompNotApplied -o name | grep -q .; }
+wait_for 10 "the SeccompNotApplied warning" seccomp_warned
 
 compat_scenario real-config-env-volumes
 # Config from the API (ADR 0020).
