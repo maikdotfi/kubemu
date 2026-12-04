@@ -2301,7 +2301,8 @@ fn crds_install_with_server_side_apply() {
         "metadata": {"name": "widgets.example.com"},
         "spec": {"group": "example.com", "scope": "Namespaced",
             "names": {"plural": "widgets", "singular": "widget", "kind": "Widget", "listKind": "WidgetList"},
-            "versions": [{"name": "v1", "served": true, "storage": true, "schema": {"openAPIV3Schema": {
+            "versions": [{"name": "v1", "served": true, "storage": true, "subresources": {"status": {}},
+                "schema": {"openAPIV3Schema": {
                 "type": "object", "properties": {"spec": {"type": "object", "properties": {
                     "algorithm": {"type": "string", "enum": ["RSA", "ECDSA"], "default": "RSA"},
                     "size": {"type": "integer", "enum": [256, 384]},
@@ -2312,6 +2313,17 @@ fn crds_install_with_server_side_apply() {
     let props =
         &v["spec"]["versions"][0]["schema"]["openAPIV3Schema"]["properties"]["spec"]["properties"];
     assert_eq!(props["algorithm"]["enum"], json!(["RSA", "ECDSA"]));
+    // An empty struct is not an empty map: Go keeps `status: {}`, and
+    // cert-manager writes its Certificates' readiness through /status.
+    assert_eq!(
+        v["spec"]["versions"][0]["subresources"],
+        json!({"status": {}})
+    );
+    let w = "/apis/example.com/v1/namespaces/default/widgets";
+    assert_eq!(t.post(w, json!({"metadata": {"name": "a"}})).0, 201);
+    let (_, mut a) = t.get(&format!("{w}/a"));
+    a["status"] = json!({"ready": true});
+    assert_eq!(t.put(&format!("{w}/a/status"), a).0, 200);
     // Owned as scalars inside an atomic list, so a re-apply is a no-op.
     let (s, again) = t.patch(p, "application/apply-patch+yaml", crd);
     assert_eq!(s, 200, "{again}");

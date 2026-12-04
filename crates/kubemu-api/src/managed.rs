@@ -368,16 +368,12 @@ pub fn zero_object(ty: &SchemaType) -> Value {
 /// result: an empty `map[string]T` is `omitempty` (every map field in the
 /// API is), so it disappears. Without this, an apply that leaves `data:
 /// {}` would change the object again on every identical re-apply. Lists
-/// stay: some, such as `containers`, are not `omitempty`.
+/// stay: some, such as `containers`, are not `omitempty`. So do empty
+/// structs, such as a CRD's `subresources.status: {}`: Go keeps a non-nil
+/// pointer to one.
 pub fn drop_empty_maps(v: &mut Value, ty: &SchemaType) {
     use kubemu_ssa::Type;
-    let is_go_map = |t: &SchemaType| {
-        let a = t.atom();
-        !t.has_fields()
-            && !t.is_deduced()
-            && a.scalar.is_none()
-            && a.map.is_some_and(|m| m.elem.is_some())
-    };
+    let is_go_map = |t: &SchemaType| matches!(t, SchemaType::Builtin(s) if matches!(s.ty(), kubemu_api_types::Ty::Map(_)));
     match v {
         Value::Object(m) if ty.has_fields() => {
             m.retain(|k, child| {
