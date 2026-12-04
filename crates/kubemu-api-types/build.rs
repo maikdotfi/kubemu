@@ -439,12 +439,15 @@ impl SchemaGen {
             .get("x-kubernetes-preserve-unknown-fields")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let untyped = ["$ref", "type", "properties", "additionalProperties"]
+            .iter()
+            .all(|k| v.get(k).is_none());
         let default = match v.get("default") {
             Some(d) => format!("Some({:?})", d.to_string()),
             None => "None".into(),
         };
         format!(
-            "Node {{ ty: {ty}, ext: Ext {{ patch_strategy: {}, merge_key: {}, list_type: {}, map_keys: &{map_keys:?}, map_type: {}, format: {}, preserve_unknown_fields: {preserve}, embedded_resource: {}, default: {default} }} }}",
+            "Node {{ ty: {ty}, ext: Ext {{ patch_strategy: {}, merge_key: {}, list_type: {}, map_keys: &{map_keys:?}, map_type: {}, format: {}, preserve_unknown_fields: {preserve}, embedded_resource: {}, default: {default}, untyped: {untyped} }} }}",
             opt("x-kubernetes-patch-strategy"),
             opt("x-kubernetes-patch-merge-key"),
             opt("x-kubernetes-list-type"),

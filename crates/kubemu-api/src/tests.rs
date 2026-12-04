@@ -2290,3 +2290,33 @@ fn server_side_apply_on_custom_resources() {
     let alice = managers(&v).into_iter().find(|e| e.0 == "alice").unwrap();
     assert!(alice.3["f:spec"].get("f:size").is_none(), "{}", alice.3);
 }
+
+#[test]
+fn crds_install_with_server_side_apply() {
+    // Helm 4 applies CRDs server-side; their schemas' `enum` items,
+    // `default`s and `additionalProperties: true` are apiextensions' `JSON`
+    // unions, any JSON value (cert-manager's CRDs, M3 step 4).
+    let mut t = T::new();
+    let crd = json!({"apiVersion": "apiextensions.k8s.io/v1", "kind": "CustomResourceDefinition",
+        "metadata": {"name": "widgets.example.com"},
+        "spec": {"group": "example.com", "scope": "Namespaced",
+            "names": {"plural": "widgets", "singular": "widget", "kind": "Widget", "listKind": "WidgetList"},
+            "versions": [{"name": "v1", "served": true, "storage": true, "schema": {"openAPIV3Schema": {
+                "type": "object", "properties": {"spec": {"type": "object", "properties": {
+                    "algorithm": {"type": "string", "enum": ["RSA", "ECDSA"], "default": "RSA"},
+                    "size": {"type": "integer", "enum": [256, 384]},
+                    "extra": {"type": "object", "additionalProperties": true}}}}}}}]}});
+    let p = "/apis/apiextensions.k8s.io/v1/customresourcedefinitions/widgets.example.com?fieldManager=helm";
+    let (s, v) = t.patch(p, "application/apply-patch+yaml", crd.clone());
+    assert_eq!(s, 201, "{v}");
+    let props =
+        &v["spec"]["versions"][0]["schema"]["openAPIV3Schema"]["properties"]["spec"]["properties"];
+    assert_eq!(props["algorithm"]["enum"], json!(["RSA", "ECDSA"]));
+    // Owned as scalars inside an atomic list, so a re-apply is a no-op.
+    let (s, again) = t.patch(p, "application/apply-patch+yaml", crd);
+    assert_eq!(s, 200, "{again}");
+    assert_eq!(
+        again["metadata"]["resourceVersion"],
+        v["metadata"]["resourceVersion"]
+    );
+}

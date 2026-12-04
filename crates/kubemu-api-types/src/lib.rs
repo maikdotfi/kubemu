@@ -162,6 +162,11 @@ pub struct Ext {
     pub embedded_resource: bool,
     /// The field's `default`, as JSON text (from the v3 documents).
     pub default: Option<&'static str>,
+    /// The definition has no `type` at all (apiextensions' `JSON` and
+    /// `JSONSchemaProps*` unions): any JSON value, which server-side apply
+    /// types as a scalar, a list or a map (not only a map, as an empty
+    /// `type: object` such as `FieldsV1`).
+    pub untyped: bool,
 }
 
 /// The arena node with this id.
@@ -300,6 +305,11 @@ impl Schema {
     /// The `default` of this position (a field), as JSON text.
     pub fn default(self) -> Option<&'static str> {
         self.ext(|e| e.default)
+    }
+
+    /// See [`Ext::untyped`].
+    pub fn untyped(self) -> bool {
+        self.chain().any(|n| n.ext.untyped)
     }
 
     pub fn preserve_unknown_fields(self) -> bool {

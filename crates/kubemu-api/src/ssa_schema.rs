@@ -223,6 +223,8 @@ impl kubemu_ssa::Type for SchemaType {
                     rel: map_rel(s),
                 }),
             },
+            // No `type` at all: a scalar, list or map, as schemaconv makes it.
+            Ty::Any if s.untyped() => Self::untyped(Self::Deduced, map_rel(s)),
             Ty::Any => Atom {
                 scalar: None,
                 list: None,
