@@ -1,0 +1,106 @@
+# 0034: Fault schedules: a control-API object per cluster, decisions seeded per injection point and target, faults logged as data
+
+- Status: Proposed
+- Date: 2026-12-05
+- Builds on: [0001](0001-sim-executor.md) (deterministic core, effects in the shell), [0003](0003-pod-networking.md) (userspace Service proxy and DNS), [0022](0022-ingress-proxy-and-tls.md) (ingress proxy), [0033](0033-snapshots-and-forks.md) (forks, the control endpoint, cgroup freeze)
+
+## Context
+
+M4's remaining exit criteria are "fault replay identical across runs" and "example BDD suite with chaos" (README §12). README §3.2 L1 lists the faults: pod and node kill, network partition, latency, packet loss, connection resets, DNS failure, watch delay and drop, API errors (409/429/500/timeouts), disk full. §3.3 says a `FaultSchedule` holds a seed, generators (probability, targets, time window) and scripted faults; every injected fault is logged with its seed, logical time and target; and `kubemu replay --seed X --trace run.json` reproduces the schedule.
+
+What exists:
+- `kubemu-faults` has an M0 `FaultSchedule`: one `FaultConfig` of two probabilities (watch drop, watch gone), decisions drawn from `Env::rng`, each fired fault recorded as `Injected { at, target, fault }`. Only the sim uses it (`testing/sim`, the watch sync of its informers). `kubemu up` lists `kubemu faults` as an M4 command but has none.
+- Every network hop that pods use is already ours, in userspace: the Service proxy (`kubemu-runtime::network::serve_tcp`, one accept loop per Service port, backend picked by `kubemu_net::proxy::pick`), cluster DNS (`serve_dns` over `kubemu_net::dns::answer`) and the ingress proxy (`kubemu-runtime::ingress`). All three take their decisions from a pure core and only move bytes in the shell.
+- The API server's requests go through `Api::handle`, synchronous and per cluster; watches are served from the store's log.
+- The real executor can stop a container with a grace period (`stop_container`) and freeze a cluster's cgroup (ADR 0033). A cluster has one node.
+- Since ADR 0033, one `kubemu up` serves several clusters, each with its own controllers, executor, network namespace and listeners, managed over `/kubemu/v1alpha1` on the first cluster's loopback listener.
+
+What constrains it:
+- Real workloads are not deterministic: their timing, retries and connection counts change from run to run. A schedule that draws faults from one shared random stream in arrival order would diverge after the first extra connection.
+- No real clock or rng outside `kubemu-env-real` (ADR 0001); the core stays synchronous and returns decisions for the shell to carry out.
+- Traffic between pods on one bridge that does not go through a Service (pod IP to pod IP) never crosses our proxies. Neither does a container's disk I/O.
+
+## Options
+
+**Where a schedule lives**
+1. **A control-API object per cluster.** `kubemu faults apply -f schedule.yaml --cluster C` sends it to `/kubemu/v1alpha1/clusters/C/faultschedule`; `kubemu faults get` and `kubemu faults clear` read and remove it. It is cluster data: it is saved with a snapshot and inherited by forks unless replaced. The YAML looks like a Kubernetes object (`apiVersion: kubemu.dev/v1alpha1`, `kind: FaultSchedule`), so it can become a CRD later without changing the file format.
+2. **A CRD in each cluster's own store**, as README §3.3 says. `kubectl apply` works, but the workload under test (or an operator with wide RBAC) can see, edit or delete it; it needs validation, a status and a controller that is not a cluster controller; and kubemu's own state would mix with the user's objects in snapshots, watches and the trace differential.
+3. **A file passed at startup** (`kubemu up --faults file`). Simplest, but a BDD scenario cannot change faults between steps, and forks could not get their own.
+
+**What decides whether a fault fires**
+1. **Seeded per injection point and target.** Each decision is a pure function of `(schedule seed, injection point, target, n)`, where `n` counts the decisions already taken for that point and target (the 3rd connection to `default/db:5432`, the 12th DNS query for `db.default.svc`). The core holds the counters and draws from a `Xoshiro256StarStar` seeded from the hash of that tuple (the stream itself unchanged). An extra connection to one Service shifts only that Service's decisions.
+2. **One stream for the whole schedule**, as the M0 `FaultSchedule` does. Correct in the sim, where the order of events is itself seeded, but under real workloads every timing change reshuffles every later fault.
+3. **A precomputed timeline** ("at t=12 s partition A from B"). Fully reproducible in time, but faults land on whatever happens to run at that instant, and probabilistic faults per connection cannot be expressed.
+
+**Time**
+1. **Windows relative to when the schedule is applied**, measured with `Env`'s clock: the real clock under `kubemu up`, the virtual one under the sim. A window gates generators (`after: 10s`, `for: 30s`); it does not feed the random draws.
+2. **Logical time only** (a count of API writes or controller rounds). Deterministic, but users cannot think in it, and it does not advance while a workload waits on the network.
+
+**Injection points in M4**
+1. **The ones kubemu already owns.** Service proxy and ingress proxy: connection refused, reset after N bytes, added latency, a stall (blackhole), per connection and direction. DNS: SERVFAIL, NXDOMAIN, no answer, delay. API server: an error status (409, 429 with `Retry-After`, 500, 503) or a timeout for matching requests, by verb, resource, namespace and user agent; watch drop, watch gone and watch delay. Pods: kill (SIGKILL to the containers, the kubelet restarts per policy), pause (freeze the pod's cgroup for a duration). Node: kill (every pod of the cluster at once, then the kubelet resumes as after a reboot, the same path a fork uses) and pause (freeze the cluster's cgroup).
+2. **Also packet-level faults** (loss, partition of pod-to-pod traffic) with `tc netem` or nftables in the cluster's namespace. Covers traffic that bypasses Services, but faults then live in the kernel, outside the decisions we log, and loss below TCP is mostly seen as latency anyway.
+
+## Decision
+
+**A control-API object per cluster (1), decisions seeded per injection point and target (1), windows relative to the schedule's start (1), and M4 covers the points kubemu owns (1).**
+
+### The schedule
+
+```yaml
+apiVersion: kubemu.dev/v1alpha1
+kind: FaultSchedule
+seed: 42
+generators:
+  - fault: connection-reset         # or refuse, latency, stall
+    target: {service: default/db, port: 5432}
+    probability: 0.05
+    afterBytes: [0, 4096]           # drawn per connection
+    window: {after: 10s, for: 60s}
+  - fault: api-error
+    target: {verbs: [update, patch], resources: [leases], userAgent: "cnpg*"}
+    status: 409
+    probability: 0.1
+  - fault: dns
+    target: {name: "*.default.svc.cluster.local"}
+    answer: servfail
+    probability: 0.2
+scripted:
+  - {at: 30s, fault: pod-kill, target: {namespace: default, labelSelector: "app=postgres"}}
+  - {at: 45s, fault: node-pause, for: 5s}
+```
+
+A target names Services, hosts or pods the way Kubernetes users already do: a Service, a label selector, an ingress host, a DNS name pattern, API verbs and resources. A cluster has at most one schedule; applying replaces it and restarts its counters and windows. `kubemu faults clear` removes it.
+
+### Determinism and replay
+
+- The core crate `kubemu-faults` grows into the decision engine: `FaultSchedule` parses and validates the object, keeps the per-(point, target) counters and answers each injection point's question ("connection n to this Service: what happens?") with a typed `Fault`, or none. It is synchronous, has no I/O and runs under DST. The M0 watch faults become two of its generators, so the sim keeps its coverage through the same type.
+- The shells ask at the points listed above and carry the answer out: the proxies before connecting and while copying, DNS before answering, `Api::handle` before running a request, the executor and kubelet for kills and pauses.
+- **What "replay identical" promises:** the same schedule and the same sequence of events at each point give the same faults, and the n-th event at a point gets the same decision in every run. Scripted faults fire at the same offsets. Under the sim executor the whole run is identical (ADR 0001). Under real workloads, a run that makes the same requests in a different order or timing still gets the same faults per request; a run that makes extra requests gets extra decisions only for those. The fault log of two runs can be diffed per point to show where they diverged.
+
+### Logging and reports
+
+Every fired fault is an `Injected` record (point, target, `n`, wall and logical time, fault and its parameters), kept per cluster in memory and appended to `<state-dir>/clusters/<cluster>/faults.jsonl`. `kubemu faults log --cluster C` prints it. A warning Event names the pod for pod and node faults, so `kubectl get events` shows them. The compat report (testing/compat) and the BDD helpers attach the log; the JUnit and JSON test reports (README §9) are a later step.
+
+### `kubemu replay`
+
+`kubemu replay --cluster C --schedule schedule.yaml --log faults.jsonl` applies the schedule and, as it runs, compares each decision with the logged one for the same point, target and `n`, printing the first divergence. Under the sim, `mise run sim -- --seed X` already replays a whole run. A replay of a real workload's full history (requests and their order) is not attempted: it would need record-and-replay of the workload itself.
+
+### Forks
+
+A snapshot captures its cluster's schedule and counters. A fork starts with them, so forking `base` and applying nothing gives every scenario the same faults; `kubemu faults apply` on the fork replaces them for that scenario only. A fork's log starts empty.
+
+### Deferred
+
+- **Disk full:** needs a size limit per volume (a loop device or a quota per overlay upper) and is left to Turso (M5), where §3.2 lists database disk errors.
+- **Clock skew:** containers share the host's clock; a time namespace per pod is possible but no target workload needs it yet.
+- **Packet-level loss and partitions of pod-to-pod traffic** (option 2): later, with `tc` in the cluster's namespace, if a workload needs it. Partitions between clusters wait for multi-cluster routing (M6).
+- **UDP and SCTP Service ports**, which the proxy does not serve yet (#43).
+- **A CRD view** of schedules, once the control API serves objects.
+
+## Consequences
+
+- A BDD scenario can say "with 5% connection resets to the database" in one step and assert in the next, on a fork of a shared base, and the failing run's log tells which connection was reset.
+- Replay is exact under the sim executor and per request under real workloads. That is weaker than the README's "replay identical across runs" for whole real runs, and the exit criterion is read as: the same schedule gives the same decisions for the same requests, checked by a privileged CI test that runs the reference app twice and diffs the fault logs per point.
+- Pod-to-pod traffic that bypasses Services and Ingresses is not faultable in M4. The reference app, cert-manager and CloudNativePG reach their databases and the API through Services.
+- The API error point sits on every request, so its cost is one counter lookup when no generator matches; the benchmarks gate it.
+- `kubemu-faults` grows from 160 lines into the engine; `kubemu-runtime`, `kubemu-apiserver` and `kubemu-cli` gain the calls and the `faults` commands. The work order: engine and API errors (testable under DST), then the proxies and DNS, then pod and node faults, then replay and the reference-app chaos test.
