@@ -95,14 +95,33 @@ A snapshot captures its cluster's schedule and counters. A fork starts with them
 
 - **Disk full:** needs a size limit per volume (a loop device or a quota per overlay upper) and is left to Turso (M5), where §3.2 lists database disk errors.
 - **Clock skew:** containers share the host's clock; a time namespace per pod is possible but no target workload needs it yet.
-- **Packet-level loss and partitions of pod-to-pod traffic** (option 2): later, with `tc` in the cluster's namespace, if a workload needs it. Partitions between clusters wait for multi-cluster routing (M6).
+- **Packet-level loss** with `tc`: later, if a workload needs it. Pod-to-pod TCP is no longer deferred (see the amendment below). Partitions between clusters wait for multi-cluster routing (M6).
 - **UDP and SCTP Service ports**, which the proxy does not serve yet (#43).
 - **A CRD view** of schedules, once the control API serves objects.
+
+## Amendment 1: pod-to-pod TCP through a transparent proxy (2026-12-05)
+
+- Status: Accepted (signed off by the project owner, 2026-12-05)
+
+**Context.** The first implementation (a3cff20) showed the gap the decision left: the reference app reaches Postgres through a headless Service, so DNS answers with pod IPs and the connection goes pod to pod over the bridge, past every proxy. CloudNativePG's replication and most StatefulSet clients behave the same. A fault schedule that cannot touch a workload's database traffic misses the failures worth finding.
+
+**Options.**
+1. **Per-pod proxy addresses:** each headless endpoint gets its own address on the bridge, DNS answers with it, and the Service proxy forwards to the pod. Reuses the proxy, but the server sees the proxy as its peer, which breaks `pg_hba.conf` rules and CloudNativePG's checks of replica addresses, and clients that use pod IPs from the API (EndpointSlices, `status.podIP`) go around it.
+2. **A transparent redirect in the cluster's network namespace:** nftables rules send pod-to-pod TCP to a userspace proxy that keeps the original source and destination addresses (TPROXY, or the original destination from `SO_ORIGINAL_DST` with the source preserved by binding to it). Covers every pod-to-pod TCP connection, however the client found the address.
+
+**Decision: option 2.**
+- A new injection point, `pod-connection`, decided by the same engine, with the same faults as the Service proxy (refuse, reset after N bytes, latency, stall). Its target is the destination: a pod label selector and port, or a Service whose endpoints are the destination (headless or not). The decision key is the destination pod and port, and `n` counts connections to it.
+- The rules are installed only while the cluster's schedule has a generator or scripted fault at this point, and only for the destination pods and ports it targets; they are removed when the schedule is cleared or replaced. Traffic with no schedule takes the plain bridge path, at no cost.
+- Peers see each other's real addresses, so source-IP checks keep working.
+- Traffic to a Service cluster IP keeps going through the Service proxy; the redirect matches only destinations that are pod IPs, so a connection is never decided twice.
+- UDP between pods is still not faulted. The rules live in the cluster's namespace and go with it on `kubemu down`, shutdown and the sweep.
+
+**Consequences.** The chaos test can fault the reference app's Postgres traffic directly instead of a Service in front of the app. The privileged CI job gains a check that a redirected connection keeps the client's source address. The shell gains TPROXY or original-destination handling, which needs root, as the real executor already does (ADR 0004).
 
 ## Consequences
 
 - A BDD scenario can say "with 5% connection resets to the database" in one step and assert in the next, on a fork of a shared base, and the failing run's log tells which connection was reset.
 - Replay is exact under the sim executor and per request under real workloads. That is weaker than the README's "replay identical across runs" for whole real runs, and the exit criterion is read as: the same schedule gives the same decisions for the same requests, checked by a privileged CI test that runs the reference app twice and diffs the fault logs per point.
-- Pod-to-pod traffic that bypasses Services and Ingresses is not faultable in M4. The reference app, cert-manager and CloudNativePG reach their databases and the API through Services.
+- Pod-to-pod TCP, such as a client reaching Postgres through a headless Service, is faultable through the transparent proxy of the amendment below. UDP between pods is not.
 - The API error point sits on every request, so its cost is one counter lookup when no generator matches; the benchmarks gate it.
 - `kubemu-faults` grows from 160 lines into the engine; `kubemu-runtime`, `kubemu-apiserver` and `kubemu-cli` gain the calls and the `faults` commands. The work order: engine and API errors (testable under DST), then the proxies and DNS, then pod and node faults, then replay and the reference-app chaos test.
