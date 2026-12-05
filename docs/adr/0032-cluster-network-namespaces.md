@@ -1,6 +1,6 @@
 # 0032: A network namespace per cluster, so forks keep their addresses
 
-- Status: Proposed
+- Status: Accepted (signed off by the project owner, 2026-12-05)
 - Date: 2026-12-05
 - Amends: [0003](0003-pod-networking.md)
 

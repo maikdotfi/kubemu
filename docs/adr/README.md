@@ -35,4 +35,4 @@ The decisions in README §14 are written here first. Copy `0000-template.md`, ta
 | [0029](0029-runtime-default-seccomp.md) | `RuntimeDefault` seccomp is not applied, said loudly (amends 0017) | Accepted |
 | [0030](0030-apiservices-stored-not-aggregated.md) | APIService objects stored, not aggregated | Accepted |
 | [0031](0031-cloudnative-pg-corpus.md) | CloudNativePG: HTTPS probes, a leaf in `caBundle`, volume permissions, the executable check, the bridge's MAC, and the corpus case | Accepted |
-| [0032](0032-cluster-network-namespaces.md) | A network namespace per cluster, so forks keep their addresses (amends 0003) | Proposed |
+| [0032](0032-cluster-network-namespaces.md) | A network namespace per cluster, so forks keep their addresses (amends 0003) | Accepted |
