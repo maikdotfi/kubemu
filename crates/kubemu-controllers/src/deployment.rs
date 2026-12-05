@@ -1020,7 +1020,7 @@ mod tests {
             let m = Manager::new(vec![
                 Box::new(crate::serviceaccount::ServiceAccountController),
                 Box::new(crate::rootca::RootCaPublisher),
-                Box::new(gc::GarbageCollector),
+                Box::new(gc::GarbageCollector::default()),
                 Box::new(crate::nodeipam::NodeIpamController::new(cidr)),
                 Box::new(kubelet::Kubelet::sim(sim.env.clone(), "n1")),
                 Box::new(Binder),

@@ -1032,7 +1032,7 @@ mod tests {
         t.m = Manager::new(vec![
             Box::new(crate::serviceaccount::ServiceAccountController),
             Box::new(crate::rootca::RootCaPublisher),
-            Box::new(crate::gc::GarbageCollector),
+            Box::new(crate::gc::GarbageCollector::default()),
             Box::new(StatefulSetController::new(t.sim.env.clone())),
             Box::new(crate::volume::VolumeController::new("/vols")),
             Box::new(Binder),
@@ -1067,7 +1067,7 @@ mod tests {
         t.m = Manager::new(vec![
             Box::new(crate::serviceaccount::ServiceAccountController),
             Box::new(crate::rootca::RootCaPublisher),
-            Box::new(crate::gc::GarbageCollector),
+            Box::new(crate::gc::GarbageCollector::default()),
             Box::new(StatefulSetController::new(t.sim.env.clone())),
             Box::new(crate::volume::VolumeController::new("/vols")),
             Box::new(Binder),

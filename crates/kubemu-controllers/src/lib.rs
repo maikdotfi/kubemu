@@ -237,6 +237,22 @@ impl<'a> View<'a> {
     pub fn resource_version(&self) -> u64 {
         self.cs.resource_version()
     }
+
+    /// Every stored object of every resource, in key order.
+    pub fn objects(&self) -> impl Iterator<Item = (&'a kubemu_store::ObjectKey, &'a Value)> + 'a {
+        self.cs.iter().map(|(k, o)| (k, o.value.as_ref()))
+    }
+
+    /// An object by its store key.
+    pub fn get_key(&self, k: &kubemu_store::ObjectKey) -> Option<&'a Value> {
+        self.cs.get(k).map(|o| o.value.as_ref())
+    }
+
+    /// The writes after resourceVersion `since`; `None` once the store's
+    /// log no longer reaches back that far.
+    pub fn events_since(&self, since: u64) -> Option<Vec<kubemu_store::Event<Obj>>> {
+        self.cs.events_since(since).ok()
+    }
 }
 
 /// A controller: reads a view, returns actions.
@@ -282,7 +298,7 @@ pub fn standard_with(
         Box::new(namespace::NamespaceController),
         Box::new(serviceaccount::ServiceAccountController),
         Box::new(rootca::RootCaPublisher),
-        Box::new(gc::GarbageCollector),
+        Box::new(gc::GarbageCollector::default()),
         Box::new(bootstrap::KubernetesServiceController::new(net)),
         Box::new(nodeipam::NodeIpamController::new(net.pod_cidr)),
         Box::new(kubelet::Kubelet::new(env.clone(), node, executor)),
