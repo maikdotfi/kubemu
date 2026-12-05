@@ -155,6 +155,8 @@ pub struct View<'a> {
     pki: Option<&'a kubemu_api::pki::Pki>,
     /// Where pods reach the API server ([`Api::advertise`]).
     advertised: Option<std::net::SocketAddr>,
+    /// The cluster's faults (ADR 0034), for the kubelet's scripted ones.
+    faults: Option<&'a kubemu_faults::Faults>,
 }
 
 impl fmt::Debug for View<'_> {
@@ -169,6 +171,7 @@ impl<'a> View<'a> {
             cs,
             pki: None,
             advertised: None,
+            faults: None,
         }
     }
 
@@ -180,7 +183,13 @@ impl<'a> View<'a> {
             cs: api.store().cluster(cluster).ok()?,
             pki: api.pki(cluster),
             advertised: api.advertised(cluster),
+            faults: api.faults(cluster),
         })
+    }
+
+    /// The cluster's faults (ADR 0034); `None` in views made without them.
+    pub fn faults(&self) -> Option<&'a kubemu_faults::Faults> {
+        self.faults
     }
 
     /// Where pods reach the API server, if the shell said (ADR 0027).

@@ -33,6 +33,10 @@ pub struct Listener {
 pub struct Route {
     /// `<namespace>/<name>:<port name or number>`, for logs.
     pub service: String,
+    /// `<namespace>/<name>` and the Service port: the fault point's
+    /// target (ADR 0034).
+    pub name: String,
+    pub port: u16,
     /// Sorted, without duplicates.
     pub backends: Vec<SocketAddrV4>,
 }
@@ -144,8 +148,11 @@ pub fn plan(services: &[&Value], slices: &[&Value]) -> Plan {
             } else {
                 port_name.to_owned()
             };
+            let name = format!("{}/{}", str_of(m, "namespace"), str_of(m, "name"));
             let route = Route {
-                service: format!("{}/{}:{label}", str_of(m, "namespace"), str_of(m, "name")),
+                service: format!("{name}:{label}"),
+                name,
+                port,
                 backends: backends(svc, slices, port_name, protocol),
             };
             for ip in &ips {

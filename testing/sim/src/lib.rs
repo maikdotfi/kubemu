@@ -70,7 +70,6 @@ use kubemu_controllers::kubelet::{SimExecutor, SimRecord};
 use kubemu_controllers::{Manager, View, stored};
 use kubemu_env::Rng;
 use kubemu_env_sim::SimEnv;
-use kubemu_faults::{Fault, FaultConfig, FaultSchedule};
 use kubemu_ingress::{Objects, Table, Target};
 use serde_json::{Value, json};
 
@@ -179,7 +178,35 @@ pub struct Config {
     pub keys_per_namespace: u64,
     /// Forks stop once this many clusters exist.
     pub max_clusters: usize,
-    pub faults: FaultConfig,
+    /// The `FaultSchedule` (ADR 0034) every cluster runs while clients
+    /// do, seeded with the run's seed; forks inherit it. Null: none.
+    pub faults: Value,
+}
+
+/// The sim's faults: informers' watches break and expire (the M0 watch
+/// faults), the built-in controllers' writes fail now and then, and pods
+/// and then whole nodes are killed partway through.
+pub fn default_faults() -> Value {
+    let writes = json!(["create", "update", "patch", "delete"]);
+    json!({
+        "apiVersion": "kubemu.dev/v1alpha1",
+        "kind": "FaultSchedule",
+        "generators": [
+            {"fault": "watch-gone", "probability": 0.03, "target": {"resources": ["configmaps"]}},
+            {"fault": "watch-drop", "probability": 0.1, "target": {"resources": ["configmaps"]}},
+            {"fault": "api-error", "status": 500, "probability": 0.02,
+             "target": {"verbs": writes, "userAgent": "kube*"}},
+            {"fault": "api-error", "status": 409, "probability": 0.02,
+             "target": {"verbs": writes, "userAgent": "kube*"}},
+            {"fault": "api-error", "status": 429, "probability": 0.01,
+             "target": {"verbs": writes, "userAgent": "kube*"}},
+        ],
+        "scripted": [
+            {"at": "120s", "fault": "pod-kill", "target": {"namespace": "default"}},
+            {"at": "200s", "fault": "pod-pause", "for": "5s", "target": {"name": "*"}},
+            {"at": "300s", "fault": "node-kill"},
+        ],
+    })
 }
 
 impl Default for Config {
@@ -189,7 +216,7 @@ impl Default for Config {
             log_capacity: 32,
             keys_per_namespace: 8,
             max_clusters: 6,
-            faults: FaultConfig::default(),
+            faults: default_faults(),
         }
     }
 }
@@ -569,7 +596,8 @@ impl Informer {
         }
     }
 
-    fn sync(&mut self, sim: &mut Sim<'_>, cluster: &str, faults: Option<&mut FaultSchedule>) {
+    /// Reads the watch; faults (ADR 0034) break or expire it in the API.
+    fn sync(&mut self, sim: &mut Sim<'_>, cluster: &str) {
         if self.cursor.is_none() {
             let q = format!(
                 "{CMS}?watch=1&allowWatchBookmarks=true&resourceVersion={}",
@@ -592,14 +620,7 @@ impl Informer {
         }
         let mut cursor = self.cursor.take().expect("set above");
         let batch = sim.api.watch_poll(&mut cursor);
-        let deliver = match faults.and_then(|f| f.on_watch(cluster, batch.events.len())) {
-            Some(Fault::WatchGone) => return self.relist(sim, cluster),
-            // The connection breaks: keep what arrived, rewatch later.
-            Some(Fault::WatchDrop { deliver }) => Some(deliver),
-            None => None,
-        };
-        let n = deliver.unwrap_or(batch.events.len());
-        for e in batch.events.iter().take(n) {
+        for e in &batch.events {
             let obj = &e["object"];
             let t = e["type"].as_str().unwrap_or("");
             if t == "ERROR" {
@@ -632,7 +653,9 @@ impl Informer {
                 _ => {}
             }
         }
-        if deliver.is_none() && !batch.closed {
+        // A closed stream (expired, or broken by a fault): rewatch later
+        // from what arrived.
+        if !batch.closed {
             self.cursor = Some(cursor);
         }
     }
@@ -652,9 +675,17 @@ struct Pager {
 pub fn run(seed: u64, cfg: &Config) -> Outcome {
     let simenv = SimEnv::new(seed);
     let rng = simenv.env.rng.clone();
-    let mut faults = FaultSchedule::new(simenv.env.clone(), cfg.faults.clone());
+    let fired: Arc<Mutex<Vec<String>>> = Arc::default();
+    let mut faults = 0usize;
     let mut sim = Sim {
-        api: Api::with_log_capacity(simenv.env.clone(), cfg.log_capacity),
+        api: {
+            let mut api = Api::with_log_capacity(simenv.env.clone(), cfg.log_capacity);
+            let f = Arc::clone(&fired);
+            api.set_fault_sink(kubemu_api::FaultSink(Arc::new(move |c, i| {
+                f.lock().expect("sink poisoned").push(format!("{c} {i}"));
+            })));
+            api
+        },
         rng: rng.as_ref(),
         trace: String::new(),
         violations: Vec::new(),
@@ -684,6 +715,15 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         let mut i = Informer::default();
         i.relist(&mut sim, c);
         informers.insert(c.to_owned(), i);
+        if !cfg.faults.is_null() {
+            let mut object = cfg.faults.clone();
+            object["seed"] = json!(seed);
+            let s = sim
+                .api
+                .parse_faults(&object)
+                .expect("the sim's FaultSchedule is valid");
+            sim.api.faults(c).expect("cluster exists").apply(s);
+        }
     }
     let mut forks = 0u32;
     let mut snapshots: Vec<kubemu_snapshot::Snapshot> = Vec::new();
@@ -697,7 +737,6 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         let ns = sim.pick(&NAMESPACES);
         let name = format!("cm-{}", rng.below(cfg.keys_per_namespace));
         let path = format!("{}/{name}", cms(ns));
-        let faults_before = faults.injected().len();
 
         let what = match rng.below(52) {
             0..=4 => {
@@ -1026,7 +1065,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
             _ => {
                 let i = informers.get_mut(c).expect("informer exists");
                 let mut i = std::mem::take(i);
-                i.sync(&mut sim, c, Some(&mut faults));
+                i.sync(&mut sim, c);
                 let out = format!("sync rv={} relists={}", i.rv, i.relists);
                 informers.insert(c.to_owned(), i);
                 out
@@ -1037,7 +1076,8 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         check_pods(&mut sim, c);
         check_volumes(&mut sim, c);
         check_ingress_table(&mut sim, c);
-        for f in &faults.injected()[faults_before..] {
+        for f in std::mem::take(&mut *fired.lock().expect("sink poisoned")) {
+            faults += 1;
             let _ = writeln!(sim.trace, "{step} {f}");
         }
         for line in sim.api.take_trace() {
@@ -1049,6 +1089,9 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
     // Clients stop: release our finalizers, let controllers settle, with
     // virtual time jumping to their requeues, then check the end state.
     let names: Vec<String> = informers.keys().cloned().collect();
+    for c in &names {
+        sim.api.faults(c).expect("cluster exists").clear();
+    }
     for c in &names {
         remove_webhooks(&mut sim, c);
         sim.drain_suspended(managers.get_mut(c).expect("manager exists"));
@@ -1084,7 +1127,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
     let mut relists = 0;
     for c in &names {
         let mut i = informers.remove(c).expect("listed");
-        i.sync(&mut sim, c, None);
+        i.sync(&mut sim, c);
         let (_, l) = sim.call(c, HttpRequest::new("GET", CMS), &[200]);
         let truth: Mirror = l["items"]
             .as_array()
@@ -1113,7 +1156,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         seed,
         trace_hash: fnv1a(sim.trace.as_bytes()),
         trace_lines: sim.trace.lines().count(),
-        faults: faults.injected().len(),
+        faults,
         forks,
         relists,
         violations: sim.violations,
@@ -3254,7 +3297,7 @@ mod tests {
             "faults and compaction should force relists"
         );
         let quiet = Config {
-            faults: FaultConfig::NONE,
+            faults: Value::Null,
             ..Config::default()
         };
         assert_eq!(run(0, &quiet).faults, 0);

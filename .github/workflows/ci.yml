@@ -158,6 +158,10 @@ jobs:
           cargo build -q --release -p kubemu-cli -p kubemu-bench
           mkdir -p target/compat
           sudo -E COMPAT_RESULTS="$PWD/target/compat/reference-app.txt" KUBEMU=target/release/kubemu KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" scripts/reference-app-check.sh
+      - name: reference app chaos
+        run: |
+          mkdir -p target/compat
+          sudo -E COMPAT_RESULTS="$PWD/target/compat/reference-app-chaos.txt" KUBEMU=target/release/kubemu KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" scripts/reference-app-chaos.sh
       - name: Upload compatibility results
         if: always()
         uses: actions/upload-artifact@v4

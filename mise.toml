@@ -132,6 +132,11 @@ description = "The reference chart under `kubemu up --executor real`: helm insta
 depends = ["build-kubemu"]
 run = 'sudo -E KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" scripts/reference-app-check.sh'
 
+[tasks.reference-app-chaos]
+description = "The reference chart under one FaultSchedule twice (ADR 0034): faults at the ingress, Service proxy, DNS and pods; the runs' fault logs agree per point, and a replay finds no divergence (needs sudo and network; CI's reference-app job)"
+depends = ["build-kubemu"]
+run = 'sudo -E KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" scripts/reference-app-chaos.sh'
+
 [tasks.cert-manager]
 description = "cert-manager's chart under `kubemu up --executor real`: helm install with its webhooks and startupapicheck, two issuers' certificates verify, a webhook refusal, clean uninstall (needs sudo and network; CI's cert-manager job)"
 depends = ["build-kubemu"]
@@ -159,7 +164,7 @@ run = "scripts/check-k8s-pins.sh"
 [tasks.ci]
 description = "Everything the PR pipeline runs locally"
 # test-fast: the sweep below covers the 100-seed DST test's seeds.
-depends = ["lint", "test-fast", "oracle", "pins", "core-deps", "fuzz", "openapi-v2-pb-check", "smoke", "informer", "bench", "image", "real-pods", "reference-app", "cert-manager", "cloudnative-pg"]
+depends = ["lint", "test-fast", "oracle", "pins", "core-deps", "fuzz", "openapi-v2-pb-check", "smoke", "informer", "bench", "image", "real-pods", "reference-app", "reference-app-chaos", "cert-manager", "cloudnative-pg"]
 # bench-reference and bench-corpus check wall-clock budgets, so they run alone after everything else (issue #27).
 run = [
   "scripts/dst-sweep.sh 0 1000",

@@ -390,6 +390,8 @@ impl Api {
                         content_type: "text/plain".into(),
                         body: crate::Body::Text(String::new()),
                         warnings: Vec::new(),
+                        retry_after: None,
+                        delay: None,
                     }));
                 }
                 let (container_id, state) = log_instance(&pod, &container, q.bool("previous")?)?;

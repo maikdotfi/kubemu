@@ -20,8 +20,16 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("snapshot", "save, fork and delete cluster snapshots", ""),
     ("down", "stop a fork (kubemu down --cluster F)", ""),
-    ("faults", "apply a FaultSchedule", "M4"),
-    ("replay", "replay a run from its seed and trace", "M4"),
+    (
+        "faults",
+        "apply, show and clear a FaultSchedule; print fired faults",
+        "",
+    ),
+    (
+        "replay",
+        "apply a FaultSchedule and compare its decisions with a fault log",
+        "",
+    ),
     (
         "report",
         "render a test report (JSON, JUnit, summary)",
@@ -465,6 +473,182 @@ fn up(o: Opts) -> ExitCode {
 const SNAPSHOT_USAGE: &str = "usage: kubemu snapshot save NAME [--cluster C] | fork NAME --to F [--port P] [--ingress-port P] [--kubeconfig FILE] [--wait] | fork --from C --to F [...] | delete NAME   [--host HOST] [--server-port PORT]\n  Snapshots and forks live in the running `kubemu up` (ADR 0033), reached on HOST:PORT (default 127.0.0.1:6443, its --host and --port).\n  save freezes the cluster's pods, captures its objects and copies its volumes, then thaws them.\n  fork starts cluster F from a snapshot (or, with --from, from a fresh one of a live cluster) with the same objects, addresses and keys; its pods restart as after a node reboot, its volumes are copy-on-write. Its API server and ingress get free ports unless given; --kubeconfig writes its kubeconfig, else the reply prints its server. --wait returns once every pod that was Ready in the snapshot is Ready again. Forks do not serve NodePorts on the host.\n  delete removes a snapshot no running fork uses.";
 const DOWN_USAGE: &str = "usage: kubemu down --cluster F [--host HOST] [--server-port PORT]\n  Stops a fork started by kubemu snapshot fork: its pods, network, volumes and ports. The cluster kubemu up started stops with Ctrl-C.";
 
+const FAULTS_USAGE: &str = "usage: kubemu faults apply -f FILE | get | clear | log [--json]   [--cluster C] [--host HOST] [--server-port PORT]\n       kubemu faults diff A.jsonl B.jsonl\n  A FaultSchedule (ADR 0034) lives in the running `kubemu up`, one per cluster (default kubemu). apply replaces it (YAML or JSON; - reads stdin) and restarts its counters and windows; get shows it with its decision counts; clear removes it. Forks start with their snapshot's schedule.\n  log prints every fault fired in the cluster: offset since apply, injection point, target, n (decisions taken there before it) and the fault; --json prints the faults.jsonl lines, as kept in <state-dir>/clusters/<cluster>/faults.jsonl.\n  Decisions are reproducible per point and target: the n-th connection to a Service gets the same fault in every run, whatever the workload did elsewhere. The workload's own execution is not replayed.\n  diff compares two runs' fault logs per point and target: a decision both runs took with different outcomes is a divergence; a run that took more decisions somewhere (more requests) does not diverge by that alone. Exits 1 on a divergence; runs offline.";
+const REPLAY_USAGE: &str = "usage: kubemu replay --schedule FILE --log FAULTS.jsonl [--cluster C] [--for SECONDS] [--host HOST] [--server-port PORT]\n  Applies the schedule to the cluster and compares each decision with the logged one for the same point, target and n, printing the first divergence. Run the workload again while it waits (default: until every logged fault was taken again, or --for SECONDS). Exits 1 on a divergence. Only fault decisions are compared; under the sim, `mise run sim -- --seed X` replays a whole run.";
+
+/// A FaultSchedule file as JSON: YAML or JSON, `-` for stdin.
+fn read_schedule(path: &str) -> Result<serde_json::Value, String> {
+    let bytes = if path == "-" {
+        let mut b = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::stdin(), &mut b).map_err(|e| e.to_string())?;
+        b
+    } else {
+        kubemu_env_real::fs::read(std::path::Path::new(path))
+            .map_err(|e| format!("cannot read {path}: {e}"))?
+    };
+    kubemu_api::yaml::to_json(&bytes).map_err(|e| format!("{path}: {e}"))
+}
+
+fn print_faults(items: &serde_json::Value, json: bool) {
+    for i in items.as_array().into_iter().flatten() {
+        if json {
+            println!("{i}");
+        } else {
+            println!(
+                "+{}ms {} {} #{} {} ({})",
+                i["offsetMs"],
+                i["point"].as_str().unwrap_or(""),
+                i["target"].as_str().unwrap_or(""),
+                i["n"],
+                i["fault"].as_str().unwrap_or(""),
+                i["source"].as_str().unwrap_or(""),
+            );
+        }
+    }
+}
+
+/// `kubemu faults` (ADR 0034).
+fn faults(args: &[String]) -> Result<(), String> {
+    let json_out = args.iter().any(|a| a == "--json");
+    let args: Vec<String> = args
+        .iter()
+        .filter(|a| *a != "--json")
+        .map(|a| {
+            if a == "-f" {
+                "--filename".to_owned()
+            } else {
+                a.clone()
+            }
+        })
+        .collect();
+    let (words, flags) = control_args(&args)?;
+    if let [d, a, b] = words.as_slice()
+        && d == "diff"
+    {
+        let read = |p: &str| {
+            let t = kubemu_env_real::fs::read(std::path::Path::new(p))
+                .map_err(|e| format!("cannot read {p}: {e}"))?;
+            kubemu_faults::Logged::parse_log(&String::from_utf8_lossy(&t))
+                .map_err(|e| format!("{p}: {e}"))
+        };
+        let (la, lb) = (read(a)?, read(b)?);
+        let d = kubemu_faults::diff(&la, &lb);
+        for l in &d {
+            println!("{l}");
+        }
+        if !d.is_empty() {
+            eprintln!("kubemu faults diff: {} decisions differ", d.len());
+            std::process::exit(1);
+        }
+        eprintln!(
+            "kubemu: no divergence ({} and {} faults)",
+            la.len(),
+            lb.len()
+        );
+        return Ok(());
+    }
+    let cluster = flags
+        .get("cluster")
+        .cloned()
+        .unwrap_or_else(|| "kubemu".into());
+    let path = format!("clusters/{cluster}/faultschedule");
+    match words
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        ["apply"] => {
+            let file = flags.get("filename").ok_or("apply needs -f FILE")?;
+            let v = control(&flags, "PUT", &path, Some(read_schedule(file)?))?;
+            eprintln!(
+                "kubemu: FaultSchedule applied to cluster {cluster} (seed {}, {} generators, {} scripted)",
+                v["seed"].as_u64().unwrap_or(0),
+                v["generators"].as_array().map_or(0, Vec::len),
+                v["scripted"].as_array().map_or(0, Vec::len),
+            );
+            Ok(())
+        }
+        ["get"] => {
+            let v = control(&flags, "GET", &path, None)?;
+            println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+            Ok(())
+        }
+        ["clear"] => {
+            let v = control(&flags, "DELETE", &path, None)?;
+            eprintln!(
+                "kubemu: {}",
+                if v["cleared"] == true {
+                    format!("FaultSchedule of cluster {cluster} cleared")
+                } else {
+                    format!("cluster {cluster} had no FaultSchedule")
+                }
+            );
+            Ok(())
+        }
+        ["log"] => {
+            let v = control(&flags, "GET", &format!("clusters/{cluster}/faults"), None)?;
+            print_faults(&v["items"], json_out);
+            Ok(())
+        }
+        _ => Err("unknown faults command".into()),
+    }
+}
+
+/// `kubemu replay` (ADR 0034): whether the decisions matched the log.
+fn replay(args: &[String]) -> Result<bool, String> {
+    let (words, flags) = control_args(args)?;
+    if !words.is_empty() {
+        return Err(format!("unexpected {words:?}"));
+    }
+    let schedule = read_schedule(flags.get("schedule").ok_or("--schedule is required")?)?;
+    let log_path = flags.get("log").ok_or("--log is required")?;
+    let log = kubemu_env_real::fs::read(std::path::Path::new(log_path))
+        .map_err(|e| format!("cannot read {log_path}: {e}"))?;
+    let log = String::from_utf8(log).map_err(|_| format!("{log_path} is not UTF-8"))?;
+    let cluster = flags.get("cluster").map_or("kubemu", String::as_str);
+    let wait = flags
+        .get("for")
+        .map(|w| {
+            w.parse::<u64>()
+                .map_err(|_| "--for needs seconds".to_owned())
+        })
+        .transpose()?;
+    let path = format!("clusters/{cluster}/replay");
+    let v = control(
+        &flags,
+        "POST",
+        &path,
+        Some(serde_json::json!({"schedule": schedule, "log": log})),
+    )?;
+    eprintln!(
+        "kubemu: replaying {} logged faults on cluster {cluster}; run the workload again",
+        v["total"]
+    );
+    let (env, _) = kubemu_env_real::real_env(None);
+    let t0 = env.clock.now();
+    let mut matched = 0;
+    loop {
+        let v = control(&flags, "GET", &path, None)?;
+        if let Some(d) = v["divergence"].as_str() {
+            eprintln!("kubemu: replay diverged at {d}");
+            return Ok(false);
+        }
+        let m = v["matched"].as_u64().unwrap_or(0);
+        if m != matched {
+            matched = m;
+            eprintln!("kubemu: {m} of {} logged faults matched", v["total"]);
+        }
+        let total = v["total"].as_u64().unwrap_or(0);
+        let elapsed = env.clock.now().saturating_since(t0).as_secs();
+        if wait.is_some_and(|w| elapsed >= w) || (wait.is_none() && m >= total && total > 0) {
+            eprintln!("kubemu: no divergence ({m} of {total} logged faults matched)");
+            return Ok(true);
+        }
+        kubemu_env_real::process::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
 /// Flags of the control commands: positional words and `--flag value`s
 /// (`--wait` takes none).
 fn control_args(args: &[String]) -> Result<(Vec<String>, BTreeMap<String, String>), String> {
@@ -690,6 +874,8 @@ fn main() -> ExitCode {
                 "image" => println!("{IMAGE_USAGE}"),
                 "snapshot" => println!("{SNAPSHOT_USAGE}"),
                 "down" => println!("{DOWN_USAGE}"),
+                "faults" => println!("{FAULTS_USAGE}"),
+                "replay" => println!("{REPLAY_USAGE}"),
                 _ => usage(),
             }
             ExitCode::SUCCESS
@@ -721,6 +907,21 @@ fn main() -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("kubemu down: {e}\n{DOWN_USAGE}");
+                ExitCode::FAILURE
+            }
+        },
+        Some("faults") => match faults(&args[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("kubemu faults: {e}\n{FAULTS_USAGE}");
+                ExitCode::FAILURE
+            }
+        },
+        Some("replay") => match replay(&args[1..]) {
+            Ok(true) => ExitCode::SUCCESS,
+            Ok(false) => ExitCode::FAILURE,
+            Err(e) => {
+                eprintln!("kubemu replay: {e}\n{REPLAY_USAGE}");
                 ExitCode::FAILURE
             }
         },

@@ -131,11 +131,15 @@ fn table(api: u16, web: u16) -> Table {
 
 /// The proxy's address, and the proxy: dropping it stops the listener.
 fn proxy(dial: bool, t: &Table) -> (SocketAddr, IngressProxy) {
+    proxy_with(dial, t, Faults::default())
+}
+
+fn proxy_with(dial: bool, t: &Table, faults: Faults) -> (SocketAddr, IngressProxy) {
     let l = kubemu_env_real::net::bind_tcp("127.0.0.1:0").unwrap();
     let addr = l.local_addr().unwrap();
     let (env, _) = kubemu_env_real::real_env(Some(1));
     let dialer = dial.then(|| std::sync::Arc::new(kubemu_env_real::net::Host) as _);
-    let mut p = start(env, l, dialer, &Handle::current()).unwrap();
+    let mut p = start(env, l, dialer, faults, &Handle::current()).unwrap();
     p.apply(t);
     (addr, p)
 }
@@ -229,4 +233,51 @@ async fn simulated_pods_answer_503_naming_the_route() {
     assert!(r.contains("would proxy to d/api:80 at 127.0.0.1:1"), "{r}");
     let r = https(addr, "b.example.test", "/").await.unwrap();
     assert!(r.contains("would proxy to d/web:80 at 127.0.0.1:2"), "{r}");
+}
+
+/// ADR 0034: faults per request by host, decided after routing.
+#[tokio::test(flavor = "multi_thread")]
+async fn faults_by_host() {
+    let (api, web) = (backend("api"), backend("web"));
+    let faults = Faults::default();
+    let (env, _) = kubemu_env_real::real_env(Some(1));
+    let schedule = json!({"generators": [
+        {"fault": "refuse", "target": {"host": "a.example.test"}},
+        {"fault": "connection-reset", "target": {"host": "b.example.test"}},
+        {"fault": "latency", "delay": "300ms", "target": {"host": "c.example.test"}},
+    ]});
+    faults.apply(kubemu_faults::FaultSchedule::new(env.clone(), &schedule).unwrap());
+    let (addr, _proxy) = proxy_with(true, &table(api, web), faults.clone());
+
+    let r = http(addr, "a.example.test", "/api").await;
+    assert!(r.starts_with("HTTP/1.1 502"), "{r}");
+    assert!(r.contains("kubemu fault injected"), "{r}");
+    assert_eq!(
+        http(addr, "b.example.test", "/").await,
+        "",
+        "closed unanswered"
+    );
+    let t0 = env.clock.now();
+    let r = http(addr, "c.example.test", "/").await;
+    assert!(r.ends_with("web / http"), "{r}");
+    assert!(env.clock.now().saturating_since(t0) >= Duration::from_millis(300));
+    // Hosts without a rule get their 404 undecided.
+    assert!(
+        http(addr, "other.test", "/")
+            .await
+            .starts_with("HTTP/1.1 404")
+    );
+    let log: Vec<String> = faults
+        .log()
+        .iter()
+        .map(|i| i.logged().to_string())
+        .collect();
+    assert_eq!(
+        log,
+        [
+            "ingress a.example.test #0: refuse",
+            "ingress b.example.test #0: connection-reset afterBytes=0 direction=any",
+            "ingress c.example.test #0: latency delay=300ms",
+        ]
+    );
 }

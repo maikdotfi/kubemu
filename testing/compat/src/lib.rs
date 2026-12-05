@@ -217,6 +217,10 @@ mod tests {
             include_str!("../../../scripts/reference-app-check.sh"),
         ),
         (
+            "scripts/reference-app-chaos.sh",
+            include_str!("../../../scripts/reference-app-chaos.sh"),
+        ),
+        (
             "scripts/reference-continuity.sh",
             include_str!("../../../scripts/reference-continuity.sh"),
         ),

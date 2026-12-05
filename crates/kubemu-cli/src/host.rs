@@ -1,7 +1,11 @@
 //! The clusters of one `kubemu up` process (ADR 0033): the first, started
 //! with the process, and forks of snapshots, started and stopped through
-//! the control API (`/kubemu/v1alpha1/...`) that the `kubemu snapshot` and
-//! `kubemu down` commands call.
+//! the control API (`/kubemu/v1alpha1/...`) that the `kubemu snapshot`,
+//! `kubemu down`, `kubemu faults` and `kubemu replay` commands call.
+//!
+//! Each cluster's fault schedule lives in the `Api` (ADR 0034); its fired
+//! faults are appended to `<state-dir>/clusters/<cluster>/faults.jsonl`,
+//! which starts empty with the cluster.
 //!
 //! Every cluster shares the process's `Api`, environment, tokio runtime,
 //! image store and zygote; each has its own controllers, executor (with a
@@ -9,6 +13,7 @@
 //! cgroup, volume root and host ports.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write as _;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -39,6 +44,31 @@ pub struct Host {
     /// The `Api` the clusters share, through the first cluster's handle.
     pub api: Arc<Shared>,
     state: Mutex<State>,
+    /// Each cluster's open `faults.jsonl`.
+    fault_logs: Arc<Mutex<BTreeMap<String, FaultLog>>>,
+}
+
+/// A cluster's `faults.jsonl`, or why it could not be written.
+enum FaultLog {
+    Open(Box<dyn std::io::Write + Send>),
+    Failed,
+}
+
+impl std::fmt::Debug for FaultLog {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Open(_) => "Open",
+            Self::Failed => "Failed",
+        })
+    }
+}
+
+/// Where a cluster's fired faults are logged.
+pub fn fault_log_path(state_dir: &std::path::Path, cluster: &str) -> PathBuf {
+    state_dir
+        .join("clusters")
+        .join(cluster)
+        .join("faults.jsonl")
 }
 
 #[derive(Debug, Default)]
@@ -114,6 +144,33 @@ impl Host {
         zygote: Option<kubemu_env_real::zygote::Zygote>,
         api: Arc<Shared>,
     ) -> Arc<Self> {
+        let fault_logs: Arc<Mutex<BTreeMap<String, FaultLog>>> = Arc::default();
+        let (logs, dir) = (Arc::clone(&fault_logs), state_dir.clone());
+        api.with_api(|a| {
+            a.set_fault_sink(kubemu_api::FaultSink(Arc::new(move |cluster, inj| {
+                let mut logs = logs.lock().expect("fault logs poisoned");
+                let log = logs.entry(cluster.to_owned()).or_insert_with(|| {
+                    let path = fault_log_path(&dir, cluster);
+                    let opened = path
+                        .parent()
+                        .map_or(Ok(()), kubemu_env_real::fs::create_dir_all)
+                        .and_then(|()| kubemu_env_real::fs::open_append(&path));
+                    match opened {
+                        Ok(f) => FaultLog::Open(Box::new(f)),
+                        Err(e) => {
+                            eprintln!(
+                                "kubemu: cannot log faults to {}: {e}; `kubemu faults log` still shows them",
+                                path.display()
+                            );
+                            FaultLog::Failed
+                        }
+                    }
+                });
+                if let FaultLog::Open(w) = log {
+                    let _ = writeln!(w, "{}", inj.to_json());
+                }
+            })));
+        });
         Arc::new(Self {
             env,
             rt,
@@ -125,6 +182,7 @@ impl Host {
             zygote: zygote.map(Mutex::new),
             api,
             state: Mutex::default(),
+            fault_logs,
         })
     }
 
@@ -155,6 +213,12 @@ impl Host {
         if !volume_root.is_absolute() {
             return Err("--volume-dir must be absolute".into());
         }
+        // A cluster's fault log starts empty, a fork's too (ADR 0034).
+        self.fault_logs
+            .lock()
+            .expect("fault logs poisoned")
+            .remove(&s.name);
+        let _ = kubemu_env_real::fs::remove_file(&fault_log_path(&self.state_dir, &s.name));
         let mut closer = None;
         let result = self.start_inner(&s, &cfg, &mut closer);
         match result {
@@ -211,6 +275,10 @@ impl Host {
         let env = &self.env;
         let rt = &self.rt;
         let volume_root = &cfg.volume_root;
+        let faults = self
+            .api
+            .with_api(|api| api.faults(&s.name).cloned())
+            .ok_or_else(|| format!("no cluster {:?} in the API", s.name))?;
         let mut pod_net = None;
         let mut dataplane = None;
         if self.real {
@@ -224,6 +292,7 @@ impl Host {
                 env.clone(),
                 &n,
                 s.from.is_none(),
+                faults.clone(),
                 rt,
             )?);
             pod_net = Some(n);
@@ -289,7 +358,7 @@ impl Host {
                 .map_err(|e| format!("cannot listen for ingress on {at}: {e}"))?;
             let addr = l.local_addr().map_err(|e| e.to_string())?;
             let d = pod_net.as_ref().map(|_| dialer.clone());
-            let proxy = kubemu_runtime::ingress::start(env.clone(), l, d, rt)?;
+            let proxy = kubemu_runtime::ingress::start(env.clone(), l, d, faults.clone(), rt)?;
             // What Ingress status reports: a wildcard bind is reached on loopback.
             let shown = if addr.ip().is_unspecified() {
                 "127.0.0.1".to_owned()
@@ -545,6 +614,65 @@ impl Host {
         v
     }
 
+    /// `/clusters/<cluster>/<sub>`: the cluster's fault schedule, log and
+    /// replay (ADR 0034).
+    fn faults(&self, method: &str, cluster: &str, sub: &str, body: &Value) -> HttpResponse {
+        if self.with_running(cluster, |_| ()).is_none() {
+            return err(404, format!("no cluster {cluster:?}"));
+        }
+        let Some(f) = self.api.with_api(|api| api.faults(cluster).cloned()) else {
+            return err(404, format!("no cluster {cluster:?}"));
+        };
+        let parse = |v: &Value| {
+            self.api
+                .with_api(|api| api.parse_faults(v))
+                .map_err(|e| err(422, e.message))
+        };
+        match (method, sub) {
+            ("GET", "faultschedule") => match f.describe() {
+                Some(v) => HttpResponse::json(200, v),
+                None => err(404, format!("cluster {cluster:?} has no FaultSchedule")),
+            },
+            ("PUT" | "POST", "faultschedule") => match parse(body) {
+                Ok(s) => {
+                    f.apply(s);
+                    HttpResponse::json(200, f.describe().unwrap_or_default())
+                }
+                Err(r) => r,
+            },
+            ("DELETE", "faultschedule") => {
+                let had = f.clear();
+                HttpResponse::json(200, json!({"cluster": cluster, "cleared": had}))
+            }
+            ("GET", "faults") => {
+                let items: Vec<Value> = f.log().iter().map(|i| i.to_json()).collect();
+                HttpResponse::json(200, json!({"items": items}))
+            }
+            ("POST", "replay") => {
+                let log = match kubemu_faults::Logged::parse_log(body["log"].as_str().unwrap_or(""))
+                {
+                    Ok(l) => l,
+                    Err(e) => return err(422, format!("log: {e}")),
+                };
+                match parse(&body["schedule"]) {
+                    Ok(s) => {
+                        f.replay(s, &log);
+                        HttpResponse::json(201, replay_json(&f))
+                    }
+                    Err(r) => r,
+                }
+            }
+            ("GET", "replay") => match f.replay_status() {
+                Some(_) => HttpResponse::json(200, replay_json(&f)),
+                None => err(404, format!("cluster {cluster:?} is not replaying")),
+            },
+            _ => err(
+                404,
+                format!("{method} clusters/{cluster}/{sub} is not served"),
+            ),
+        }
+    }
+
     fn delete_snapshot(&self, name: &str) -> Result<(), String> {
         let mut st = self.state();
         if !st.snapshots.contains_key(name) {
@@ -613,6 +741,11 @@ impl Control for HostControl {
             Ok(v) => HttpResponse::json(201, v),
             Err(e) => err(409, e),
         };
+        if kind == "clusters"
+            && let Some((c, sub)) = name.split_once('/')
+        {
+            return h.faults(&req.method, c, sub, &body);
+        }
         match (req.method.as_str(), kind, name) {
             ("GET", "clusters", "") => {
                 let names: Vec<String> = h.state().clusters.keys().cloned().collect();
@@ -668,6 +801,15 @@ impl Control for HostControl {
             _ => err(404, format!("{} {} is not served", req.method, req.path)),
         }
     }
+}
+
+fn replay_json(f: &kubemu_faults::Faults) -> Value {
+    let st = f.replay_status();
+    json!({
+        "total": st.as_ref().map(|s| s.total),
+        "matched": st.as_ref().map(|s| s.matched),
+        "divergence": st.and_then(|s| s.divergence),
+    })
 }
 
 /// Names a fork's pods restart under, from a reply's `readyPods`.

@@ -5,6 +5,10 @@
 //! `kubemu_net::dns`, `kubemu_controllers::network`); this module binds
 //! sockets and copies bytes.
 //!
+//! Faults (ADR 0034): the proxy asks the cluster's [`Faults`] once per
+//! accepted connection, by Service and port, and DNS once per query, by
+//! name and type, and carries the answer out here.
+//!
 //! A cluster's bridge (`kmu0`), gateway, Service addresses, DNS, the API
 //! server's pod listener and the host ends of pod veths live in its own
 //! network namespace, pinned at `/run/kubemu/netns/<pid>-<cluster>`, so
@@ -35,6 +39,7 @@ use kubemu_env_real::fs;
 use kubemu_env_real::linux::{self, NetNs};
 use kubemu_env_real::net::Dialer;
 use kubemu_env_real::netlink::{self, Rtnl};
+use kubemu_faults::{Direction, Fault, Faults};
 use kubemu_net::dns::{self, Answer};
 use kubemu_net::proxy::{Listener, Plan, Route};
 use kubemu_net::{Cidr, ClusterNetwork, links};
@@ -234,8 +239,14 @@ impl Dataplane for Proxy {
 
 /// Starts cluster DNS on `gateway:53` and the proxy task on `rt`, both in
 /// the cluster's namespace; NodePorts on the host if `node_ports`. Both
-/// stop when the [`Proxy`] drops.
-pub fn start(env: Env, net: &Network, node_ports: bool, rt: &Handle) -> Result<Proxy, String> {
+/// stop when the [`Proxy`] drops. `faults` are the cluster's (ADR 0034).
+pub fn start(
+    env: Env,
+    net: &Network,
+    node_ports: bool,
+    faults: Faults,
+    rt: &Handle,
+) -> Result<Proxy, String> {
     let _g = rt.enter();
     let dns_addr = SocketAddr::from((net.gateway, 53));
     let sock = net
@@ -255,10 +266,14 @@ pub fn start(env: Env, net: &Network, node_ports: bool, rt: &Handle) -> Result<P
         rx.clone(),
         net.domain.clone(),
         upstreams,
+        faults.clone(),
     ));
     rt.spawn(run_proxy(
-        env,
-        Arc::clone(&net.ns),
+        Ctx {
+            env,
+            ns: Arc::clone(&net.ns),
+            faults,
+        },
         rtnl,
         net.bridge_index,
         node_ports,
@@ -269,9 +284,16 @@ pub fn start(env: Env, net: &Network, node_ports: bool, rt: &Handle) -> Result<P
 
 type Backends = Arc<RwLock<Route>>;
 
-async fn run_proxy(
+/// What every connection of a cluster's proxy needs.
+#[derive(Clone, Debug)]
+struct Ctx {
     env: Env,
     ns: Arc<NetNs>,
+    faults: Faults,
+}
+
+async fn run_proxy(
+    ctx: Ctx,
     mut rtnl: Rtnl,
     bridge: u32,
     node_ports: bool,
@@ -314,19 +336,14 @@ async fn run_proxy(
             // Cluster IPs in the cluster's namespace, NodePorts on the host.
             let addr = SocketAddr::from((l.ip.unwrap_or(Ipv4Addr::UNSPECIFIED), l.port));
             let bound = match l.ip {
-                Some(_) => ns.bind_tcp(addr),
+                Some(_) => ctx.ns.bind_tcp(addr),
                 None => kubemu_env_real::net::bind_tcp(&addr.to_string()),
             }
             .and_then(|s| tokio::net::TcpListener::from_std(s.into_std()));
             match bound {
                 Ok(sock) => {
                     let b = Arc::new(RwLock::new(route.clone()));
-                    let task = tokio::spawn(serve_tcp(
-                        sock,
-                        Arc::clone(&b),
-                        env.clone(),
-                        Arc::clone(&ns),
-                    ));
+                    let task = tokio::spawn(serve_tcp(sock, Arc::clone(&b), ctx.clone()));
                     listeners.insert(*l, (b, task));
                 }
                 // Retried on the next change.
@@ -342,31 +359,138 @@ async fn run_proxy(
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
-async fn serve_tcp(sock: tokio::net::TcpListener, route: Backends, env: Env, ns: Arc<NetNs>) {
+/// How long a stalled connection is held before it is closed.
+const STALL: Duration = Duration::from_secs(600);
+
+async fn serve_tcp(sock: tokio::net::TcpListener, route: Backends, ctx: Ctx) {
     loop {
-        let Ok((mut client, _)) = sock.accept().await else {
+        let Ok((client, _)) = sock.accept().await else {
             tokio::time::sleep(Duration::from_millis(100)).await;
             continue;
         };
-        let backend = {
+        let (backend, fault) = {
             let r = route.read().expect("routes poisoned");
-            kubemu_net::proxy::pick(&r.backends, env.rng.as_ref())
+            let fault = ctx.faults.on_connection(&r.name, r.port);
+            (
+                kubemu_net::proxy::pick(&r.backends, ctx.env.rng.as_ref()),
+                fault,
+            )
         };
-        // No ready endpoint: the connection is closed, as kube-proxy rejects it.
-        let Some(backend) = backend else { continue };
-        let ns = Arc::clone(&ns);
-        tokio::spawn(async move {
-            let up = tokio::task::spawn_blocking(move || {
-                ns.connect_tcp_timeout(backend.into(), CONNECT_TIMEOUT)
+        tokio::spawn(proxy_conn(client, backend, fault, Arc::clone(&ctx.ns)));
+    }
+}
+
+/// Closes `s` with a reset (RST) rather than a FIN.
+fn reset(s: &tokio::net::TcpStream) {
+    let _ = s.set_zero_linger();
+}
+
+async fn proxy_conn(
+    mut client: tokio::net::TcpStream,
+    backend: Option<SocketAddrV4>,
+    fault: Option<Fault>,
+    ns: Arc<NetNs>,
+) {
+    let mut budget = None;
+    match fault {
+        Some(Fault::Refuse) => return reset(&client),
+        Some(Fault::Stall) => {
+            let mut buf = [0u8; 4096];
+            let _ = tokio::time::timeout(STALL, async {
+                while matches!(tokio::io::AsyncReadExt::read(&mut client, &mut buf).await, Ok(n) if n > 0) {}
             })
             .await;
-            let Ok(Ok(up)) = up else { return };
-            let Ok(mut up) = tokio::net::TcpStream::from_std(up) else {
-                return;
-            };
-            let _ = tokio::io::copy_bidirectional(&mut client, &mut up).await;
-        });
+            return;
+        }
+        Some(Fault::Latency { delay }) => tokio::time::sleep(delay).await,
+        Some(Fault::Reset {
+            after_bytes,
+            direction,
+        }) => budget = Some((after_bytes, direction)),
+        _ => {}
     }
+    // No ready endpoint: the connection is closed, as kube-proxy rejects it.
+    let Some(backend) = backend else { return };
+    let up = tokio::task::spawn_blocking(move || {
+        ns.connect_tcp_timeout(backend.into(), CONNECT_TIMEOUT)
+    })
+    .await;
+    let Ok(Ok(up)) = up else { return };
+    let Ok(mut up) = tokio::net::TcpStream::from_std(up) else {
+        return;
+    };
+    match budget {
+        None => {
+            let _ = tokio::io::copy_bidirectional(&mut client, &mut up).await;
+        }
+        Some((after, direction)) => {
+            if copy_until(&mut client, &mut up, after, direction).await {
+                reset(&client);
+                reset(&up);
+            }
+        }
+    }
+}
+
+/// Copies both ways until both sides are done, or until `after` bytes
+/// went in `direction` (an injected reset); returns whether it reset.
+async fn copy_until(
+    client: &mut tokio::net::TcpStream,
+    up: &mut tokio::net::TcpStream,
+    after: u64,
+    direction: Direction,
+) -> bool {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+    if after == 0 {
+        return true;
+    }
+    let left = AtomicU64::new(after);
+    // Copies `r` to `w`; counts against `left` if `counted`. Returns
+    // whether the budget ran out.
+    async fn pump<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
+        mut r: R,
+        mut w: W,
+        left: &AtomicU64,
+        counted: bool,
+    ) -> bool {
+        let mut buf = vec![0u8; 16 * 1024];
+        loop {
+            let n = match r.read(&mut buf).await {
+                Ok(0) | Err(_) => {
+                    let _ = w.shutdown().await;
+                    return false;
+                }
+                Ok(n) => n,
+            };
+            let mut take = n;
+            if counted {
+                let l = left.load(Ordering::SeqCst);
+                take = n.min(usize::try_from(l).unwrap_or(usize::MAX));
+                left.fetch_sub(take as u64, Ordering::SeqCst);
+            }
+            if w.write_all(&buf[..take]).await.is_err() {
+                return false;
+            }
+            if counted && left.load(Ordering::SeqCst) == 0 {
+                return true;
+            }
+        }
+    }
+    let (cr, cw) = client.split();
+    let (ur, uw) = up.split();
+    let req = matches!(direction, Direction::Any | Direction::Request);
+    let resp = matches!(direction, Direction::Any | Direction::Response);
+    let mut a = std::pin::pin!(pump(cr, uw, &left, req));
+    let mut b = std::pin::pin!(pump(ur, cw, &left, resp));
+    let (mut a_done, mut b_done) = (false, false);
+    while !(a_done && b_done) {
+        tokio::select! {
+            r = &mut a, if !a_done => { if r { return true; } a_done = true; }
+            r = &mut b, if !b_done => { if r { return true; } b_done = true; }
+        }
+    }
+    false
 }
 
 const UPSTREAM_TIMEOUT: Duration = Duration::from_secs(5);
@@ -376,6 +500,7 @@ async fn serve_dns(
     rx: watch::Receiver<Arc<Snapshot>>,
     domain: String,
     upstreams: Vec<Ipv4Addr>,
+    faults: Faults,
 ) {
     let mut buf = vec![0u8; 4096];
     let mut gone = rx.clone();
@@ -392,29 +517,48 @@ async fn serve_dns(
             },
         };
         let query = buf[..n].to_vec();
+        let fault = dns::question(&query).and_then(|(name, t)| faults.on_dns(&name, &t));
+        let mut delay = None;
+        match fault {
+            Some(Fault::DnsServFail | Fault::DnsNxDomain) => {
+                if let Answer::Reply(r) = dns::failure(&query, fault == Some(Fault::DnsNxDomain)) {
+                    let _ = sock.send_to(&r, from).await;
+                }
+                continue;
+            }
+            Some(Fault::DnsNoAnswer) => continue,
+            Some(Fault::DnsDelay { delay: d }) => delay = Some(d),
+            _ => {}
+        }
         let answer = {
             let snap = rx.borrow();
             let s: Vec<&Value> = snap.services.iter().collect();
             let sl: Vec<&Value> = snap.slices.iter().collect();
             dns::answer(&query, &domain, &s, &sl)
         };
-        match answer {
-            Answer::Reply(r) => {
+        let sock = Arc::clone(&sock);
+        let up = upstreams.first().copied();
+        // Answered on a task of its own, so a delayed answer holds up no
+        // other query.
+        tokio::spawn(async move {
+            if let Some(d) = delay {
+                tokio::time::sleep(d).await;
+            }
+            let reply = match answer {
+                Answer::Reply(r) => Some(r),
+                Answer::Forward => match up {
+                    Some(up) => forward(&query, SocketAddrV4::new(up, 53))
+                        .await
+                        .ok()
+                        .flatten(),
+                    None => None,
+                },
+                Answer::Drop => None,
+            };
+            if let Some(r) = reply {
                 let _ = sock.send_to(&r, from).await;
             }
-            Answer::Forward => {
-                let Some(up) = upstreams.first().copied() else {
-                    continue;
-                };
-                let sock = Arc::clone(&sock);
-                tokio::spawn(async move {
-                    if let Ok(Some(r)) = forward(&query, SocketAddrV4::new(up, 53)).await {
-                        let _ = sock.send_to(&r, from).await;
-                    }
-                });
-            }
-            Answer::Drop => {}
-        }
+        });
     }
 }
 
@@ -430,5 +574,76 @@ async fn forward(query: &[u8], upstream: SocketAddrV4) -> io::Result<Option<Vec<
         Ok(Ok(n)) => Ok(Some(buf[..n].to_vec())),
         Ok(Err(e)) => Err(e),
         Err(_) => Ok(None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpStream;
+
+    /// Two connected sockets on loopback.
+    async fn pair() -> (TcpStream, TcpStream) {
+        let l = kubemu_env_real::net::bind_tcp("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        let l = tokio::net::TcpListener::from_std(l.into_std()).unwrap();
+        let a = TcpStream::from_std(kubemu_env_real::net::connect_tcp(addr).unwrap()).unwrap();
+        let (b, _) = l.accept().await.unwrap();
+        (a, b)
+    }
+
+    /// ADR 0034: a reset after N bytes in one direction passes exactly N
+    /// of them, while the other direction flows freely.
+    #[tokio::test]
+    async fn resets_after_the_byte_budget() {
+        for (direction, want_req, want_resp) in [
+            (Direction::Request, 10, 100),
+            (Direction::Response, 100, 10),
+        ] {
+            let (mut client, mut proxy_client) = pair().await;
+            let (mut proxy_up, mut backend) = pair().await;
+            let task = tokio::spawn(async move {
+                let r = copy_until(&mut proxy_client, &mut proxy_up, 10, direction).await;
+                if r {
+                    reset(&proxy_client);
+                    reset(&proxy_up);
+                }
+                r
+            });
+            // The free direction first: a reset loses what is still in
+            // flight, as a real one does.
+            let mut buf = [0u8; 100];
+            if direction == Direction::Request {
+                backend.write_all(&[2; 100]).await.unwrap();
+                client.read_exact(&mut buf).await.unwrap();
+                client.write_all(&[1; 100]).await.unwrap();
+            } else {
+                client.write_all(&[1; 100]).await.unwrap();
+                backend.read_exact(&mut buf).await.unwrap();
+                backend.write_all(&[2; 100]).await.unwrap();
+            }
+            let read_all = |mut s: TcpStream| async move {
+                let mut got = Vec::new();
+                let mut buf = [0u8; 256];
+                loop {
+                    match tokio::time::timeout(Duration::from_millis(500), s.read(&mut buf)).await {
+                        Ok(Ok(n)) if n > 0 => got.extend_from_slice(&buf[..n]),
+                        _ => return got.len(),
+                    }
+                }
+            };
+            let (b, c) = tokio::join!(read_all(backend), read_all(client));
+            let (at_backend, at_client) = match direction {
+                Direction::Request => (b, 100 + c),
+                _ => (100 + b, c),
+            };
+            assert_eq!(
+                (at_backend, at_client),
+                (want_req, want_resp),
+                "{direction:?}"
+            );
+            assert!(task.await.unwrap(), "{direction:?} reset");
+        }
     }
 }

@@ -15,6 +15,7 @@ kubemu-api.workspace = true
 kubemu-apiserver.workspace = true
 kubemu-controllers.workspace = true
 kubemu-env.workspace = true
+kubemu-faults.workspace = true
 kubemu-env-real = { workspace = true, features = ["zygote"] }
 kubemu-image.workspace = true
 kubemu-ingress.workspace = true

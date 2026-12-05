@@ -36,7 +36,7 @@ mod read;
 mod reviews;
 mod scale;
 mod selector;
-pub use selector::selector_matches;
+pub use selector::{LabelSelector, selector_matches};
 mod services;
 mod ssa_schema;
 mod status;
@@ -49,9 +49,10 @@ mod token_request;
 mod watch;
 mod webhook;
 mod write;
-mod yaml;
+pub mod yaml;
 
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::Arc;
 use std::time::Duration;
 
 use kubemu_api_types::{RESOURCES, ResourceInfo, resource};
@@ -107,6 +108,25 @@ pub struct Api {
     suspended: Option<webhook::Pending>,
     /// The suspended write being resumed.
     resuming: Option<Box<webhook::Continuation>>,
+    /// Each cluster's fault schedule and log (ADR 0034); forks start with
+    /// their snapshot's schedule.
+    faults: BTreeMap<String, kubemu_faults::Faults>,
+    /// Where every cluster's fired faults go, with the cluster's name.
+    fault_sink: Option<FaultSink>,
+}
+
+/// Receives each cluster's fired faults (ADR 0034): the shell appends
+/// them to the cluster's `faults.jsonl`, the sim to its trace.
+#[derive(Clone)]
+pub struct FaultSink(pub Arc<FaultSinkFn>);
+
+/// What a [`FaultSink`] calls: the cluster's name and the fired fault.
+pub type FaultSinkFn = dyn Fn(&str, &kubemu_faults::Injected) + Send + Sync;
+
+impl std::fmt::Debug for FaultSink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FaultSink")
+    }
 }
 
 /// One cluster as [`Api::capture`] found it: its store, CRD catalog,
@@ -117,6 +137,8 @@ pub struct ClusterState {
     catalog: crd::Catalog,
     network: ClusterNetwork,
     pki: pki::Pki,
+    /// The fault schedule with its counters (ADR 0034).
+    faults: Option<kubemu_faults::FaultSchedule>,
 }
 
 impl ClusterState {
@@ -249,6 +271,8 @@ impl Api {
             advertised: BTreeMap::new(),
             suspended: None,
             resuming: None,
+            faults: BTreeMap::new(),
+            fault_sink: None,
         }
     }
 
@@ -286,6 +310,7 @@ impl Api {
         let svc_ip = std::net::IpAddr::V4(net.service_cidr.first_host());
         let pki = pki::Pki::new(&self.env, &self.domain, &[svc_ip]);
         self.pkis.insert(name.to_owned(), pki);
+        self.add_faults(name, kubemu_faults::Faults::default());
         let ns = resource("", "v1", "namespaces").expect("namespaces are served");
         for n in strategy::SYSTEM_NAMESPACES {
             let body = json!({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": n}});
@@ -374,6 +399,52 @@ impl Api {
             .map_err(|_| ApiError::unauthorized())
     }
 
+    fn add_faults(&mut self, cluster: &str, f: kubemu_faults::Faults) {
+        f.set_sink(self.fault_sink.clone().map(|s| {
+            let name = cluster.to_owned();
+            let sink: kubemu_faults::Sink = Arc::new(move |i| (s.0)(&name, i));
+            sink
+        }));
+        self.faults.insert(cluster.to_owned(), f);
+    }
+
+    /// A cluster's faults (ADR 0034): its schedule and log, shared with the
+    /// proxies, DNS and kubelets that inject them.
+    pub fn faults(&self, cluster: &str) -> Option<&kubemu_faults::Faults> {
+        self.faults.get(cluster)
+    }
+
+    /// Sends every cluster's fired faults, from now on, to `sink`.
+    pub fn set_fault_sink(&mut self, sink: FaultSink) {
+        self.fault_sink = Some(sink);
+        let clusters: Vec<(String, kubemu_faults::Faults)> = self
+            .faults
+            .iter()
+            .map(|(c, f)| (c.clone(), f.clone()))
+            .collect();
+        for (c, f) in clusters {
+            self.add_faults(&c, f);
+        }
+    }
+
+    /// Parses a `FaultSchedule` object (JSON) for `cluster`: its pod
+    /// targets' label selectors are checked too.
+    pub fn parse_faults(&self, object: &Value) -> ApiResult<kubemu_faults::FaultSchedule> {
+        let s = kubemu_faults::FaultSchedule::new(self.env.clone(), object)
+            .map_err(ApiError::bad_request)?;
+        for (i, sc) in s.spec().scripted.iter().enumerate() {
+            if let Some(sel) = &sc.target.label_selector {
+                selector::LabelSelector::parse(sel).map_err(|e| {
+                    ApiError::bad_request(format!(
+                        "scripted[{i}].target.labelSelector: {}",
+                        e.message
+                    ))
+                })?;
+            }
+        }
+        Ok(s)
+    }
+
     /// Sets the address the `kubernetes` Service's endpoints point at: the
     /// API server's, as pods reach it (ADR 0027). The bootstrap controller
     /// writes them.
@@ -406,6 +477,7 @@ impl Api {
             catalog: self.catalogs.get(cluster).ok_or_else(missing)?.clone(),
             network: *self.networks.get(cluster).ok_or_else(missing)?,
             pki: self.pkis.get(cluster).ok_or_else(missing)?.clone(),
+            faults: self.faults.get(cluster).and_then(|f| f.schedule()),
         })
     }
 
@@ -418,6 +490,8 @@ impl Api {
         self.catalogs.insert(to.to_owned(), state.catalog.clone());
         self.networks.insert(to.to_owned(), state.network);
         self.pkis.insert(to.to_owned(), state.pki.clone());
+        let faults = kubemu_faults::Faults::from_schedule(state.faults.clone());
+        self.add_faults(to, faults);
         self.trace(format!("cluster {to} forked from {from}"));
         Ok(())
     }
@@ -430,6 +504,7 @@ impl Api {
         self.networks.remove(cluster);
         self.pkis.remove(cluster);
         self.advertised.remove(cluster);
+        self.faults.remove(cluster);
         if found {
             self.trace(format!("cluster {cluster} removed"));
         }
@@ -554,10 +629,11 @@ impl Api {
         let mut batch = match self.store.cluster(&c.cluster) {
             Ok(cs) => c.poll(cs, now),
             Err(_) => WatchBatch {
-                events: Vec::new(),
                 closed: true,
+                ..WatchBatch::default()
             },
         };
+        self.watch_fault(c, &mut batch);
         if let Some(custom) = &c.custom {
             for event in &mut batch.events {
                 if event["type"] != "ERROR" {
@@ -599,6 +675,41 @@ impl Api {
             }
         }
         batch
+    }
+
+    /// ADR 0034: a watch about to deliver events may break, expire or lag.
+    fn watch_fault(&self, c: &mut WatchCursor, batch: &mut WatchBatch) {
+        if batch.closed || batch.events.is_empty() {
+            return;
+        }
+        let Some(f) = self.faults.get(&c.cluster) else {
+            return;
+        };
+        let r = kubemu_faults::Request {
+            verb: "watch",
+            resource: &c.fault_resource,
+            namespace: c.namespace.as_deref().unwrap_or(""),
+            name: "",
+            user_agent: &c.user_agent,
+        };
+        match f.on_watch(&r, batch.events.len()) {
+            Some(kubemu_faults::Fault::WatchGone) => {
+                let e = ApiError::gone(format!(
+                    "too old resource version: {} (kubemu fault: watch-gone)",
+                    c.rv
+                ));
+                batch.events = vec![WatchCursor::event("ERROR", e.to_status())];
+                batch.closed = true;
+                c.done = true;
+            }
+            Some(kubemu_faults::Fault::WatchDrop { deliver }) => {
+                batch.events.truncate(deliver);
+                batch.closed = true;
+                c.done = true;
+            }
+            Some(kubemu_faults::Fault::WatchDelay { delay }) => batch.delay = Some(delay),
+            _ => {}
+        }
     }
 
     fn route(&mut self, cluster: &str, req: &HttpRequest) -> ApiResult<Reply> {
@@ -678,6 +789,26 @@ impl Api {
                 "the server does not allow this method on the requested resource ({} {})",
                 req.method, req.path
             )));
+        }
+        // ADR 0034: an injected error answers instead of the request. A
+        // resumed write was decided on when it first arrived.
+        if self.resuming.is_none()
+            && let Some(f) = self.faults.get(cluster)
+        {
+            let resource = match &ctx.subresource {
+                Some(s) => format!("{}/{s}", r.plural),
+                None => r.plural.to_owned(),
+            };
+            let fr = kubemu_faults::Request {
+                verb,
+                resource: &resource,
+                namespace: ctx.namespace.as_deref().unwrap_or(""),
+                name: ctx.name.as_deref().unwrap_or(""),
+                user_agent: ctx.user_agent.as_deref().unwrap_or(""),
+            };
+            if let Some(fault) = f.on_request(&fr) {
+                return Ok(Reply::Response(fault_response(&ctx, fault)));
+            }
         }
         if ctx.subresource.as_deref() == Some("token") {
             return self.token_request(&ctx, req).map(Reply::Response);
@@ -861,6 +992,8 @@ impl Api {
                 content_type: "text/plain; charset=utf-8".into(),
                 body: Body::Text("ok".into()),
                 warnings: Vec::new(),
+                retry_after: None,
+                delay: None,
             },
             Target::OpenApiV2 => crd_openapi::v2(catalog),
             Target::OpenApiV3(p) => crd_openapi::v3(catalog, p.as_deref())?,
@@ -956,6 +1089,8 @@ impl Api {
             resource_info: kubemu_api_types::resource(ctx.r.group, ctx.r.version, ctx.r.plural),
             table: None,
             partial: None,
+            fault_resource: ctx.r.plural.to_owned(),
+            user_agent: ctx.user_agent.clone().unwrap_or_default(),
         };
         if send_initial || matches!(rv, None | Some(0)) {
             if let Some(n) = rv
@@ -989,6 +1124,53 @@ impl Api {
 /// IP, as the API server creates it at startup and its bootstrap
 /// controller recreates it (`kubemu_controllers::bootstrap`). Its
 /// endpoints (the API server, for pods) wait for TLS.
+/// What an injected API fault answers (ADR 0034).
+fn fault_response(ctx: &Ctx<'_>, fault: kubemu_faults::Fault) -> HttpResponse {
+    let why = format!("kubemu fault injected: {fault}");
+    let e = match fault {
+        kubemu_faults::Fault::ApiError { status: 409, .. } => {
+            ApiError::conflict(ctx.subject(ctx.name.as_deref().unwrap_or("")), &why)
+        }
+        kubemu_faults::Fault::ApiError {
+            status: 429,
+            retry_after,
+        } => {
+            let mut e = ApiError::new(429, "TooManyRequests", why);
+            e.details = Some(Box::new(status::Details {
+                retry_after_seconds: retry_after.map(|r| u32::try_from(r).unwrap_or(u32::MAX)),
+                ..Default::default()
+            }));
+            e
+        }
+        kubemu_faults::Fault::ApiError {
+            status: 503,
+            retry_after,
+        } => {
+            let mut e = ApiError::new(503, "ServiceUnavailable", why);
+            if let Some(r) = retry_after {
+                e.details = Some(Box::new(status::Details {
+                    retry_after_seconds: Some(u32::try_from(r).unwrap_or(u32::MAX)),
+                    ..Default::default()
+                }));
+            }
+            e
+        }
+        kubemu_faults::Fault::ApiTimeout { .. } => ApiError::new(
+            504,
+            "Timeout",
+            format!(
+                "the server was unable to return a response in the time allotted, but may still be processing the request ({why})"
+            ),
+        ),
+        _ => ApiError::internal(why),
+    };
+    let mut r = HttpResponse::error(&e);
+    if let kubemu_faults::Fault::ApiTimeout { delay } = fault {
+        r.delay = Some(delay);
+    }
+    r
+}
+
 pub fn kubernetes_service(net: &ClusterNetwork) -> Value {
     json!({
         "apiVersion": "v1", "kind": "Service",

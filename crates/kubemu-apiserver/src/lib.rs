@@ -348,7 +348,13 @@ async fn handle(State(s): State<Arc<Shared>>, mut req: Request) -> Response {
         s.changed.notify_waiters();
     }
     match reply {
-        Reply::Response(r) => response(r),
+        Reply::Response(r) => {
+            // An injected timeout (ADR 0034) answers late.
+            if let Some(d) = r.delay {
+                tokio::time::sleep(d).await;
+            }
+            response(r)
+        }
         Reply::Watch(c) => watch(s, c),
         Reply::Stream(r) => remote::serve(s, r, &headers, upgrade).await,
         Reply::Admission(_) => unreachable!("resumed above"),
@@ -362,6 +368,9 @@ fn response(r: HttpResponse) -> Response {
     let h = resp.headers_mut();
     if let Ok(ct) = HeaderValue::from_str(&r.content_type) {
         h.insert(header::CONTENT_TYPE, ct);
+    }
+    if let Some(s) = r.retry_after {
+        h.insert(header::RETRY_AFTER, HeaderValue::from(s));
     }
     for w in r.warnings {
         let v = format!("299 - {}", serde_json::Value::String(w));
@@ -386,6 +395,10 @@ fn watch(s: Arc<Shared>, cursor: WatchCursor) -> Response {
             notified.as_mut().enable();
             let batch = s.api.lock().expect("api lock poisoned").watch_poll(&mut c);
             if !batch.events.is_empty() || batch.closed {
+                // An injected watch delay (ADR 0034).
+                if let Some(d) = batch.delay {
+                    tokio::time::sleep(d).await;
+                }
                 let mut buf = Vec::new();
                 for e in &batch.events {
                     buf.extend_from_slice(e.to_string().as_bytes());

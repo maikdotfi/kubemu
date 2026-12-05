@@ -1180,6 +1180,7 @@ dependencies = [
  "kubemu-api-types",
  "kubemu-env",
  "kubemu-env-sim",
+ "kubemu-faults",
  "kubemu-net",
  "kubemu-patch",
  "kubemu-proto",
@@ -1245,6 +1246,7 @@ dependencies = [
  "kubemu-controllers",
  "kubemu-env",
  "kubemu-env-real",
+ "kubemu-faults",
  "kubemu-image",
  "kubemu-runtime",
  "kubemu-scheduler",
@@ -1270,6 +1272,7 @@ dependencies = [
  "kubemu-api-types",
  "kubemu-env",
  "kubemu-env-sim",
+ "kubemu-faults",
  "kubemu-ingress",
  "kubemu-net",
  "kubemu-store",
@@ -1312,6 +1315,7 @@ version = "0.0.0"
 dependencies = [
  "kubemu-env",
  "kubemu-env-sim",
+ "serde_json",
 ]
 
 [[package]]
@@ -1387,6 +1391,7 @@ dependencies = [
  "kubemu-controllers",
  "kubemu-env",
  "kubemu-env-real",
+ "kubemu-faults",
  "kubemu-image",
  "kubemu-ingress",
  "kubemu-net",
@@ -1417,7 +1422,6 @@ dependencies = [
  "kubemu-controllers",
  "kubemu-env",
  "kubemu-env-sim",
- "kubemu-faults",
  "kubemu-ingress",
  "kubemu-scheduler",
  "kubemu-snapshot",

@@ -415,6 +415,19 @@
       "baseline": {"type": "real-pods", "ref": "host directories and mounts"}
     },
     {
+      "id": "reference-app-chaos",
+      "title": "the reference chart under one FaultSchedule twice, on forks of one snapshot: resets and latency at the ingress, resets to Postgres through the Service proxy, DNS failures, a pod kill; the same fault per point, target and n in both runs, and a replay without divergence",
+      "kinds": ["Pod", "Service", "Ingress"],
+      "verbs": ["get", "list"],
+      "executor": "real",
+      "requires": ["root", "network"],
+      "support": "supported",
+      "notes": "ADR 0034: fault decisions are reproducible, the workload's execution is not",
+      "test": "scripts/reference-app-chaos.sh",
+      "run": "mise run reference-app-chaos",
+      "baseline": {"type": "real-pods", "ref": "the two runs' fault logs, compared per point"}
+    },
+    {
       "id": "cert-manager-install",
       "title": "helm install of cert-manager v1.19.1 with Helm 4's defaults: CRDs, its admission webhooks with the CA cainjector injects, the startupapicheck hook",
       "kinds": ["CustomResourceDefinition", "ValidatingWebhookConfiguration", "MutatingWebhookConfiguration", "APIService", "Deployment", "Job", "Pod", "Secret", "Lease"],

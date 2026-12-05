@@ -14,6 +14,7 @@ workspace = true
 kubemu-api.workspace = true
 kubemu-api-types.workspace = true
 kubemu-env.workspace = true
+kubemu-faults.workspace = true
 kubemu-ingress.workspace = true
 kubemu-net.workspace = true
 kubemu-store.workspace = true

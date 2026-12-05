@@ -15,6 +15,8 @@
 //! - A stop ends the container after 1 ms with exit code 143 (SIGTERM),
 //!   or, with [`SIM_IGNORE_SIGTERM`] `"true"`, at the end of its grace
 //!   period with 137 (SIGKILL).
+//! - An injected kill (ADR 0034) ends the container after 1 ms with 137;
+//!   an injected pause has no effect (nothing runs to freeze).
 //! - Handlers (probes, hooks) finish after 1 ms and succeed, unless
 //!   [`SIM_FAIL_HANDLERS`] lists them as `<container>:<kind>`
 //!   (`"web:readiness,web:postStart"`; kinds as in
@@ -344,6 +346,21 @@ impl WorkloadExecutor for SimExecutor {
         };
         if c.exit.is_none_or(|(at, _)| stop.0 < at) {
             c.exit = Some(stop);
+        }
+    }
+
+    fn kill_container(&mut self, pod_uid: &str, name: &str) {
+        let now = self.now();
+        let Some(c) = self
+            .pods
+            .get_mut(pod_uid)
+            .and_then(|p| p.containers.get_mut(name))
+        else {
+            return;
+        };
+        let kill = (after(now, TICK), 137);
+        if c.exit.is_none_or(|(at, _)| kill.0 < at) {
+            c.exit = Some(kill);
         }
     }
 

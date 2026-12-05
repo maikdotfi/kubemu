@@ -20,6 +20,10 @@
 //!   overlay rootfs, a config from [`spec`], run by libcontainer as a child
 //!   of the zygote, which reports its exit. Stops are SIGTERM, then
 //!   SIGKILL after the grace period, through a pidfd.
+//! - **Faults** (ADR 0034): a kill is SIGKILL through the pidfd; a pause
+//!   freezes the pod's cgroup (the cluster's, for a node pause) and thaws
+//!   it after its length. A sandbox removed and created again under the
+//!   same UID (a node kill) is created once the removal finished.
 //! - **Logs**: stdout and stderr in the kubelet's CRI format under
 //!   `<state>/clusters/<cluster>/logs/<ns>_<pod>_<uid>/<container>/<restartCount>.log`.
 //! - **Handlers**: `exec` in the container; `httpGet` and `tcpSocket` from
@@ -256,7 +260,12 @@ fn cluster_close(cfg: &Config) -> Vec<u8> {
 /// `timeout`. A cluster with no pods has nothing to freeze.
 pub fn freeze(cfg: &Config, frozen: bool, timeout: Duration) -> Result<(), String> {
     let dir = Path::new(CGROUP_ROOT).join(cfg.cgroup().trim_start_matches('/'));
-    if fs::symlink_metadata(&dir).is_err() {
+    freeze_dir(&dir, frozen, timeout)
+}
+
+/// [`freeze`] for the cgroup at `dir`.
+fn freeze_dir(dir: &Path, frozen: bool, timeout: Duration) -> Result<(), String> {
+    if fs::symlink_metadata(dir).is_err() {
         return Ok(());
     }
     let what = if frozen { "freezing" } else { "thawing" };
@@ -325,6 +334,8 @@ struct State {
     early: BTreeMap<i32, i32>,
     /// `kubectl exec` processes waiting for their exit status.
     execs: BTreeMap<i32, oneshot::Sender<i32>>,
+    /// Sandboxes being removed, by UID: `true` once they are gone.
+    removing: BTreeMap<String, tokio::sync::watch::Receiver<bool>>,
     zygote_gone: bool,
 }
 
@@ -1072,6 +1083,16 @@ impl Closer {
     }
 }
 
+/// Marks a sandbox's removal done when dropped, however its task ends.
+struct Removed(tokio::sync::watch::Sender<bool>, Arc<Inner>, String);
+
+impl Drop for Removed {
+    fn drop(&mut self) {
+        self.1.lock().removing.remove(&self.2);
+        let _ = self.0.send(true);
+    }
+}
+
 impl WorkloadExecutor for RealExecutor {
     fn create_sandbox(&mut self, pod: &Value, ip: &str, volumes: &Volumes) {
         let Some(uid) = pod["metadata"]["uid"].as_str().map(str::to_owned) else {
@@ -1143,7 +1164,13 @@ impl WorkloadExecutor for RealExecutor {
                          "dirs": dirs, "emptyDirs": empty_dirs, "provisioned": provisioned,
                          "fsGroup": fs_group, "tmpfs": tmpfs, "resolv": resolv, "network": link});
         let inner = Arc::clone(inner);
+        let removing = inner.lock().removing.get(&uid).cloned();
         self.rt.spawn(async move {
+            // The same pod's earlier sandbox (a node kill, ADR 0034) goes
+            // first: its removal deletes the directory this one uses.
+            if let Some(mut gone) = removing {
+                let _ = gone.wait_for(|g| *g).await;
+            }
             let mut r = inner.call(req).await.map(|_| ());
             if r.is_ok() {
                 // The files are in place before the sandbox is ready.
@@ -1295,7 +1322,11 @@ impl WorkloadExecutor for RealExecutor {
         let inner = Arc::clone(&self.inner);
         let dir = inner.cfg.pods_dir().join(pod_uid);
         let req = inner.remove_request(pod_uid, &dir, &p.ids);
+        let (done, gone) = tokio::sync::watch::channel(false);
+        inner.lock().removing.insert(pod_uid.to_owned(), gone);
+        let uid = pod_uid.to_owned();
         self.rt.spawn(async move {
+            let _done = Removed(done, Arc::clone(&inner), uid);
             let _ = tokio::task::spawn_blocking(move || {
                 for fd in pidfds {
                     let _ = linux::pidfd_wait(fd.as_fd(), Duration::from_secs(5));
@@ -1322,6 +1353,37 @@ impl WorkloadExecutor for RealExecutor {
             }
         });
         self.inner.changed.notify_one();
+    }
+
+    fn kill_container(&mut self, pod_uid: &str, name: &str) {
+        let s = self.inner.lock();
+        let Some(c) = s.pods.get(pod_uid).and_then(|p| p.containers.get(name)) else {
+            return;
+        };
+        if let (ContainerState::Running { .. }, Some(fd)) = (&c.state, &c.pidfd) {
+            let _ = linux::pidfd_signal(fd.as_fd(), true);
+        }
+    }
+
+    fn pause(&mut self, pod_uid: Option<&str>, length: Duration) {
+        let mut dir = Path::new(CGROUP_ROOT).join(self.inner.cfg.cgroup().trim_start_matches('/'));
+        if let Some(uid) = pod_uid {
+            dir.push(uid);
+        }
+        self.rt.spawn(async move {
+            let d = dir.clone();
+            let frozen =
+                tokio::task::spawn_blocking(move || freeze_dir(&d, true, Duration::from_secs(10)))
+                    .await;
+            if !matches!(frozen, Ok(Ok(()))) {
+                eprintln!("kubemu: fault pause of {}: {frozen:?}", dir.display());
+            }
+            tokio::time::sleep(length).await;
+            let _ = tokio::task::spawn_blocking(move || {
+                freeze_dir(&dir, false, Duration::from_secs(10))
+            })
+            .await;
+        });
     }
 
     fn observe(&mut self, _now: MonoTime) -> RuntimeState {

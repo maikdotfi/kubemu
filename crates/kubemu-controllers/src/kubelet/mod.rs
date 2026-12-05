@@ -71,6 +71,7 @@ use std::time::Duration;
 
 use kubemu_api::{Cidr, object, token};
 use kubemu_env::{Env, MonoTime};
+use kubemu_faults::{Due, Fault, Faults, PodTarget, Point};
 use serde_json::{Value, json};
 
 use crate::events::{self, Event, NORMAL, WARNING};
@@ -1536,6 +1537,110 @@ impl Kubelet {
 }
 
 /// The pod's QoS class from its containers' requests and limits.
+/// Whether a scripted fault's target names `pod`.
+fn targets(t: &PodTarget, pod: &Value) -> bool {
+    t.namespace
+        .as_deref()
+        .is_none_or(|n| n == object::namespace(pod))
+        && t.name
+            .as_deref()
+            .is_none_or(|n| kubemu_faults::spec::glob(n, object::name(pod)))
+        && t.label_selector.as_deref().is_none_or(|s| {
+            kubemu_api::LabelSelector::parse(s)
+                .is_ok_and(|sel| sel.matches(pod["metadata"].get("labels")))
+        })
+}
+
+/// Carries out the scripted faults due for this node (ADR 0034): kills and
+/// pauses of the pods they target, or of every pod for a node fault. A
+/// node kill removes every sandbox and forgets every pod, so they start
+/// again as after a reboot (as on a fork, ADR 0033). Returns a warning
+/// Event per pod hit.
+fn inject_faults(
+    faults: Option<&Faults>,
+    node: &str,
+    mine: &[&Value],
+    exec: &mut dyn WorkloadExecutor,
+    states: &mut BTreeMap<String, PodState>,
+    handlers: &mut BTreeMap<HandlerId, HandlerRef>,
+) -> Vec<Action> {
+    let Some(f) = faults else {
+        return Vec::new();
+    };
+    let mut events = Vec::new();
+    let mut event = |pod: &Value, due: &Due| {
+        let source = events::Source::Record {
+            component: "kubelet",
+            host: node.to_owned(),
+        };
+        let msg = format!(
+            "kubemu fault injected: {} (FaultSchedule scripted[{}])",
+            due.fault, due.index
+        );
+        events.push(Action::Event(Event::new(
+            source,
+            events::reference(pod),
+            WARNING,
+            "FaultInjected",
+            msg,
+        )));
+    };
+    let key = |p: &Value| format!("{}/{}", object::namespace(p), object::name(p));
+    let running = |p: &&&Value| !is_terminal(p) && !object::is_deleting(p);
+    for due in f.take_due(node) {
+        match due.fault {
+            Fault::PodKill | Fault::PodPause { .. } => {
+                for p in mine
+                    .iter()
+                    .filter(running)
+                    .filter(|p| targets(&due.target, p))
+                {
+                    let uid = object::uid(p).unwrap_or("");
+                    if let Fault::PodPause { length } = due.fault {
+                        exec.pause(Some(uid), length);
+                    } else {
+                        for c in containers(&p["spec"], "initContainers")
+                            .chain(containers(&p["spec"], "containers"))
+                        {
+                            exec.kill_container(uid, c["name"].as_str().unwrap_or(""));
+                        }
+                    }
+                    f.record(&due, Point::Pod, &key(p));
+                    event(p, &due);
+                }
+            }
+            Fault::NodeKill => {
+                let uids: BTreeSet<String> = states
+                    .keys()
+                    .cloned()
+                    .chain(
+                        mine.iter()
+                            .filter_map(|p| object::uid(p).map(str::to_owned)),
+                    )
+                    .collect();
+                for uid in &uids {
+                    exec.remove_sandbox(uid);
+                }
+                states.clear();
+                handlers.clear();
+                f.record(&due, Point::Node, node);
+                for p in mine.iter().filter(running) {
+                    event(p, &due);
+                }
+            }
+            Fault::NodePause { length } => {
+                exec.pause(None, length);
+                f.record(&due, Point::Node, node);
+                for p in mine.iter().filter(running) {
+                    event(p, &due);
+                }
+            }
+            _ => {}
+        }
+    }
+    events
+}
+
 pub fn qos_class(pod: &Value) -> &'static str {
     let all: Vec<&Value> = ["initContainers", "containers"]
         .iter()
@@ -1604,6 +1709,14 @@ impl Controller for Kubelet {
             pods: states,
             handlers,
         } = self;
+        let mut fault_events = inject_faults(
+            view.faults(),
+            node_name,
+            &mine,
+            executor.as_mut(),
+            states,
+            handlers,
+        );
         let rt = executor.observe(now);
         // Failed probes, as (pod UID, container, `Unhealthy` message).
         let mut unhealthy = Vec::new();
@@ -1720,6 +1833,10 @@ impl Controller for Kubelet {
         if let Some(t) = r.exec.next_change() {
             r.wake_at(t);
         }
+        if let Some(t) = view.faults().and_then(|f| f.next_due(node_name)) {
+            r.wake_at(t);
+        }
+        actions.append(&mut fault_events);
         actions.extend(r.events.drain(..).map(Action::Event));
         actions.extend(r.wake.map(Action::RequeueAt));
         actions

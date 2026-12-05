@@ -47,6 +47,10 @@ pub struct WatchCursor {
     pub(crate) table: Option<crate::table::TableOptions>,
     /// Events carry `PartialObjectMetadata` of this apiVersion.
     pub(crate) partial: Option<&'static str>,
+    /// The resource's plural and the client's user agent, for the watch
+    /// fault point (ADR 0034).
+    pub(crate) fault_resource: String,
+    pub(crate) user_agent: String,
 }
 
 /// One poll's worth of a watch stream.
@@ -56,6 +60,9 @@ pub struct WatchBatch {
     pub events: Vec<Value>,
     /// The stream is over; close the connection after sending `events`.
     pub closed: bool,
+    /// Send `events` this late (an injected watch delay, ADR 0034). The
+    /// sim does not wait.
+    pub delay: Option<std::time::Duration>,
 }
 
 impl WatchCursor {

@@ -963,3 +963,62 @@ fn runtime_default_seccomp_warns() {
         .collect();
     assert_eq!(on, [("spec.containers{inherits}", "Warning")]);
 }
+
+/// ADR 0034: a scripted pod kill restarts only the targeted pod's
+/// containers (exit 137); a node kill restarts every pod as after a
+/// reboot. Each is logged and named in a warning Event.
+#[test]
+fn scripted_kills() {
+    let mut n = Node::new(5, "10.244.0.0/24");
+    let spec = json!({"containers": [{"name": "c", "image": "i"}]});
+    n.create("db", spec.clone(), json!({}));
+    n.create("web", spec, json!({}));
+    let schedule = json!({"scripted": [
+        {"at": "10s", "fault": "pod-kill", "target": {"name": "d*"}},
+        {"at": "30s", "fault": "node-kill"},
+    ]});
+    let s = n.api.parse_faults(&schedule).unwrap();
+    n.api.faults("c").unwrap().apply(s);
+    n.run(5 * S);
+    let restarts =
+        |n: &mut Node, p: &str| cs(&n.pod(p), "containerStatuses", "c")["restartCount"].as_i64();
+    assert_eq!(
+        (restarts(&mut n, "db"), restarts(&mut n, "web")),
+        (Some(0), Some(0))
+    );
+    n.run(10 * S);
+    assert_eq!(
+        (restarts(&mut n, "db"), restarts(&mut n, "web")),
+        (Some(1), Some(0))
+    );
+    let db = n.pod("db");
+    let last = &cs(&db, "containerStatuses", "c")["lastState"]["terminated"];
+    assert_eq!(last["exitCode"], 137);
+    n.run(20 * S);
+    assert_eq!(
+        (restarts(&mut n, "db"), restarts(&mut n, "web")),
+        (Some(2), Some(1))
+    );
+    for p in ["db", "web"] {
+        assert_eq!(n.pod(p)["status"]["phase"], "Running", "{p}");
+    }
+    let log: Vec<String> = n
+        .api
+        .faults("c")
+        .unwrap()
+        .log()
+        .iter()
+        .map(|i| i.logged().to_string())
+        .collect();
+    assert_eq!(
+        log,
+        ["pod default/db #0: pod-kill", "node n1 #0: node-kill"]
+    );
+    let (events, _) = events_of(&mut n, "web");
+    assert!(
+        events
+            .iter()
+            .any(|(r, _, m)| r == "FaultInjected" && m.contains("node-kill")),
+        "{events:?}"
+    );
+}

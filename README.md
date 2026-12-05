@@ -104,9 +104,9 @@ Design: a **synchronous deterministic core plus a tokio shell**, modelled on Tur
 | **L3** | Fully deterministic execution (thread interleavings), Hermit-style | Kept *possible* via `WorkloadExecutor`; not planned |
 
 ### 3.3 Fault model
-- `FaultSchedule` is a CRD in the kubemu API group: a seed, a set of fault generators (with probabilities, targets and time windows) and explicit scripted faults.
-- Every injected fault is logged as a structured event with its seed, logical time and target, and attached to the test report.
-- **Replay:** `kubemu replay --seed X --trace run.json` reproduces the same fault schedule against the same manifests.
+- `FaultSchedule` is an object of kubemu's control API, one per cluster (ADR 0034; a CRD view later): a seed, a set of fault generators (with probabilities, targets and time windows) and explicit scripted faults. Each decision is seeded per injection point, target and count, so the n-th request to a target gets the same fault in every run.
+- Every injected fault is logged with its point, target, count, time and source (`kubemu faults log`, `<state-dir>/clusters/<cluster>/faults.jsonl`) and attached to the test report.
+- **Replay:** `kubemu replay --schedule S --log faults.jsonl` applies the schedule and reports the first decision that differs from the log; `kubemu faults diff` compares two runs' logs. Fault decisions are reproducible; real workloads' execution is not (ADR 0034).
 - **Injection points:**
   - API server middleware
   - service proxy and ingress proxy (network faults happen here, in userspace, so no eBPF is needed)
@@ -209,7 +209,7 @@ Unsupported resources return clear errors and appear in a compatibility report. 
   - `kubemu down`
   - `kubemu snapshot save|fork|delete` and `kubemu down --cluster` (forks of the running `kubemu up`, ADR 0033); `export|import` later
   - `kubemu kubeconfig`
-  - `kubemu faults apply`
+  - `kubemu faults apply|get|clear|log|diff` (ADR 0034)
   - `kubemu replay`
   - `kubemu report`
 - **Config file** (`kubemu.yaml`): clusters, images to pre-seed, substitutions, fault defaults, seed.

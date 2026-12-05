@@ -245,6 +245,8 @@ pub fn openapi_v2() -> HttpResponse {
         content_type: "application/json".into(),
         body: Body::Static(OPENAPI_V2),
         warnings: Vec::new(),
+        retry_after: None,
+        delay: None,
     }
 }
 
@@ -255,6 +257,8 @@ pub fn openapi_v2_protobuf() -> HttpResponse {
         content_type: crate::http::OPENAPI_V2_PROTOBUF.into(),
         body: Body::Bytes(kubemu_api_types::OPENAPI_V2_PB.into()),
         warnings: Vec::new(),
+        retry_after: None,
+        delay: None,
     }
 }
 
@@ -283,6 +287,8 @@ pub fn openapi_v3(path: Option<&str>) -> ApiResult<HttpResponse> {
                 content_type: "application/json".into(),
                 body: Body::Static(d.document),
                 warnings: Vec::new(),
+                retry_after: None,
+                delay: None,
             })
         }
     }

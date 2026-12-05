@@ -109,6 +109,12 @@ pub struct HttpResponse {
     pub body: Body,
     /// `Warning` headers (`299 - "..."`), e.g. for dropped unknown fields.
     pub warnings: Vec<String>,
+    /// The `Retry-After` header, in seconds: an error's
+    /// `details.retryAfterSeconds`, as upstream's response writer sets it.
+    pub retry_after: Option<u32>,
+    /// How long the shell waits before sending it (an injected timeout,
+    /// ADR 0034). The sim does not wait.
+    pub delay: Option<std::time::Duration>,
 }
 
 impl HttpResponse {
@@ -118,11 +124,15 @@ impl HttpResponse {
             content_type: "application/json".into(),
             body: Body::Json(v),
             warnings: Vec::new(),
+            retry_after: None,
+            delay: None,
         }
     }
 
     pub fn error(e: &ApiError) -> Self {
-        Self::json(e.code, e.to_status())
+        let mut r = Self::json(e.code, e.to_status());
+        r.retry_after = e.details.as_ref().and_then(|d| d.retry_after_seconds);
+        r
     }
 
     /// The JSON body, if any (tests and the sim read it).

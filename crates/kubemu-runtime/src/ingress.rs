@@ -14,6 +14,11 @@
 //! routed response carries `X-Kubemu-Ingress: <namespace>/<name>` and,
 //! for a Service backend, `X-Kubemu-Backend: <namespace>/<service>:<port>`.
 //!
+//! Faults (ADR 0034) are decided per request by host, once it matched a
+//! route: `refuse` answers 502, `connection-reset` closes the client's
+//! connection without a response, `latency` forwards late, `stall` never
+//! answers (the connection closes after ten minutes).
+//!
 //! Backends are dialled from the cluster's network namespace (ADR 0032).
 //! Under the sim executor (no dialer) routing is unchanged, but pods
 //! have no interfaces: a matched route answers 503 naming the endpoint it
@@ -34,6 +39,7 @@ use hyper_util::rt::TokioIo;
 use kubemu_controllers::ingress::IngressDataplane;
 use kubemu_env::Env;
 use kubemu_env_real::net::Dialer;
+use kubemu_faults::{Fault, Faults};
 use kubemu_ingress::{Backend, Certificate, Table, Target, normalize_host};
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
@@ -138,15 +144,20 @@ struct Ctx {
     state: Shared,
     env: Env,
     dialer: Option<Arc<dyn Dialer>>,
+    faults: Faults,
 }
+
+/// How long a stalled request is held before its connection closes.
+const STALL: Duration = Duration::from_secs(600);
 
 /// Serves the ingress on `listener` from `rt`, connecting to backends
 /// through `dialer`. `None` under the sim executor: routes are matched but
-/// nothing is connected to.
+/// nothing is connected to. `faults` are the cluster's (ADR 0034).
 pub fn start(
     env: Env,
     listener: kubemu_env_real::net::Listener,
     dialer: Option<Arc<dyn Dialer>>,
+    faults: Faults,
     rt: &Handle,
 ) -> Result<IngressProxy, String> {
     let _g = rt.enter();
@@ -165,6 +176,7 @@ pub fn start(
         state: Arc::clone(&state),
         env,
         dialer,
+        faults,
     };
     let accept = rt.spawn(accept(sock, tls, ctx)).abort_handle();
     Ok(IngressProxy {
@@ -233,12 +245,25 @@ fn text(code: StatusCode, b: Option<&Backend>, body: String) -> Response<Body> {
     r
 }
 
+/// An injected `connection-reset`: hyper closes the connection without
+/// answering.
+#[derive(Debug)]
+struct Reset;
+
+impl std::fmt::Display for Reset {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("kubemu fault: connection-reset")
+    }
+}
+
+impl std::error::Error for Reset {}
+
 async fn handle(
     req: Request<Incoming>,
     peer: SocketAddr,
     tls: bool,
     ctx: Ctx,
-) -> Result<Response<Body>, Infallible> {
+) -> Result<Response<Body>, Reset> {
     let host = req
         .headers()
         .get(header::HOST)
@@ -255,6 +280,22 @@ async fn handle(
         let msg = format!("kubemu ingress: no rule for host {host:?} and path {path:?}\n");
         return Ok(text(StatusCode::NOT_FOUND, None, msg));
     };
+    match ctx.faults.on_ingress(&host) {
+        Some(Fault::Refuse) => {
+            let msg = format!(
+                "kubemu ingress: backend of {} refused the connection (kubemu fault injected)\n",
+                backend.ingress
+            );
+            return Ok(text(StatusCode::BAD_GATEWAY, Some(&backend), msg));
+        }
+        Some(Fault::Reset { .. }) => return Err(Reset),
+        Some(Fault::Stall) => {
+            tokio::time::sleep(STALL).await;
+            return Err(Reset);
+        }
+        Some(Fault::Latency { delay }) => tokio::time::sleep(delay).await,
+        _ => {}
+    }
     let unavailable = |msg: String| Ok(text(StatusCode::SERVICE_UNAVAILABLE, Some(&backend), msg));
     let endpoints = match &backend.target {
         Target::Unavailable { reason } => {

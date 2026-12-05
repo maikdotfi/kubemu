@@ -192,6 +192,14 @@ pub trait WorkloadExecutor: Send + fmt::Debug {
         handler: &Value,
         timeout: Duration,
     ) -> HandlerId;
+    /// Kills the container at once (SIGKILL): an injected fault (ADR 0034).
+    /// The kubelet sees it exit and restarts it per policy.
+    fn kill_container(&mut self, pod_uid: &str, name: &str) {
+        self.stop_container(pod_uid, name, Duration::ZERO);
+    }
+    /// Freezes the pod's processes (every pod's, for `None`) for `length`:
+    /// an injected pause (ADR 0034). Executors that cannot freeze ignore it.
+    fn pause(&mut self, _pod_uid: Option<&str>, _length: Duration) {}
     /// Kills whatever still runs in the sandbox and removes it.
     fn remove_sandbox(&mut self, pod_uid: &str);
     /// The runtime's state at `now`.

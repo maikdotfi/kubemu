@@ -2403,3 +2403,127 @@ fn crds_install_with_server_side_apply() {
         v["metadata"]["resourceVersion"]
     );
 }
+
+/// ADR 0034: API faults answer instead of the request, by verb, resource
+/// and user agent; snapshots carry the schedule and its counters.
+#[test]
+fn api_faults() {
+    let mut t = T::new();
+    t.post(
+        "/api/v1/namespaces/default/configmaps",
+        json!({"metadata": {"name": "a"}}),
+    );
+    let schedule = json!({"apiVersion": "kubemu.dev/v1alpha1", "kind": "FaultSchedule", "generators": [
+        {"fault": "api-error", "status": 429, "retryAfter": 3,
+         "target": {"verbs": ["update"], "resources": ["configmaps"], "userAgent": "op*"}},
+        {"fault": "api-error", "status": 409, "target": {"verbs": ["patch"], "names": ["a"]}},
+        {"fault": "api-timeout", "delay": "2s", "target": {"verbs": ["delete"]}},
+    ]});
+    let s = t.api.parse_faults(&schedule).unwrap();
+    t.api.faults("c").unwrap().apply(s);
+    let path = "/api/v1/namespaces/default/configmaps/a";
+    let (_, cm) = t.get(path);
+    let put = |ua: &str| HttpRequest::new("PUT", path).json(&cm).with_user_agent(ua);
+    let r = t.raw(put("operator/1.0"));
+    assert_eq!(r.status, 429);
+    assert_eq!(r.retry_after, Some(3));
+    assert_eq!(r.value().unwrap()["reason"], "TooManyRequests");
+    assert_eq!(
+        t.raw(put("kubectl/v1.37")).status,
+        200,
+        "another user agent"
+    );
+    let (s, body) = t.patch(
+        path,
+        "application/merge-patch+json",
+        json!({"data": {"x": "1"}}),
+    );
+    assert_eq!(s, 409);
+    assert_eq!(body["details"]["name"], "a");
+    let r = t.raw(HttpRequest::new("DELETE", path));
+    assert_eq!((r.status, r.delay), (504, Some(Duration::from_secs(2))));
+    assert_eq!(t.get(path).0, 200, "a timed-out delete did not run");
+
+    // A fork starts with the schedule and its counters, and an empty log.
+    assert_eq!(t.api.faults("c").unwrap().log().len(), 3);
+    t.api.fork_cluster("c", "f").unwrap();
+    let f = t.api.faults("f").unwrap();
+    assert_eq!(f.log().len(), 0);
+    let status = |api: &Api, c: &str| {
+        api.faults(c).unwrap().describe().unwrap()["status"]["decisions"].clone()
+    };
+    assert_eq!(status(&t.api, "f"), status(&t.api, "c"));
+    let r = t
+        .api
+        .handle("f", &HttpRequest::new("DELETE", path))
+        .response();
+    assert_eq!(r.status, 504);
+
+    // Bad label selectors are refused when applied.
+    let bad = json!({"scripted": [{"at": "1s", "fault": "pod-kill", "target": {"labelSelector": "a in (x"}}]});
+    let e = t.api.parse_faults(&bad).unwrap_err();
+    assert!(
+        e.message.contains("scripted[0].target.labelSelector"),
+        "{}",
+        e.message
+    );
+}
+
+#[test]
+fn watch_faults() {
+    let mut t = T::new();
+    let cms = "/api/v1/namespaces/default/configmaps";
+    let gone =
+        json!({"generators": [{"fault": "watch-gone", "target": {"resources": ["configmaps"]}}]});
+    t.api
+        .faults("c")
+        .unwrap()
+        .apply(t.api.parse_faults(&gone).unwrap());
+    let mut w = t.watch(&format!("{cms}?watch=1&resourceVersion=0"));
+    assert!(
+        t.api.watch_poll(&mut w).events.is_empty(),
+        "nothing pending, no decision"
+    );
+    t.post(cms, json!({"metadata": {"name": "a"}}));
+    let b = t.api.watch_poll(&mut w);
+    assert!(b.closed);
+    assert_eq!(b.events.len(), 1);
+    assert_eq!(b.events[0]["type"], "ERROR");
+    assert_eq!(b.events[0]["object"]["code"], 410);
+
+    let drop =
+        json!({"generators": [{"fault": "watch-drop", "target": {"resources": ["configmaps"]}}]});
+    t.api
+        .faults("c")
+        .unwrap()
+        .apply(t.api.parse_faults(&drop).unwrap());
+    let mut w = t.watch(&format!("{cms}?watch=1&resourceVersion=0"));
+    let b = t.api.watch_poll(&mut w);
+    assert!(
+        b.closed && b.events.is_empty(),
+        "the one pending event: deliver < 1"
+    );
+    assert!(t.api.watch_poll(&mut w).closed, "and the stream stays over");
+
+    let delay = json!({"generators": [{"fault": "watch-delay", "delay": "1s", "target": {"resources": ["pods"]}}]});
+    t.api
+        .faults("c")
+        .unwrap()
+        .apply(t.api.parse_faults(&delay).unwrap());
+    let mut w = t.watch(&format!("{cms}?watch=1&resourceVersion=0"));
+    let b = t.api.watch_poll(&mut w);
+    assert_eq!(
+        (b.events.len(), b.delay),
+        (1, None),
+        "configmaps are not targeted"
+    );
+    let log = t.api.faults("c").unwrap().log();
+    let shown: Vec<String> = log.iter().map(|i| i.logged().to_string()).collect();
+    assert_eq!(
+        shown,
+        [
+            "watch watch configmaps default/ () #0: watch-gone",
+            "watch watch configmaps default/ () #0: watch-drop deliver=0",
+        ]
+    );
+}

@@ -182,6 +182,44 @@ pub fn answer(query: &[u8], domain: &str, services: &[&Value], slices: &[&Value]
     reply(resp)
 }
 
+/// A query's question: its name (lowercase, without the trailing dot) and
+/// type, for the DNS fault point (ADR 0034). `None` for anything but a
+/// one-question query.
+pub fn question(query: &[u8]) -> Option<(String, String)> {
+    let req = Message::from_vec(query).ok()?;
+    let [q] = req.queries.as_slice() else {
+        return None;
+    };
+    (req.metadata.message_type == MessageType::Query).then(|| {
+        let name = q.name().to_lowercase().to_ascii();
+        (
+            name.trim_end_matches('.').to_owned(),
+            q.query_type().to_string(),
+        )
+    })
+}
+
+/// An injected failure (ADR 0034): `query` answered with SERVFAIL, or
+/// with an authoritative NXDOMAIN.
+pub fn failure(query: &[u8], nxdomain: bool) -> Answer {
+    let Ok(req) = Message::from_vec(query) else {
+        return Answer::Drop;
+    };
+    let mut resp = Message::new(req.metadata.id, MessageType::Response, req.metadata.op_code);
+    resp.metadata = Metadata::response_from_request(&req.metadata);
+    resp.metadata.recursion_available = true;
+    for q in &req.queries {
+        resp.add_query(q.clone());
+    }
+    if nxdomain {
+        resp.metadata.authoritative = true;
+        resp.metadata.response_code = ResponseCode::NXDomain;
+    } else {
+        resp.metadata.response_code = ResponseCode::ServFail;
+    }
+    reply(resp)
+}
+
 fn reply(m: Message) -> Answer {
     m.to_vec().map_or(Answer::Drop, Answer::Reply)
 }
@@ -378,6 +416,26 @@ mod tests {
         let (s, sl) = fixtures();
         let (s, sl): (Vec<&Value>, Vec<&Value>) = (s.iter().collect(), sl.iter().collect());
         assert_eq!(answer(b"\x01\x02", DEFAULT_DOMAIN, &s, &sl), Answer::Drop);
+    }
+
+    #[test]
+    fn injected_failures() {
+        let q = query("DB.default.svc.cluster.local.", RecordType::AAAA);
+        assert_eq!(
+            question(&q),
+            Some(("db.default.svc.cluster.local".into(), "AAAA".into()))
+        );
+        for (nx, code) in [
+            (false, ResponseCode::ServFail),
+            (true, ResponseCode::NXDomain),
+        ] {
+            let m = parse(failure(&q, nx));
+            assert_eq!(m.metadata.response_code, code);
+            assert_eq!(m.metadata.message_type, MessageType::Response);
+            assert_eq!(m.queries.len(), 1);
+            assert!(m.answers.is_empty());
+        }
+        assert_eq!(question(b"junk"), None);
     }
 
     #[test]
