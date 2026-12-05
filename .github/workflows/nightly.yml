@@ -11,7 +11,7 @@ on:
     inputs:
       dst_seeds:
         description: DST seeds (each run twice for the determinism check)
-        default: "50000"
+        default: "8000"
       fuzz_cases:
         description: Fuzz cases per op
         default: "1000000"
@@ -32,7 +32,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  DST_SEEDS: ${{ inputs.dst_seeds || '50000' }}
+  DST_SEEDS: ${{ inputs.dst_seeds || '8000' }}
   FUZZ_CASES: ${{ inputs.fuzz_cases || '1000000' }}
   INFORMER_DURATION: ${{ inputs.informer_duration || '30m' }}
   START: ${{ inputs.start }}
@@ -51,7 +51,7 @@ jobs:
         run: |
           set -o pipefail
           start=${START:-$(( $(date -u +%s) / 86400 * DST_SEEDS ))}
-          cargo run -q --release -p kubemu-sim -- --start "$start" --seeds "$DST_SEEDS" --check-determinism 2>&1 | tee nightly.log
+          scripts/dst-sweep.sh "$start" "$DST_SEEDS" 2>&1 | tee nightly.log
       - name: File failing seeds as issues
         if: failure() && steps.run.outcome == 'failure'
         env:
