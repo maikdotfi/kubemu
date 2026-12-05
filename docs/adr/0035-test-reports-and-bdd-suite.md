@@ -1,6 +1,6 @@
 # 0035: Test reports and the example BDD suite: `kubemu report` joins the runner's JUnit with each fork's faults, and a godog suite drives kubemu through its CLI
 
-- Status: Proposed
+- Status: Accepted (signed off by the project owner, 2026-12-05)
 - Date: 2026-12-05
 - Builds on: [0033](0033-snapshots-and-forks.md) (fork per scenario), [0034](0034-fault-schedules.md) (schedules and `faults.jsonl`), issue [#8](https://github.com/maikdotfi/kubemu/issues/8) (`testing/compat` report), issue [#7](https://github.com/maikdotfi/kubemu/issues/7) (first real-workload fault scenario)
 
@@ -52,6 +52,7 @@ The `testing/compat` verdict report stays as it is; its scenarios are kubemu's c
   - **Database unavailable (issue #7):** a baseline request succeeds; while Postgres pods are killed by a scripted fault, requests that need the database fail or retry, and a control path that does not touch it (PostgREST's root, or a second Service) stays healthy; after the window, requests succeed and the data written before the fault is still there.
   - **Flaky ingress:** with connection resets and latency at the ingress, a client with retries still completes its work.
   - **DNS failure** for the database's name while PostgREST reconnects.
+- The `.feature` files are plain Gherkin with no Go in them, so the same scenarios can later run under Rust's `cucumber` crate with step code of its own (the owner's note at sign-off: works in Go, works in Rust).
 - Steps talk to kubemu only through its CLI and kubeconfigs, never its crates or the state dir, to prove the language-agnostic surface. The fork, down, faults and wait calls live in `testing/bdd/kubemuhelper`, the seed of the Go helper package.
 - It runs in CI's privileged job (it needs real containers), writes JUnit, and ends with `kubemu report --junit`, uploaded as an artifact. Each scenario asserts outcomes that hold under any interleaving (eventually fails, eventually recovers, data intact), not exact request counts, because fault injection is not DST (ADR 0034).
 

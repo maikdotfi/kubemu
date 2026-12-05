@@ -38,4 +38,4 @@ The decisions in README §14 are written here first. Copy `0000-template.md`, ta
 | [0032](0032-cluster-network-namespaces.md) | A network namespace per cluster, so forks keep their addresses (amends 0003) | Accepted |
 | [0033](0033-snapshots-and-forks.md) | Snapshots and forks: in-process clusters, pods restart as after a node reboot, volumes as overlays on a frozen copy | Accepted |
 | [0034](0034-fault-schedules.md) | Fault schedules: a control-API object per cluster, decisions seeded per injection point and target, faults logged as data | Accepted; amended (ingress per request; pod-to-pod TCP withdrawn) |
-| [0035](0035-test-reports-and-bdd-suite.md) | Test reports and the example BDD suite: `kubemu report` joins the runner's JUnit with each fork's faults; a godog suite drives kubemu through its CLI | Proposed |
+| [0035](0035-test-reports-and-bdd-suite.md) | Test reports and the example BDD suite: `kubemu report` joins the runner's JUnit with each fork's faults; a godog suite drives kubemu through its CLI | Accepted |
