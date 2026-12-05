@@ -10,9 +10,9 @@
 # which M4 cannot fault (ADR 0034).
 # Checks: faults fire at every point the schedule names; the two runs'
 # fault logs agree decision by decision (`kubemu faults diff`: the same
-# point, target and n get the same fault; a run that made more database
-# connections does not diverge by that alone); the client sees the same
-# outcome for each of its sequential requests in both runs; the app
+# point, target and n get the same fault; a run that made more requests
+# somewhere does not diverge by that alone); both runs leave requests
+# unanswered; the app
 # serves again once the schedule is cleared; `kubemu replay` of a run's
 # log against a third fork finds no divergence. Fault injection is not
 # DST: PostgREST's own timing is not reproduced, only the decisions.
@@ -148,10 +148,10 @@ for point in ingress connection dns pod; do
     grep -q "\"point\":\"$point\"" "$work/run$n.jsonl" || fail "run$n: no $point fault fired"
   done
 done
-# The ingress decisions are per request, and the requests are the same.
-diff "$work/outcomes1" "$work/outcomes2" >"$work/outcomes.diff" ||
-  fail "the client saw different outcomes: $(cat "$work/outcomes.diff")"
-grep -q reset "$work/outcomes1" || fail "no request was reset"
+# Outcomes are not compared between runs: whether the app answers also
+# depends on its own timing (PostgREST unready after a database kill, so
+# its Service has no endpoint), which schedules do not reproduce (ADR 0034).
+for n in 1 2; do grep -q reset "$work/outcomes$n" || fail "run$n: no request went unanswered"; done
 "$KUBEMU" faults diff "$work/run1.jsonl" "$work/run2.jsonl" >"$work/diff.out" 2>&1 ||
   fail "the runs' fault logs diverge: $(cat "$work/diff.out")"
 
@@ -175,4 +175,4 @@ wait $rpid || fail "replay diverged: $(cat "$work/replay.err")"
 
 for n in 1 2 3; do "$KUBEMU" down --cluster "run$n" "${C[@]}" 2>/dev/null || fail "down run$n"; done
 "$KUBEMU" snapshot delete base "${C[@]}" 2>/dev/null || fail "snapshot delete"
-echo "reference app chaos check passed: $(wc -l <"$work/run1.jsonl") and $(wc -l <"$work/run2.jsonl") faults at the ingress, Service proxy, DNS and pod points; identical decisions per point, target and n; the same outcome for each request; replay without divergence"
+echo "reference app chaos check passed: $(wc -l <"$work/run1.jsonl") and $(wc -l <"$work/run2.jsonl") faults at the ingress, Service proxy, DNS and pod points; identical decisions per point, target and n; replay without divergence"
