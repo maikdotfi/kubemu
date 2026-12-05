@@ -147,6 +147,14 @@ description = "CloudNativePG's release manifest under `kubemu up --executor real
 depends = ["build-kubemu"]
 run = 'sudo -E KUBECTL="$(mise which kubectl)" scripts/cloudnative-pg-check.sh'
 
+[tasks.bdd]
+description = "The example BDD suite (testing/bdd, ADR 0035) under `kubemu up --executor real`, then `kubemu report --junit` into target/bdd (needs sudo and network; CI's privileged job)"
+depends = ["build-kubemu"]
+run = [
+  "cd testing/bdd && go test -c -o ../../target/bdd.test .",
+  'sudo -E KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" scripts/bdd-check.sh',
+]
+
 [tasks.image]
 description = "kubemu-image tests including real pulls and rootful extraction (needs network and sudo; CI's privileged job)"
 env = { CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER = "sudo -E" }
@@ -164,7 +172,7 @@ run = "scripts/check-k8s-pins.sh"
 [tasks.ci]
 description = "Everything the PR pipeline runs locally"
 # test-fast: the sweep below covers the 100-seed DST test's seeds.
-depends = ["lint", "test-fast", "oracle", "pins", "core-deps", "fuzz", "openapi-v2-pb-check", "smoke", "informer", "bench", "image", "real-pods", "reference-app", "reference-app-chaos", "cert-manager", "cloudnative-pg"]
+depends = ["lint", "test-fast", "oracle", "pins", "core-deps", "fuzz", "openapi-v2-pb-check", "smoke", "informer", "bench", "image", "real-pods", "bdd", "reference-app", "reference-app-chaos", "cert-manager", "cloudnative-pg"]
 # bench-reference and bench-corpus check wall-clock budgets, so they run alone after everything else (issue #27).
 run = [
   "scripts/dst-sweep.sh 0 1000",

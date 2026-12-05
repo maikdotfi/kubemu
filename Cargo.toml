@@ -41,6 +41,8 @@ num-bigint = { version = "0.4.6", default-features = false, features = ["std"] }
 num-integer = { version = "0.1.46", default-features = false }
 num-traits = { version = "0.2.19", default-features = false, features = ["std"] }
 serde_json = "1.0.154"
+# kubemu report (kubemu-cli, ADR 0035): reads and annotates a test runner's JUnit XML.
+quick-xml = "0.42.0"
 # Server-side apply bodies that are YAML, not JSON (kubemu-api, ADR 0025): pure Rust.
 saphyr = { version = "0.4.1", default-features = false }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }

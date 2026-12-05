@@ -27,4 +27,6 @@ kubemu-runtime.workspace = true
 kubemu-env-real = { workspace = true, features = ["zygote"] }
 kubemu-image.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+quick-xml.workspace = true
 tokio.workspace = true

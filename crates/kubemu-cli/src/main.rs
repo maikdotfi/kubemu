@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 mod host;
+mod report;
 
 const COMMANDS: &[(&str, &str, &str)] = &[
     (
@@ -32,8 +33,8 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (
         "report",
-        "render a test report (JSON, JUnit, summary)",
-        "M4",
+        "join the test runner's JUnit with each cluster's faults (JSON, JUnit, summary)",
+        "",
     ),
 ];
 
@@ -357,6 +358,7 @@ fn up(o: Opts) -> ExitCode {
         o.state_dir.clone(),
         volume_dir,
         zygote,
+        seed,
         shared,
     );
     let control: Arc<dyn kubemu_apiserver::Control> = Arc::new(host::HostControl(host.clone()));
@@ -471,7 +473,7 @@ fn up(o: Opts) -> ExitCode {
 }
 
 const SNAPSHOT_USAGE: &str = "usage: kubemu snapshot save NAME [--cluster C] | fork NAME --to F [--port P] [--ingress-port P] [--kubeconfig FILE] [--wait] | fork --from C --to F [...] | delete NAME   [--host HOST] [--server-port PORT]\n  Snapshots and forks live in the running `kubemu up` (ADR 0033), reached on HOST:PORT (default 127.0.0.1:6443, its --host and --port).\n  save freezes the cluster's pods, captures its objects and copies its volumes, then thaws them.\n  fork starts cluster F from a snapshot (or, with --from, from a fresh one of a live cluster) with the same objects, addresses and keys; its pods restart as after a node reboot, its volumes are copy-on-write. Its API server and ingress get free ports unless given; --kubeconfig writes its kubeconfig, else the reply prints its server. --wait returns once every pod that was Ready in the snapshot is Ready again. Forks do not serve NodePorts on the host.\n  delete removes a snapshot no running fork uses.";
-const DOWN_USAGE: &str = "usage: kubemu down --cluster F [--host HOST] [--server-port PORT]\n  Stops a fork started by kubemu snapshot fork: its pods, network, volumes and ports. The cluster kubemu up started stops with Ctrl-C.";
+const DOWN_USAGE: &str = "usage: kubemu down --cluster F [--host HOST] [--server-port PORT]\n  Stops a fork started by kubemu snapshot fork: its pods, network, volumes and ports. `kubemu report` still shows its schedule, faults and warnings until kubemu up exits (or kubemu report --reset). The cluster kubemu up started stops with Ctrl-C.";
 
 const FAULTS_USAGE: &str = "usage: kubemu faults apply -f FILE | get | clear | log [--json]   [--cluster C] [--host HOST] [--server-port PORT]\n       kubemu faults diff A.jsonl B.jsonl\n  A FaultSchedule (ADR 0034) lives in the running `kubemu up`, one per cluster (default kubemu). apply replaces it (YAML or JSON; - reads stdin) and restarts its counters and windows; get shows it with its decision counts; clear removes it. Forks start with their snapshot's schedule.\n  log prints every fault fired in the cluster: offset since apply, injection point, target, n (decisions taken there before it) and the fault; --json prints the faults.jsonl lines, as kept in <state-dir>/clusters/<cluster>/faults.jsonl.\n  Decisions are reproducible per point and target: the n-th connection to a Service gets the same fault in every run, whatever the workload did elsewhere. The workload's own execution is not replayed.\n  diff compares two runs' fault logs per point and target: a decision both runs took with different outcomes is a divergence; a run that took more decisions somewhere (more requests) does not diverge by that alone. Exits 1 on a divergence; runs offline.";
 const REPLAY_USAGE: &str = "usage: kubemu replay --schedule FILE --log FAULTS.jsonl [--cluster C] [--for SECONDS] [--host HOST] [--server-port PORT]\n  Applies the schedule to the cluster and compares each decision with the logged one for the same point, target and n, printing the first divergence. Run the workload again while it waits (default: until every logged fault was taken again, or --for SECONDS). Exits 1 on a divergence. Only fault decisions are compared; under the sim, `mise run sim -- --seed X` replays a whole run.";
@@ -833,6 +835,52 @@ fn down(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// `kubemu report` (ADR 0035).
+fn report(args: &[String]) -> Result<(), String> {
+    let (mut flags, mut map, mut reset, mut junit) =
+        (BTreeMap::new(), BTreeMap::new(), false, None);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut val = || it.next().cloned().ok_or(format!("{a} needs a value"));
+        match a.as_str() {
+            "--reset" => reset = true,
+            "--junit" => junit = Some(val()?),
+            "--map" => {
+                let v = val()?;
+                let (case, cluster) = v
+                    .rsplit_once('=')
+                    .ok_or(format!("--map needs CASE=CLUSTER, not {v:?}"))?;
+                map.insert(case.to_owned(), cluster.to_owned());
+            }
+            "--json" | "--junit-out" | "--host" | "--server-port" => {
+                flags.insert(a[2..].to_owned(), val()?);
+            }
+            other => return Err(format!("unknown argument {other:?}")),
+        }
+    }
+    let read = |p: &str| {
+        kubemu_env_real::fs::read(std::path::Path::new(p))
+            .map_err(|e| format!("cannot read {p}: {e}"))
+            .and_then(|b| String::from_utf8(b).map_err(|_| format!("{p} is not UTF-8")))
+    };
+    let junit = junit.as_deref().map(read).transpose()?;
+    let data = control(&flags, if reset { "DELETE" } else { "GET" }, "report", None)?;
+    let (json, xml, summary) = report::render(&data, junit.as_deref(), &map)?;
+    let write = |k: &str, default: &str, text: &str| {
+        let p = flags.get(k).map_or(default, String::as_str);
+        kubemu_env_real::fs::write(std::path::Path::new(p), text.as_bytes())
+            .map_err(|e| format!("cannot write {p}: {e}"))
+    };
+    write(
+        "json",
+        "kubemu-report.json",
+        &serde_json::to_string_pretty(&json).unwrap_or_default(),
+    )?;
+    write("junit-out", "kubemu-report.xml", &xml)?;
+    print!("{summary}");
+    Ok(())
+}
+
 /// `kubemu kubeconfig`: the running cluster's CA comes from its
 /// `kube-root-ca.crt`, read over plain HTTP (ADR 0027).
 fn kubeconfig(o: &Opts) -> ExitCode {
@@ -876,6 +924,7 @@ fn main() -> ExitCode {
                 "down" => println!("{DOWN_USAGE}"),
                 "faults" => println!("{FAULTS_USAGE}"),
                 "replay" => println!("{REPLAY_USAGE}"),
+                "report" => println!("{}", report::USAGE),
                 _ => usage(),
             }
             ExitCode::SUCCESS
@@ -922,6 +971,13 @@ fn main() -> ExitCode {
             Ok(false) => ExitCode::FAILURE,
             Err(e) => {
                 eprintln!("kubemu replay: {e}\n{REPLAY_USAGE}");
+                ExitCode::FAILURE
+            }
+        },
+        Some("report") => match report(&args[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("kubemu report: {e}\n{}", report::USAGE);
                 ExitCode::FAILURE
             }
         },

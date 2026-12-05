@@ -41,6 +41,8 @@ pub struct Host {
     pub domain: String,
     /// The process's zygote, which spawns each cluster's (real mode).
     pub zygote: Option<Mutex<kubemu_env_real::zygote::Zygote>>,
+    /// The process's seed (`--seed`), for reports.
+    pub seed: u64,
     /// The `Api` the clusters share, through the first cluster's handle.
     pub api: Arc<Shared>,
     state: Mutex<State>,
@@ -76,6 +78,31 @@ struct State {
     clusters: BTreeMap<String, Running>,
     snapshots: BTreeMap<String, Saved>,
     next_index: u64,
+    /// Every cluster served, live or down, for `kubemu report` (ADR 0035).
+    records: BTreeMap<String, Record>,
+}
+
+/// RSS samples kept per cluster: when full, every other one is dropped
+/// and the cluster is sampled half as often.
+const RSS_SAMPLES: usize = 64;
+
+/// What `kubemu report` shows of a cluster (ADR 0035). A cluster taken
+/// `down` keeps its record, with what the `Api` forgets, until the process
+/// exits or `kubemu report --reset`; a new cluster of the same name
+/// replaces it.
+#[derive(Debug)]
+struct Record {
+    snapshot: Option<String>,
+    started: kubemu_env::MonoTime,
+    started_wall: u64,
+    peak_pods: usize,
+    /// `(ms since start, process RSS in bytes)`.
+    rss: Vec<(u64, u64)>,
+    /// Sampler ticks per sample, and ticks since the last.
+    stride: u32,
+    ticks: u32,
+    /// Set by `down`: the schedule, faults and warnings it had.
+    down: Option<Value>,
 }
 
 /// A cluster being served.
@@ -142,6 +169,7 @@ impl Host {
         state_dir: PathBuf,
         volume_dir: PathBuf,
         zygote: Option<kubemu_env_real::zygote::Zygote>,
+        seed: u64,
         api: Arc<Shared>,
     ) -> Arc<Self> {
         let fault_logs: Arc<Mutex<BTreeMap<String, FaultLog>>> = Arc::default();
@@ -171,7 +199,7 @@ impl Host {
                 }
             })));
         });
-        Arc::new(Self {
+        let host = Arc::new(Self {
             env,
             rt,
             real,
@@ -180,9 +208,156 @@ impl Host {
             volume_dir,
             domain: "cluster.local".into(),
             zygote: zygote.map(Mutex::new),
+            seed,
             api,
             state: Mutex::default(),
             fault_logs,
+        });
+        // Pod counts and the process's RSS, once a second, for reports.
+        let weak = Arc::downgrade(&host);
+        host.rt.spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                match weak.upgrade() {
+                    Some(h) => h.sample(),
+                    None => break,
+                }
+            }
+        });
+        host
+    }
+
+    /// One sampler tick: each live cluster's pod count, and the process's
+    /// RSS for the clusters due a sample.
+    fn sample(&self) {
+        let rss = kubemu_env_real::process::rss_bytes(std::process::id()).ok();
+        let now = self.env.clock.now();
+        let names: Vec<String> = self.state().clusters.keys().cloned().collect();
+        let pods: Vec<(String, usize)> = self.api.with_api(|api| {
+            names
+                .into_iter()
+                .map(|n| {
+                    let count = pod_count(api, &n);
+                    (n, count)
+                })
+                .collect()
+        });
+        let mut st = self.state();
+        for (name, count) in pods {
+            let Some(r) = st.records.get_mut(&name) else {
+                continue;
+            };
+            r.peak_pods = r.peak_pods.max(count);
+            r.ticks += 1;
+            if let Some(b) = rss
+                && r.ticks >= r.stride
+            {
+                r.ticks = 0;
+                r.rss
+                    .push((now.saturating_since(r.started).as_millis() as u64, b));
+                if r.rss.len() >= RSS_SAMPLES {
+                    let kept: Vec<(u64, u64)> = r.rss.iter().copied().step_by(2).collect();
+                    r.rss = kept;
+                    r.stride *= 2;
+                }
+            }
+        }
+    }
+
+    /// What the `Api` knows of a live cluster for its report: its
+    /// schedule, the faults that fired and kubemu's warning Events.
+    fn cluster_data(&self, name: &str) -> Value {
+        self.api.with_api(|api| {
+            let f = api.faults(name);
+            let schedule = f.and_then(kubemu_faults::Faults::describe);
+            let faults: Vec<Value> = f
+                .map(|f| f.log().iter().map(|i| i.to_json()).collect())
+                .unwrap_or_default();
+            json!({
+                "seed": schedule.as_ref().and_then(|s| s["seed"].as_u64()),
+                "scheduleHash": schedule.as_ref().map(schedule_hash),
+                "schedule": schedule,
+                "faults": faults,
+                "warnings": warnings(api, name),
+                "pods": pod_count(api, name),
+            })
+        })
+    }
+
+    /// Every cluster's report data (ADR 0035), live ones first as they
+    /// are now; with `reset`, the records of clusters already down are
+    /// dropped once read.
+    pub fn report(&self, reset: bool) -> Value {
+        let live: Vec<String> = self.state().clusters.keys().cloned().collect();
+        let mut data: BTreeMap<String, Value> = live
+            .iter()
+            .map(|n| (n.clone(), self.cluster_data(n)))
+            .collect();
+        let mut st = self.state();
+        let mut clusters = Vec::new();
+        for (name, r) in &st.records {
+            let running = st.clusters.contains_key(name);
+            let mut v = match (&r.down, data.remove(name)) {
+                (Some(d), _) if !running => d.clone(),
+                (_, Some(d)) => d,
+                // Started between the two locks: next report.
+                _ => continue,
+            };
+            let m = v.as_object_mut().expect("an object");
+            m.insert("name".into(), json!(name));
+            m.insert(
+                "state".into(),
+                json!(if running { "running" } else { "down" }),
+            );
+            m.insert("snapshot".into(), json!(r.snapshot));
+            m.insert("startedWallNs".into(), json!(r.started_wall));
+            m.insert("peakPods".into(), json!(r.peak_pods));
+            let rss: Vec<Value> = r
+                .rss
+                .iter()
+                .map(|(ms, b)| json!({"offsetMs": ms, "bytes": b}))
+                .collect();
+            m.insert("rss".into(), json!(rss));
+            clusters.push(v);
+        }
+        if reset {
+            let gone: Vec<String> = st
+                .records
+                .keys()
+                .filter(|n| !st.clusters.contains_key(*n))
+                .cloned()
+                .collect();
+            for n in gone {
+                st.records.remove(&n);
+            }
+        }
+        drop(st);
+        let count = |k: &str| {
+            clusters
+                .iter()
+                .map(|c| c[k].as_array().map_or(0, Vec::len))
+                .sum::<usize>()
+        };
+        let rss = kubemu_env_real::process::rss_bytes(std::process::id()).ok();
+        let peak = clusters
+            .iter()
+            .flat_map(|c| c["rss"].as_array().into_iter().flatten())
+            .filter_map(|s| s["bytes"].as_u64())
+            .chain(rss)
+            .max();
+        json!({
+            "formatVersion": 1,
+            "process": {
+                "seed": self.seed,
+                "pid": std::process::id(),
+                "executor": if self.real { "real" } else { "sim" },
+                "clusters": clusters.len(),
+                "faults": count("faults"),
+                "warnings": count("warnings"),
+                "rssBytes": rss,
+                "peakRssBytes": peak,
+            },
+            "clusters": clusters,
         })
     }
 
@@ -223,7 +398,21 @@ impl Host {
         let result = self.start_inner(&s, &cfg, &mut closer);
         match result {
             Ok((server, ingress, pod_net, stop, controllers)) => {
-                self.state().clusters.insert(
+                let mut st = self.state();
+                st.records.insert(
+                    s.name.clone(),
+                    Record {
+                        snapshot: s.from.clone(),
+                        started: self.env.clock.now(),
+                        started_wall: self.env.clock.wall().0,
+                        peak_pods: 0,
+                        rss: Vec::new(),
+                        stride: 1,
+                        ticks: 0,
+                        down: None,
+                    },
+                );
+                st.clusters.insert(
                     s.name.clone(),
                     Running {
                         index,
@@ -450,6 +639,13 @@ impl Host {
             .clusters
             .remove(name)
             .ok_or_else(|| format!("no cluster {name:?}"))?;
+        // The report keeps what the `Api` forgets once it is down (ADR 0035).
+        let data = self.cluster_data(name);
+        if let Some(rec) = self.state().records.get_mut(name) {
+            let pods = data["pods"].as_u64().unwrap_or(0) as usize;
+            rec.peak_pods = rec.peak_pods.max(pods);
+            rec.down = Some(data);
+        }
         let _ = r.stop.send(true);
         r.controllers.abort();
         match &r.closer {
@@ -697,6 +893,58 @@ impl Host {
     }
 }
 
+/// How many pods cluster `name` has.
+fn pod_count(api: &kubemu_api::Api, name: &str) -> usize {
+    let r = kubemu_api::object::storage_resource(kubemu_controllers::res("", "pods"));
+    api.store()
+        .cluster(name)
+        .map_or(0, |s| s.list(&r, None).0.len())
+}
+
+/// kubemu's warning Events in cluster `name` (ADR 0035): reason, object
+/// and count, `FaultInjected` left out (the fault log has those).
+fn warnings(api: &kubemu_api::Api, name: &str) -> Vec<Value> {
+    let r = kubemu_api::object::storage_resource(kubemu_controllers::res("", "events"));
+    let Ok(store) = api.store().cluster(name) else {
+        return Vec::new();
+    };
+    let mut seen: BTreeMap<(String, String), (u64, String)> = BTreeMap::new();
+    for (_, e) in store.list(&r, None).0 {
+        let e = &e.value;
+        let reason = e["reason"].as_str().unwrap_or("");
+        if e["type"] != "Warning" || reason == "FaultInjected" {
+            continue;
+        }
+        let o = &e["involvedObject"];
+        let object = format!(
+            "{} {}/{}",
+            o["kind"].as_str().unwrap_or(""),
+            o["namespace"].as_str().unwrap_or(""),
+            o["name"].as_str().unwrap_or("")
+        );
+        let w = seen
+            .entry((reason.to_owned(), object))
+            .or_insert((0, String::new()));
+        w.0 += e["count"].as_u64().unwrap_or(1);
+        w.1 = e["message"].as_str().unwrap_or("").to_owned();
+    }
+    seen.into_iter()
+        .map(|((reason, object), (count, message))| {
+            json!({"reason": reason, "object": object, "count": count, "message": message})
+        })
+        .collect()
+}
+
+/// A short hash of a schedule as applied, without its status: the same
+/// schedule hashes the same in every run.
+fn schedule_hash(schedule: &Value) -> String {
+    use sha2::Digest as _;
+    let mut s = schedule.clone();
+    s.as_object_mut().map(|m| m.remove("status"));
+    let d = sha2::Sha256::digest(s.to_string().as_bytes());
+    d.iter().take(6).map(|b| format!("{b:02x}")).collect()
+}
+
 fn remove_snapshot_dir(s: &Saved) {
     if let Some(d) = &s.dir {
         let _ = kubemu_env_real::fs::remove_dir_all(d);
@@ -747,6 +995,10 @@ impl Control for HostControl {
             return h.faults(&req.method, c, sub, &body);
         }
         match (req.method.as_str(), kind, name) {
+            // `kubemu report`; DELETE also forgets the clusters already
+            // down, in the same step, so none is lost in between.
+            ("GET", "report", "") => HttpResponse::json(200, h.report(false)),
+            ("DELETE", "report", "") => HttpResponse::json(200, h.report(true)),
             ("GET", "clusters", "") => {
                 let names: Vec<String> = h.state().clusters.keys().cloned().collect();
                 let items: Vec<Value> = names

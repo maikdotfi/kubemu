@@ -121,7 +121,7 @@ jobs:
         run: cargo test -p kubemu-image -- --include-ignored
       - uses: jdx/mise-action@v4
         with:
-          install_args: kubectl go
+          install_args: kubectl go helm
       # Real executor (ADR 0016, 0017): busybox pods run
       # as containers under `kubemu up --executor real`; a static client-go
       # program reaches the API from a pod (ADR 0027).
@@ -137,6 +137,25 @@ jobs:
         with:
           name: compat-results-real-pods
           path: target/compat/
+          if-no-files-found: ignore
+      # The example BDD suite (testing/bdd, ADR 0035): godog scenarios on
+      # forks of the reference app with fault schedules, then
+      # `kubemu report --junit`.
+      - name: BDD suite
+        run: |
+          (cd testing/bdd && go vet ./... && go test ./kubemuhelper && go test -c -o ../../target/bdd.test .)
+          sudo -E KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" scripts/bdd-check.sh
+      - name: Test report summary
+        if: always()
+        run: |
+          [ -f target/bdd/summary.txt ] || exit 0
+          { echo '### BDD suite'; echo '```'; cat target/bdd/summary.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bdd-report
+          path: target/bdd/
           if-no-files-found: ignore
 
   reference-app:

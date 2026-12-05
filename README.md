@@ -2,7 +2,7 @@
 
 > **kubemu** (pronounced *kube emu*) is a single Rust binary that emulates enough of Kubernetes to deploy and test real workloads (app, database, ingress, operators) across multiple clusters, in CI or locally. It uses a fraction of the resources of kind/k3s, and seeded fault injection is a first-class feature.
 
-> **Status: M0–M3 are done; M4 (snapshots and faults) is in progress: snapshots and forks ([ADR 0033](docs/adr/0033-snapshots-and-forks.md)) and seeded fault schedules at the API server, watches, Service proxy, ingress, DNS and pods ([ADR 0034](docs/adr/0034-fault-schedules.md)) work; a gating fork benchmark, test reports and an example BDD suite with chaos are next.** The reference chart (PostgREST, Postgres with a PVC, an Ingress) installs with Helm 4's defaults under `kubemu up --executor real` and serves traffic through its Ingress in CI, within the §4.4 budgets. Operators work (M3, T2): server-side apply, CRDs with CEL rules, in-cluster API access and admission webhooks carry cert-manager and CloudNativePG through install, use and clean removal in CI, within their budgets. Turso is M5, then multi-cluster with T3 is M6. Known gaps are [GitHub issues labelled `known-gap`](https://github.com/maikdotfi/kubemu/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-gap).
+> **Status: M0–M3 are done; M4 (snapshots and faults) is in progress: snapshots and forks ([ADR 0033](docs/adr/0033-snapshots-and-forks.md)) and seeded fault schedules at the API server, watches, Service proxy, ingress, DNS and pods ([ADR 0034](docs/adr/0034-fault-schedules.md)) work, and `kubemu report` joins a test runner's JUnit with each fork's faults, shown by an example godog suite with chaos in CI ([ADR 0035](docs/adr/0035-test-reports-and-bdd-suite.md)); a gating fork benchmark is next.** The reference chart (PostgREST, Postgres with a PVC, an Ingress) installs with Helm 4's defaults under `kubemu up --executor real` and serves traffic through its Ingress in CI, within the §4.4 budgets. Operators work (M3, T2): server-side apply, CRDs with CEL rules, in-cluster API access and admission webhooks carry cert-manager and CloudNativePG through install, use and clean removal in CI, within their budgets. Turso is M5, then multi-cluster with T3 is M6. Known gaps are [GitHub issues labelled `known-gap`](https://github.com/maikdotfi/kubemu/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-gap).
 
 **Using it:** [`docs/quickstart.md`](docs/quickstart.md) goes from nothing to `curl`ing a web app through an Ingress.
 
@@ -211,14 +211,14 @@ Unsupported resources return clear errors and appear in a compatibility report. 
   - `kubemu kubeconfig`
   - `kubemu faults apply|get|clear|log|diff` (ADR 0034)
   - `kubemu replay`
-  - `kubemu report`
+  - `kubemu report [--junit FILE] [--map CASE=CLUSTER] [--reset]`: every cluster the running `kubemu up` served, forks already down included, joined with the test runner's JUnit by cluster name (ADR 0035)
 - **Config file** (`kubemu.yaml`): clusters, images to pre-seed, substitutions, fault defaults, seed.
 - **Language-agnostic test integration:** everything is Kubernetes-style API objects (CRDs) plus a kubeconfig, so any test framework works. Ship thin helpers:
   - a Rust crate
-  - a Go package
+  - a Go package (its seed: `testing/bdd/kubemuhelper`, ADR 0035)
   - a GitHub Action
-  - an example BDD suite (cucumber-style)
-- **Test report:** JSON plus JUnit plus a human summary. Includes the seed, injected faults, compatibility warnings (substitutions, unsupported fields) and resource usage. First piece: compatibility by observable workflow (issue #8), `testing/compat`: a versioned scenario list with a verdict per scenario and the validation gaps of the kinds it uses, as JSON and a short text view.
+  - an example BDD suite (cucumber-style): `testing/bdd`, godog over plain Gherkin (ADR 0035)
+- **Test report:** JSON plus JUnit plus a human summary. Includes the seed, injected faults, compatibility warnings (substitutions, unsupported fields) and resource usage. `kubemu report` (ADR 0035) gives each test case its cluster's schedule, faults, kubemu's warning Events, peak pods and the process's RSS. Compatibility by observable workflow (issue #8), `testing/compat`: a versioned scenario list with a verdict per scenario and the validation gaps of the kinds it uses, as JSON and a short text view.
 - **Observability:** structured logs, an event trace (the basis for replay and determinism checks), and an optional Prometheus endpoint.
 
 ---
