@@ -118,6 +118,12 @@ A snapshot captures its cluster's schedule and counters. A fork starts with them
 
 **Consequences.** The chaos test can fault the reference app's Postgres traffic directly instead of a Service in front of the app. The privileged CI job gains a check that a redirected connection keeps the client's source address. The shell gains TPROXY or original-destination handling, which needs root, as the real executor already does (ADR 0004).
 
+## Amendment 2: ingress faults per HTTP request (2026-12-05)
+
+- Status: Accepted (signed off by the project owner, 2026-12-05)
+
+The decision above says the ingress proxy decides faults per connection. The implementation (a3cff20) decides them per HTTP request, keyed by the request's host, and the owner kept that. With keep-alive, the client's connection pooling decides which requests share a connection, so per-connection decisions would change with the client's pool rather than with what the workload asks for. Per request, the n-th request to a host gets the same decision in every run. An ingress `connection-reset` therefore closes the connection without a response instead of after a number of bytes. The Service proxy and the `pod-connection` point (amendment 1) still decide per connection, because they see only TCP.
+
 ## Consequences
 
 - A BDD scenario can say "with 5% connection resets to the database" in one step and assert in the next, on a fork of a shared base, and the failing run's log tells which connection was reset.
