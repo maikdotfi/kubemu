@@ -3154,16 +3154,13 @@ pub fn fnv1a(bytes: &[u8]) -> u64 {
 mod tests {
     use super::*;
 
+    /// One seed only: a debug run takes ~15 s (issue #33). The DST sweep
+    /// (`scripts/dst-sweep.sh`) checks determinism for every seed it runs.
+    /// Seed 1 injects faults and forks clusters (see the test below).
     #[test]
     fn same_seed_same_trace() {
         let cfg = Config::default();
-        for seed in 0..10 {
-            assert_eq!(
-                run(seed, &cfg).trace_hash,
-                run(seed, &cfg).trace_hash,
-                "seed {seed}"
-            );
-        }
+        assert_eq!(run(1, &cfg).trace_hash, run(1, &cfg).trace_hash);
     }
 
     #[test]
