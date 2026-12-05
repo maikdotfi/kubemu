@@ -267,11 +267,10 @@ Every failure found anywhere (DST, fuzzing, corpus) becomes a permanent regressi
 
 ## 12. Milestones
 
-M0 (skeleton), M1 (API core, T0), M2 (real workloads, T1) and M3 (operators, T2; §12.2) are done.
+M0 (skeleton), M1 (API core, T0), M2 (real workloads, T1) and M3 (operators, T2; ADRs 0025–0031) are done.
 
 | Milestone | Scope | Exit criteria |
 |---|---|---|
-| **M3: Server-side apply + operators (T2)** | SSA with managed fields first, then CRDs, webhooks | Reference chart installs with Helm 4's defaults (no `--server-side=false`); `kubectl apply --server-side` works; cert-manager + CloudNativePG corpus green; SSA fuzz green |
 | **M4: Snapshots + faults (L1)** | Snapshot/fork, `FaultSchedule`, all injection points, replay, reports | Scenario fork < budget; fault replay identical across runs; example BDD suite with chaos |
 | **M5: Turso** | Turso Postgres + SQLite, `Database` CRD, image substitution, its fault injection point | Reference app on Turso |
 | **M6: Multi-cluster + T3** | Cross-cluster networking/partitions, RBAC, NetworkPolicy, StorageClass | Multi-cluster failover example; RBAC conformance subset |
@@ -281,25 +280,6 @@ M0 (skeleton), M1 (API core, T0), M2 (real workloads, T1) and M3 (operators, T2;
 ### 12.1 Known gaps and open items
 
 Deliberate deferrals and emulation gaps are tracked as GitHub issues labelled [`known-gap`](https://github.com/maikdotfi/kubemu/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-gap), one per area (API server, admission webhooks, validation, CRDs, controllers, kubelet, images, networking, streaming, ingress, testing and CI). When a step leaves something out, add it to its area's issue rather than here.
-
-### 12.2 M3 work plan (done)
-
-M3's exit criteria (§12) in priority order. Each step drafts its ADR (next free number) and gets it signed off before implementing (AGENTS.md), lands with its own DST clients, oracle ops and CI checks, and marks itself done here. What it leaves out goes to the `known-gap` issues. Steps run one at a time.
-
-What the corpus needs, from the release manifests (cert-manager v1.19.1, CloudNativePG 1.27.1):
-- **Both:** CRDs with structural schemas and list types; ClusterRoles, Roles and bindings; a validating and a mutating webhook whose CA the operator injects itself; Leases for leader election; controllers running in pods with client-go's in-cluster config (HTTPS to the `kubernetes` Service, a ServiceAccount token, the CA from `kube-root-ca.crt`). Neither uses conversion webhooks.
-- **cert-manager:** 6 CRDs, no CEL rules; leader-election Roles in `kube-system`; cainjector patches `caBundle`s and watches `APIService`s; the Helm chart's `startupapicheck` Job creates a Certificate with `dryRun`.
-- **CloudNativePG:** 10 CRDs with 29 CEL `x-kubernetes-validations` (including transition rules such as `oldSelf == self`); the operator creates Pods, PVCs, Jobs, Services, Secrets, PDBs, Roles and ServiceAccounts itself, and reaches instance pods by pod IP.
-
-Steps:
-1. **Server-side apply with managed fields.** **Done** ([ADR 0025](docs/adr/0025-server-side-apply.md)): `kubemu-ssa` ports structured-merge-diff v6; the reference chart installs with Helm 4's defaults; `kubectl apply --server-side` and `kubectl diff` work; the `ssa` oracle op fuzzes it in CI.
-2. **CRDs.** **Done** ([ADR 0026](docs/adr/0026-runtime-crd-schemas.md)): custom resources with validation, defaulting, pruning, SSA and CEL rules (vendored cel-core); cert-manager's and CloudNativePG's CRDs install and `testing/corpus/crds/compare.sh` matches kind on their documented objects.
-3. **In-cluster API access.** **Done** ([ADR 0027](docs/adr/0027-in-cluster-api-access.md)): per-cluster CA and HTTPS, signed ServiceAccount tokens, the `kubernetes` Service's endpoints, Leases, PodDisruptionBudgets with evictions, RBAC stored but not enforced; `scripts/real-pod-check.sh` runs a client-go program in a pod.
-4. **Admission webhooks and cert-manager.** **Done** ([ADR 0028](docs/adr/0028-admission-webhooks.md)). Done: both configuration kinds with upstream's defaults and validation; matching (rules, selectors, matchConditions); a resumable write pipeline for every operation that suspends on `Reply::Admission` and continues with `Api::resume`; the shell's HTTPS client off the API lock; DST webhook servers that allow, deny, patch, warn, time out and fail; the oracle's `admission` and `webhook-match` ops. `RuntimeDefault` seccomp runs unconfined with a warning ([ADR 0029](docs/adr/0029-runtime-default-seccomp.md)), so cert-manager's pods start.
-   APIServices are served as stored objects, not aggregated ([ADR 0030](docs/adr/0030-apiservices-stored-not-aggregated.md)), with an `Available` controller and an `apiservice` oracle op, so cainjector can start.
-   The corpus run found and fixed: server-side apply dropped empty structs such as a CRD's `subresources.status: {}` (no `/status`), `PartialObjectMetadata` responses were not served (metadata informers), and the garbage collector deleted objects owned by custom resources. `scripts/cert-manager-check.sh` is the `testing/corpus/cert-manager` case, in CI's `cert-manager` job (`mise run cert-manager`): `helm install` with Helm 4's defaults, startupapicheck passes, a self-signed and a CA issuer issue Certificates whose Secrets verify, a webhook-rejected object is refused, `helm uninstall` leaves nothing of the release.
-5. **CloudNativePG and M3's exit.** **Done** ([ADR 0031](docs/adr/0031-cloudnative-pg-corpus.md)). A `testing/corpus/cloudnative-pg` case and CI job: the operator installs, a three-instance `Cluster` becomes ready, `psql` through its `-rw` Service writes a row that a replica reads, a switchover and a deleted primary pod recover, the Cluster's deletion leaves nothing. Fix what it finds (most likely in PDBs, Jobs, pod-level API use and events). Then mark M3 done: README status, §5 and §12 brought up to date, and the cert-manager and CloudNativePG cases' budgets measured in `testing/bench`.
-   The first run found, and this step fixed: HTTPS probes (as the kubelet, unverified); the operator's serving certificate as its webhooks' `caBundle` (Go's identical-leaf rule); `emptyDir`s `0777` with `fsGroup`, provisioned volumes `0777`; youki's executable check wanting the others execute bit (runc's rule now), with start errors in `terminated.message`; the bridge's MAC changing as pods came and went, which cut pods off the gateway for about 35 s (now fixed per pod CIDR). `scripts/cloudnative-pg-check.sh` is the `testing/corpus/cloudnative-pg` case, in CI's `cloudnative-pg` job (`mise run cloudnative-pg`). Both corpus cases' budgets are in §4.4 and gated in their CI jobs (`mise run bench-corpus`, [`testing/bench`](testing/bench/README.md)); the reference app's budget bench now installs with Helm 4's defaults too.
 
 ## 13. Risks and mitigations
 
@@ -316,7 +296,7 @@ Steps:
 ---
 
 ## 14. Open ADRs
-ADRs live in [`docs/adr/`](docs/adr/); the accepted ones there cover M0–M2. These aren't written yet and need sign-off before their milestone starts.
+ADRs live in [`docs/adr/`](docs/adr/); the accepted ones there cover M0–M3. These aren't written yet and need sign-off before their milestone starts.
 
 | # | Decision | Status | Needed by |
 |---|---|---|---|
