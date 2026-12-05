@@ -447,11 +447,18 @@ fn up(o: Opts) -> ExitCode {
     });
     // Pulls run on blocking threads, which the runtime's shutdown waits for:
     // abandoned, they end at their next read and remove their temporary
-    // files. The bound covers a download stalled mid-read; exiting closes
-    // the zygotes' sockets, which removes the pods, networks, cgroups,
-    // fork volumes and snapshots.
+    // files. The bound covers a download stalled mid-read. Closing the
+    // zygotes removes the pods, networks, cgroups, fork volumes and
+    // snapshots; the process's zygote exits once every cluster's has and
+    // it has removed the rest, so waiting for it means nothing is left
+    // when `kubemu up` exits.
     host.close_all();
     rt.shutdown_timeout(std::time::Duration::from_secs(5));
+    if let Some(z) = &host.zygote {
+        let z = z.lock().expect("zygote poisoned");
+        let _ = kubemu_env_real::zygote::close(z.socket());
+        let _ = kubemu_env_real::zygote::wait(z.pid());
+    }
     ExitCode::SUCCESS
 }
 
