@@ -146,7 +146,7 @@ Design: a **synchronous deterministic core plus a tokio shell**, modelled on Tur
 |---|---|
 | Idle empty cluster, control-plane RSS | < 20 MB |
 | Empty cluster ready | < 100 ms |
-| Fork from snapshot | < 50 ms |
+| Fork from snapshot | < 50 ms for a reference-app-sized snapshot (two pods, 10k objects): 17.8 ms in CI, 32 ms on a 2-vCPU orb (M4, `snapshot_fork_ms`). Forks of clusters with many pods do not meet it (100 pods: ~1.6 s); on 2026-12-05 the project owner approved gating only the reference-app size, and #49 tracks 100 pods in < 50 ms |
 | `helm install` reference app (app + Postgres + ingress) to Ready, warm image cache | < 10 s (raised from 3 s at M2, most of it Postgres's `initdb`) |
 | 10 clusters with the reference app on a 4 vCPU / 8 GB runner | Stable, no OOM |
 | cert-manager: `helm install` to its webhook answering, then a Certificate issued, warm image cache | < 30 s, then < 5 s (set at M3's exit, about 3× the measurement) |
