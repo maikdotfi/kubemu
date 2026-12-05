@@ -647,7 +647,7 @@ out=$(k logs incluster)
 k delete pod incluster --wait=true --timeout=30s >/dev/null
 
 compat_scenario real-killed-kubemu-sweep
-# A kubemu and its zygote killed with SIGKILL leave a running container,
+# A kubemu and its zygotes killed with SIGKILL leave a running container,
 # its pod dir, mounts and cgroup; the next kubemu in that state dir
 # removes them, and leaves the running first kubemu's cgroup alone.
 state3="$work/state3"
@@ -664,7 +664,9 @@ k3() { KUBECONFIG="$work/kubeconfig3" k "$@"; }
 k3 run doomed --image=$IMAGE --restart=Never -- sleep 3600 >/dev/null
 doomed_running() { [ "$(k3 get pod doomed -o jsonpath='{.status.phase}')" = Running ]; }
 wait_for 60 "doomed Running" doomed_running
-kill -KILL $pid3 $zpid3
+# Each cluster has a zygote of its own, spawned from the process's (ADR
+# 0033), which would clean up after itself: kill them all at once.
+kill -KILL $pid3 $zpid3 $(pgrep -x kubemu-zygote -P "$zpid3")
 wait $pid3 2>/dev/null || true
 cg3=/sys/fs/cgroup/kubemu-$pid3
 ctr3=$(find "$cg3" -name cgroup.threads -exec cat {} + | head -n1)
