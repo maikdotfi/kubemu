@@ -9,6 +9,8 @@ use crate::object::{self as o, meta_mut};
 
 /// The provisioner of kubemu's dir-backed volumes.
 pub const DIR_PROVISIONER: &str = "kubemu.dev/dir";
+/// The annotation naming a PersistentVolume's provisioner.
+pub const PROVISIONED_BY: &str = "pv.kubernetes.io/provisioned-by";
 pub const DEFAULT_CLASS_ANNOTATION: &str = "storageclass.kubernetes.io/is-default-class";
 const BETA_DEFAULT_CLASS_ANNOTATION: &str = "storageclass.beta.kubernetes.io/is-default-class";
 const BETA_CLASS_ANNOTATION: &str = "volume.beta.kubernetes.io/storage-class";

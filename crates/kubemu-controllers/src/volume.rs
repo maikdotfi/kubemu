@@ -39,7 +39,7 @@ use crate::{Action, Controller, View, res};
 
 pub const BIND_COMPLETED: &str = "pv.kubernetes.io/bind-completed";
 pub const BOUND_BY_CONTROLLER: &str = "pv.kubernetes.io/bound-by-controller";
-pub const PROVISIONED_BY: &str = "pv.kubernetes.io/provisioned-by";
+pub use kubemu_api::storage::PROVISIONED_BY;
 const BETA_CLASS: &str = "volume.beta.kubernetes.io/storage-class";
 
 #[derive(Debug)]

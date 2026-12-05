@@ -1,21 +1,25 @@
 //! The kubemu binary. Commands are wired up milestone by milestone (README §9, §12).
 
+use std::collections::BTreeMap;
 use std::process::ExitCode;
 use std::sync::Arc;
 
+mod host;
+
 const COMMANDS: &[(&str, &str, &str)] = &[
-    ("up", "serve one cluster until interrupted", ""),
+    (
+        "up",
+        "serve a cluster, and its forks, until interrupted",
+        "",
+    ),
     ("kubeconfig", "print a kubeconfig for a cluster", ""),
     (
         "image",
         "load local images without a registry (image load)",
         "",
     ),
-    (
-        "snapshot",
-        "save | fork | export | import cluster snapshots",
-        "M4",
-    ),
+    ("snapshot", "save, fork and delete cluster snapshots", ""),
+    ("down", "stop a fork (kubemu down --cluster F)", ""),
     ("faults", "apply a FaultSchedule", "M4"),
     ("replay", "replay a run from its seed and trace", "M4"),
     (
@@ -249,7 +253,8 @@ fn network(o: &Opts) -> Result<kubemu_api::ClusterNetwork, String> {
     )
 }
 
-/// `kubemu up`: one cluster, served until Ctrl-C.
+/// `kubemu up`: one cluster, served until Ctrl-C, and the forks of its
+/// snapshots that `kubemu snapshot fork` starts in this process (ADR 0033).
 fn up(o: Opts) -> ExitCode {
     let real = o.real.unwrap_or_else(kubemu_env_real::process::is_root);
     let net = match network(&o) {
@@ -260,32 +265,29 @@ fn up(o: Opts) -> ExitCode {
         }
     };
     // Only the path: the executor creates each volume's directory when it
-    // mounts it (ADR 0018).
-    let volume_root = o
-        .volume_dir
-        .clone()
-        .unwrap_or_else(|| {
-            if real {
-                o.state_dir.join("volumes")
-            } else {
-                kubemu_env_real::fs::temp_dir()
-                    .join(format!("kubemu-volumes-{}", std::process::id()))
-            }
-        })
-        .join(&o.cluster);
-    if !volume_root.is_absolute() {
+    // mounts it (ADR 0018). Each cluster's is `<dir>/<cluster>`.
+    let volume_dir = o.volume_dir.clone().unwrap_or_else(|| {
+        if real {
+            o.state_dir.join("volumes")
+        } else {
+            kubemu_env_real::fs::temp_dir().join(format!("kubemu-volumes-{}", std::process::id()))
+        }
+    });
+    if !volume_dir.is_absolute() {
         eprintln!("kubemu up: --volume-dir must be absolute\n{UP_USAGE}");
         return ExitCode::from(2);
     }
     // The real executor's checks and zygote come first: the zygote must be
     // forked while this process has one thread (ADR 0016).
-    let runtime_cfg = kubemu_runtime::Config {
+    let first_cfg = kubemu_runtime::Config {
         state_dir: o.state_dir.clone(),
         cluster: o.cluster.clone(),
-        volume_root: volume_root.clone(),
+        volume_root: volume_dir.join(&o.cluster),
+        index: 0,
+        fork: false,
     };
     let zygote = if real {
-        if let Err(e) = kubemu_runtime::check_host(&runtime_cfg) {
+        if let Err(e) = kubemu_runtime::check_host(&first_cfg) {
             let hint = if o.real.is_none() {
                 " (the real executor is the default as root; --executor sim simulates pods instead)"
             } else {
@@ -294,18 +296,28 @@ fn up(o: Opts) -> ExitCode {
             eprintln!("kubemu up: {e}{hint}");
             return ExitCode::FAILURE;
         }
-        match kubemu_runtime::sweep(&runtime_cfg) {
-            Ok(removed) if !removed.is_empty() => eprintln!(
-                "kubemu: removed leftovers of killed kubemu processes: {}",
-                removed.join(", ")
-            ),
-            Ok(_) => {}
+        let pid = std::process::id();
+        let mut removed = match kubemu_runtime::sweep(&o.state_dir, pid) {
+            Ok(r) => r,
             Err(e) => {
                 eprintln!("kubemu up: {e}");
                 return ExitCode::FAILURE;
             }
+        };
+        match kubemu_runtime::network::sweep(pid) {
+            Ok(r) => removed.extend(r),
+            Err(e) => {
+                eprintln!("kubemu up: pod networking: removing leftovers: {e}");
+                return ExitCode::FAILURE;
+            }
         }
-        match kubemu_runtime::start_zygote(&runtime_cfg) {
+        if !removed.is_empty() {
+            eprintln!(
+                "kubemu: removed leftovers of killed kubemu processes: {}",
+                removed.join(", ")
+            );
+        }
+        match kubemu_runtime::start_zygote(&o.state_dir) {
             Ok(z) => Some(z),
             Err(e) => {
                 eprintln!("kubemu up: cannot start the zygote: {e}");
@@ -326,160 +338,46 @@ fn up(o: Opts) -> ExitCode {
         }
     };
     let (env, seed) = kubemu_env_real::real_env(o.seed);
-    // Pod networking (ADR 0003, 0032): the cluster's network namespace,
-    // after a sweep of dead kubemu processes' leftovers; then cluster DNS
-    // and the Service proxy.
-    let pod_net = if zygote.is_some() {
-        match kubemu_runtime::network::setup(net, &o.cluster, "cluster.local") {
-            Ok(n) => Some(n),
-            Err(e) => {
-                eprintln!("kubemu up: {e}");
-                return ExitCode::FAILURE;
-            }
-        }
-    } else {
-        None
-    };
-    let dataplane = match &pod_net {
-        Some(n) => match kubemu_runtime::network::start(env.clone(), n, rt.handle()) {
-            Ok(p) => Some(p),
-            Err(e) => {
-                eprintln!("kubemu up: {e}");
-                return ExitCode::FAILURE;
-            }
-        },
-        None => None,
-    };
-    let executor_changed = Arc::new(tokio::sync::Notify::new());
-    // Pod streams follow the executor (ADR 0021): the sim's are synthetic.
-    let mut streams: Arc<dyn kubemu_apiserver::PodStreams> = Arc::new(kubemu_apiserver::SimStreams);
-    let mut pull_cancel = None;
-    let executor: Box<dyn kubemu_controllers::kubelet::executor::WorkloadExecutor> = match zygote {
-        Some(z) => match kubemu_runtime::RealExecutor::new(
-            z,
-            runtime_cfg.clone(),
-            pod_net.clone().expect("real mode has a pod network"),
-            env.clone(),
-            rt.handle().clone(),
-            executor_changed.clone(),
-        ) {
-            Ok(x) => {
-                streams = x.streams();
-                pull_cancel = Some(x.pull_cancel_flag());
-                Box::new(x)
-            }
-            Err(e) => {
-                eprintln!("kubemu up: cannot start the real executor: {e}");
-                return ExitCode::FAILURE;
-            }
-        },
-        None => Box::new(kubemu_controllers::kubelet::SimExecutor::new(env.clone())),
-    };
-    let mut controllers = kubemu_controllers::standard_with(
-        &env,
-        &o.cluster,
-        net,
-        &volume_root.to_string_lossy(),
-        executor,
-    );
-    controllers.push(Box::new(kubemu_scheduler::Scheduler::new(env.clone())));
-    // Only real pods create volume directories; removing those no
-    // PersistentVolume references is the shell's (ADR 0018).
-    if real {
-        controllers.push(Box::new(
-            kubemu_controllers::volume::VolumeSweepController::new(Box::new(
-                kubemu_runtime::volumes::DirSweeper::new(volume_root.clone()),
-            )),
-        ));
-    }
-    if let Some(d) = dataplane {
-        controllers.push(Box::new(
-            kubemu_controllers::network::ServiceProxyController::new(Box::new(d)),
-        ));
-    }
-    // The built-in ingress (ADR 0022): one port per cluster, under either
-    // executor; simulated pods are routed to but not dialled.
-    let mut ingress_addr = None;
-    if let Some(port) = o.ingress_port {
-        let l = match kubemu_env_real::net::bind_tcp(&format!("{}:{port}", o.host)) {
-            Ok(l) => l,
-            Err(e) => {
-                eprintln!(
-                    "kubemu up: cannot listen for ingress on {}:{port}: {e}",
-                    o.host
-                );
-                return ExitCode::FAILURE;
-            }
-        };
-        let addr = l.local_addr().expect("bound listener has an address");
-        let dialer = pod_net
-            .as_ref()
-            .map(|n| Arc::clone(&n.ns) as Arc<dyn kubemu_env_real::net::Dialer>);
-        let proxy = match kubemu_runtime::ingress::start(env.clone(), l, dialer, rt.handle()) {
-            Ok(p) => p,
-            Err(e) => {
-                eprintln!("kubemu up: {e}");
-                return ExitCode::FAILURE;
-            }
-        };
-        // What Ingress status reports: a wildcard bind is reached on loopback.
-        let shown = if addr.ip().is_unspecified() {
-            "127.0.0.1".to_owned()
-        } else {
-            addr.ip().to_string()
-        };
-        controllers.push(Box::new(
-            kubemu_controllers::ingress::IngressController::new(Box::new(proxy), &shown),
-        ));
-        ingress_addr = Some(addr);
-    }
-    let listener = match kubemu_env_real::net::bind_tcp(&format!("{}:{}", o.host, o.port)) {
-        Ok(l) => l,
-        Err(e) => {
-            eprintln!("kubemu up: cannot listen on {}:{}: {e}", o.host, o.port);
-            return ExitCode::FAILURE;
-        }
-    };
-    let addr = listener
-        .local_addr()
-        .expect("bound listener has an address");
-    // Clients on the host use the listener's address, loopback for a
-    // wildcard bind; pods use the bridge gateway (ADR 0027), in the
-    // cluster's network namespace (ADR 0032).
-    let shown = if addr.ip().is_unspecified() {
-        std::net::SocketAddr::new(std::net::Ipv4Addr::LOCALHOST.into(), addr.port())
-    } else {
-        addr
-    };
-    let mut listeners = vec![listener];
-    let mut advertised = shown;
-    if let Some(n) = &pod_net {
-        let gw = std::net::SocketAddr::from((n.gateway, 6443));
-        advertised = match n.ns.bind_tcp(gw) {
-            Ok(l) => {
-                listeners.push(l);
-                gw
-            }
-            Err(e) => {
-                eprintln!("kubemu up: cannot listen on the bridge gateway {gw}: {e}");
-                return ExitCode::FAILURE;
-            }
-        };
-    }
-    let mut manager = kubemu_controllers::Manager::new(controllers);
-    let mut api = kubemu_api::Api::with_log_capacity(env, o.watch_log);
+    let mut api = kubemu_api::Api::with_log_capacity(env.clone(), o.watch_log);
     api.add_cluster_with(&o.cluster, net);
-    api.cover_addresses(&o.cluster, &[shown.ip(), advertised.ip()]);
-    api.advertise(&o.cluster, advertised);
-    // Ready before serving: the node and default ServiceAccounts exist by
-    // the first request (the empty-cluster-ready budget, README §4.4).
-    manager.settle(&mut api, &o.cluster, 100);
+    let shared = kubemu_apiserver::Shared::new(api, o.cluster.clone());
+    let host = host::Host::new(
+        env,
+        rt.handle().clone(),
+        real,
+        o.host.clone(),
+        o.state_dir.clone(),
+        volume_dir,
+        zygote,
+        shared,
+    );
+    let control: Arc<dyn kubemu_apiserver::Control> = Arc::new(host::HostControl(host.clone()));
+    if let Err(e) = host.start(host::Start {
+        name: o.cluster.clone(),
+        node: format!("{}-node", o.cluster),
+        net,
+        port: o.port,
+        ingress_port: o.ingress_port,
+        control: Some(control),
+        from: None,
+        lower: None,
+    }) {
+        eprintln!("kubemu up: {e}");
+        return ExitCode::FAILURE;
+    }
+    let (shown, ingress_addr, pod_net) = host
+        .with_running(&o.cluster, |r| (r.server, r.ingress, r.pod_net.clone()))
+        .expect("just started");
+    let advertised = pod_net
+        .as_ref()
+        .map_or(shown, |n| std::net::SocketAddr::from((n.gateway, 6443)));
     let url = kubemu_apiserver::server_url(shown);
-    let ca = api
-        .pki(&o.cluster)
-        .expect("the cluster has a PKI")
-        .ca_pem()
-        .to_owned();
+    let ca = host.api.with_api(|api| {
+        api.pki(&o.cluster)
+            .expect("the cluster has a PKI")
+            .ca_pem()
+            .to_owned()
+    });
     if let Some(path) = &o.kubeconfig {
         let k = kubemu_apiserver::kubeconfig(&o.cluster, &url, &ca);
         if let Err(e) = kubemu_env_real::fs::write(path, k.as_bytes()) {
@@ -494,6 +392,9 @@ fn up(o: Opts) -> ExitCode {
     );
     eprintln!(
         "kubemu: HTTPS with the cluster's own CA (in the kubeconfig and kube-root-ca.crt) and plain HTTP on the same port; pods reach it through the kubernetes Service at {advertised}"
+    );
+    eprintln!(
+        "kubemu: snapshots and forks run in this process (ADR 0033): kubemu snapshot save|fork|delete and kubemu down --cluster talk to {url}/kubemu/v1alpha1/"
     );
     eprintln!(
         "kubemu: WARNING: authorization is allow-all and requests without credentials are cluster-admin; ServiceAccount tokens are checked, RBAC objects are stored but not enforced, and the keys derive from the seed (ADR 0027)"
@@ -518,14 +419,12 @@ fn up(o: Opts) -> ExitCode {
             o.state_dir.display()
         );
         if let Some(n) = &pod_net {
+            let path =
+                n.ns.path()
+                    .map_or_else(String::new, |p| p.display().to_string());
             eprintln!(
-                "kubemu: pod network in network namespace {} (gateway and cluster DNS {}, domain {}); pod and Service IPs are not reachable from the host (nsenter --net={} reaches them); Services are proxied in userspace on TCP only (UDP and SCTP ports are not), DNS answers A and CNAME over UDP only",
-                n.ns.path()
-                    .map_or_else(String::new, |p| p.display().to_string()),
-                n.gateway,
-                n.domain,
-                n.ns.path()
-                    .map_or_else(String::new, |p| p.display().to_string()),
+                "kubemu: pod network in network namespace {path} (gateway and cluster DNS {}, domain {}); pod and Service IPs are not reachable from the host (nsenter --net={path} reaches them); Services are proxied in userspace on TCP only (UDP and SCTP ports are not), DNS answers A and CNAME over UDP only",
+                n.gateway, n.domain,
             );
         }
     } else {
@@ -542,36 +441,205 @@ fn up(o: Opts) -> ExitCode {
             "; under the sim executor they are synthetic: logs are lifecycle lines, exec runs a few builtins (echo, cat, true, false, hostname, sh -c 'exit N'), attach and port-forward echo"
         }
     );
-    // Webhook calls reach Services from the cluster's namespace.
-    let dialer: Arc<dyn kubemu_env_real::net::Dialer> = match &pod_net {
-        Some(n) => n.ns.clone(),
-        None => Arc::new(kubemu_env_real::net::Host),
-    };
-    let shared = kubemu_apiserver::Shared::with_streams(api, o.cluster, streams, dialer);
-    rt.spawn(kubemu_apiserver::run_controllers(
-        shared.clone(),
-        manager,
-        executor_changed,
-    ));
-    let result = rt.block_on(kubemu_apiserver::serve(listeners, shared, async {
+    rt.block_on(async {
         let _ = tokio::signal::ctrl_c().await;
         eprintln!("kubemu: shutting down");
-    }));
+    });
     // Pulls run on blocking threads, which the runtime's shutdown waits for:
     // abandoned, they end at their next read and remove their temporary
     // files. The bound covers a download stalled mid-read; exiting closes
-    // the zygote's socket, which removes the pods, network and cgroups.
-    if let Some(flag) = pull_cancel {
-        flag.store(true, std::sync::atomic::Ordering::Relaxed);
-    }
+    // the zygotes' sockets, which removes the pods, networks, cgroups,
+    // fork volumes and snapshots.
+    host.close_all();
     rt.shutdown_timeout(std::time::Duration::from_secs(5));
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("kubemu up: {e}");
-            ExitCode::FAILURE
+    ExitCode::SUCCESS
+}
+
+const SNAPSHOT_USAGE: &str = "usage: kubemu snapshot save NAME [--cluster C] | fork NAME --to F [--port P] [--ingress-port P] [--kubeconfig FILE] [--wait] | fork --from C --to F [...] | delete NAME   [--host HOST] [--server-port PORT]\n  Snapshots and forks live in the running `kubemu up` (ADR 0033), reached on HOST:PORT (default 127.0.0.1:6443, its --host and --port).\n  save freezes the cluster's pods, captures its objects and copies its volumes, then thaws them.\n  fork starts cluster F from a snapshot (or, with --from, from a fresh one of a live cluster) with the same objects, addresses and keys; its pods restart as after a node reboot, its volumes are copy-on-write. Its API server and ingress get free ports unless given; --kubeconfig writes its kubeconfig, else the reply prints its server. --wait returns once every pod that was Ready in the snapshot is Ready again. Forks do not serve NodePorts on the host.\n  delete removes a snapshot no running fork uses.";
+const DOWN_USAGE: &str = "usage: kubemu down --cluster F [--host HOST] [--server-port PORT]\n  Stops a fork started by kubemu snapshot fork: its pods, network, volumes and ports. The cluster kubemu up started stops with Ctrl-C.";
+
+/// Flags of the control commands: positional words and `--flag value`s
+/// (`--wait` takes none).
+fn control_args(args: &[String]) -> Result<(Vec<String>, BTreeMap<String, String>), String> {
+    let (mut words, mut flags) = (Vec::new(), BTreeMap::new());
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.strip_prefix("--") {
+            Some("wait") => {
+                flags.insert("wait".into(), String::new());
+            }
+            Some(f) => {
+                let v = it.next().ok_or(format!("{a} needs a value"))?;
+                flags.insert(f.to_owned(), v.clone());
+            }
+            None => words.push(a.clone()),
         }
     }
+    Ok((words, flags))
+}
+
+/// Calls `kubemu up`'s control API; the reply's JSON, or its message.
+fn control(
+    flags: &BTreeMap<String, String>,
+    method: &str,
+    path: &str,
+    body: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    let host = flags.get("host").map_or("127.0.0.1", String::as_str);
+    let host = if host == "0.0.0.0" { "127.0.0.1" } else { host };
+    let port = flags.get("server-port").map_or("6443", String::as_str);
+    let addr = format!("{host}:{port}");
+    let bytes = body.map(|b| b.to_string().into_bytes());
+    let (status, reply) = kubemu_env_real::net::http_request(
+        &addr,
+        method,
+        &format!("/kubemu/v1alpha1/{path}"),
+        bytes.as_deref(),
+    )
+    .map_err(|e| format!("cannot reach kubemu up on {addr}: {e}"))?;
+    let v: serde_json::Value = serde_json::from_slice(&reply).unwrap_or_default();
+    if (200..300).contains(&status) {
+        Ok(v)
+    } else {
+        Err(v["message"]
+            .as_str()
+            .map_or_else(|| format!("{status}"), str::to_owned))
+    }
+}
+
+fn port_flag(flags: &BTreeMap<String, String>, k: &str) -> Result<Option<u16>, String> {
+    flags
+        .get(k)
+        .map(|p| p.parse().map_err(|_| format!("--{k} needs a number")))
+        .transpose()
+}
+
+/// `kubemu snapshot` (ADR 0033).
+fn snapshot(args: &[String]) -> Result<(), String> {
+    let (words, flags) = control_args(args)?;
+    match words
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        ["save", name] => {
+            let cluster = flags.get("cluster").map_or("kubemu", String::as_str);
+            let v = control(
+                &flags,
+                "POST",
+                "snapshots",
+                Some(serde_json::json!({"name": name, "cluster": cluster})),
+            )?;
+            eprintln!(
+                "kubemu: saved snapshot {name} of cluster {cluster} (pods paused {} ms)",
+                v["pausedMs"]
+            );
+            Ok(())
+        }
+        ["delete", name] => {
+            control(&flags, "DELETE", &format!("snapshots/{name}"), None)?;
+            eprintln!("kubemu: deleted snapshot {name}");
+            Ok(())
+        }
+        ["fork", rest @ ..] if rest.len() <= 1 => {
+            let to = flags.get("to").ok_or("--to is required")?;
+            let mut body = serde_json::json!({"name": to});
+            match (rest.first(), flags.get("from")) {
+                (Some(snap), None) => body["snapshot"] = serde_json::json!(snap),
+                (None, Some(c)) => body["from"] = serde_json::json!(c),
+                _ => return Err("give a snapshot NAME or --from CLUSTER".into()),
+            }
+            if let Some(p) = port_flag(&flags, "port")? {
+                body["port"] = serde_json::json!(p);
+            }
+            if let Some(p) = port_flag(&flags, "ingress-port")? {
+                body["ingressPort"] = serde_json::json!(p);
+            }
+            let v = control(&flags, "POST", "clusters", Some(body))?;
+            if let Some(path) = flags.get("kubeconfig") {
+                let k = v["kubeconfig"].as_str().unwrap_or_default();
+                kubemu_env_real::fs::write(std::path::Path::new(path), k.as_bytes())
+                    .map_err(|e| format!("cannot write {path}: {e}"))?;
+            }
+            let server = v["server"].as_str().unwrap_or_default();
+            eprintln!(
+                "kubemu: cluster {to} forked from snapshot {} in {} ms, serving on {server}{}",
+                v["snapshot"].as_str().unwrap_or_default(),
+                v["forkMs"],
+                v["ingress"]
+                    .as_str()
+                    .map_or_else(String::new, |i| format!(", ingress on {i}"))
+            );
+            if flags.contains_key("wait") {
+                let (env, _) = kubemu_env_real::real_env(None);
+                let t0 = env.clock.now();
+                wait_ready(&env, server, &host::ready_names(&v))?;
+                eprintln!(
+                    "kubemu: cluster {to}'s pods are Ready again after {} ms",
+                    env.clock.now().saturating_since(t0).as_millis()
+                );
+            }
+            println!("{server}");
+            Ok(())
+        }
+        _ => Err("unknown snapshot command".into()),
+    }
+}
+
+/// Waits until every pod in `pods` (`namespace/name`) is Ready in the
+/// cluster served at `server`, at most five minutes.
+fn wait_ready(
+    env: &kubemu_env::Env,
+    server: &str,
+    pods: &std::collections::BTreeSet<String>,
+) -> Result<(), String> {
+    let addr = server.trim_start_matches("https://");
+    let t0 = env.clock.now();
+    loop {
+        let (_, body) = kubemu_env_real::net::http_get(addr, "/api/v1/pods")
+            .map_err(|e| format!("listing pods on {addr}: {e}"))?;
+        let list: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+        let ready: std::collections::BTreeSet<String> = list["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|p| {
+                p["status"]["conditions"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|c| c["type"] == "Ready" && c["status"] == "True")
+            })
+            .map(|p| {
+                format!(
+                    "{}/{}",
+                    p["metadata"]["namespace"].as_str().unwrap_or(""),
+                    p["metadata"]["name"].as_str().unwrap_or("")
+                )
+            })
+            .collect();
+        let missing: Vec<&String> = pods.difference(&ready).collect();
+        if missing.is_empty() {
+            return Ok(());
+        }
+        if env.clock.now().saturating_since(t0) > std::time::Duration::from_secs(300) {
+            return Err(format!("pods not Ready after 5 minutes: {missing:?}"));
+        }
+        kubemu_env_real::process::sleep(std::time::Duration::from_millis(200));
+    }
+}
+
+/// `kubemu down --cluster F`: stops a fork (ADR 0033).
+fn down(args: &[String]) -> Result<(), String> {
+    let (words, flags) = control_args(args)?;
+    if !words.is_empty() {
+        return Err(format!("unexpected {words:?}"));
+    }
+    let c = flags.get("cluster").ok_or("--cluster is required")?;
+    control(&flags, "DELETE", &format!("clusters/{c}"), None)?;
+    eprintln!("kubemu: cluster {c} stopped");
+    Ok(())
 }
 
 /// `kubemu kubeconfig`: the running cluster's CA comes from its
@@ -613,6 +681,8 @@ fn main() -> ExitCode {
                 "up" => println!("{UP_USAGE}"),
                 "kubeconfig" => println!("{KUBECONFIG_USAGE}"),
                 "image" => println!("{IMAGE_USAGE}"),
+                "snapshot" => println!("{SNAPSHOT_USAGE}"),
+                "down" => println!("{DOWN_USAGE}"),
                 _ => usage(),
             }
             ExitCode::SUCCESS
@@ -640,12 +710,20 @@ fn main() -> ExitCode {
             println!("kubemu {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
-        Some("down") => {
-            eprintln!(
-                "kubemu down: no such command; stop a cluster with Ctrl-C in its `kubemu up`, which cleans up after itself"
-            );
-            ExitCode::from(2)
-        }
+        Some("down") => match down(&args[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("kubemu down: {e}\n{DOWN_USAGE}");
+                ExitCode::FAILURE
+            }
+        },
+        Some("snapshot") => match snapshot(&args[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("kubemu snapshot: {e}\n{SNAPSHOT_USAGE}");
+                ExitCode::FAILURE
+            }
+        },
         Some(cmd) => match COMMANDS.iter().find(|(name, ..)| *name == cmd) {
             Some((_, _, milestone)) if !milestone.is_empty() => {
                 eprintln!("kubemu {cmd}: not implemented yet (planned for {milestone})");

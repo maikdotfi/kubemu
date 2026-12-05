@@ -66,6 +66,22 @@ pub fn remove_owned(pid: u32) -> io::Result<()> {
     remove_where(|p| p == pid).map(drop)
 }
 
+/// Removes the network of process `pid`'s cluster number `n`, named
+/// `cluster`: its namespace (with its bridge, pod veths and uplink) and
+/// its host nftables table.
+pub fn remove_cluster(pid: u32, n: u64, cluster: &str) -> io::Result<()> {
+    linux::remove_pinned_netns(&Path::new(NETNS_DIR).join(links::netns(pid, cluster)));
+    let mut rtnl = Rtnl::open()?;
+    if let Some(i) = rtnl.link_index(&links::uplink(pid, n))? {
+        rtnl.delete_link(i)?;
+    }
+    let table = links::nft_table(pid, n);
+    if netlink::nft_tables()?.contains(&table) {
+        netlink::delete_nft_table(&table)?;
+    }
+    Ok(())
+}
+
 /// Removes kubemu namespaces, links and tables whose owner is `own` (a
 /// reused PID) or is not a running kubemu process. Returns what it
 /// removed.
@@ -105,27 +121,18 @@ fn remove_where(stale: impl Fn(u32) -> bool) -> io::Result<Vec<String>> {
 /// the host's addresses.
 const LOCK: &str = "/run/kubemu/network.lock";
 
-/// This process's one cluster (forks will number theirs).
-const CLUSTER_INDEX: u64 = 0;
-
-/// Sweeps leftovers, then creates cluster `name`'s network namespace with
-/// its bridge for `cluster`, the uplink to the host on the first /30 of
-/// the transit range with no address on the host, and both masquerades.
-/// A host-wide lock held until the uplink is addressed keeps concurrent
-/// kubemus from taking the same /30.
-pub fn setup(cluster: ClusterNetwork, name: &str, domain: &str) -> Result<Network, String> {
+/// Creates network namespace `name` for this process's cluster number
+/// `n`, with its bridge for `cluster`, the uplink to the host on the first
+/// /30 of the transit range with no address on the host, and both
+/// masquerades. A host-wide lock held until the uplink is addressed keeps
+/// concurrent kubemus from taking the same /30. Before a process's first
+/// cluster, [`sweep`] what dead kubemus left.
+pub fn setup(cluster: ClusterNetwork, name: &str, n: u64, domain: &str) -> Result<Network, String> {
     let pid = std::process::id();
     fn e(what: &'static str) -> impl Fn(io::Error) -> String {
         move |err| format!("pod networking: {what}: {err}")
     }
     let _lock = fs::lock(Path::new(LOCK)).map_err(e(LOCK))?;
-    let removed = sweep(pid).map_err(e("removing leftovers"))?;
-    if !removed.is_empty() {
-        eprintln!(
-            "kubemu: removed leftovers of exited kubemu processes: {}",
-            removed.join(", ")
-        );
-    }
     let mut host = Rtnl::open().map_err(e("netlink"))?;
     let used: Vec<Cidr> = host
         .addrs()
@@ -141,7 +148,7 @@ pub fn setup(cluster: ClusterNetwork, name: &str, domain: &str) -> Result<Networ
     })?;
     let path = Path::new(NETNS_DIR).join(links::netns(pid, name));
     let ns = Arc::new(NetNs::create(&path).map_err(e("creating the network namespace"))?);
-    let uplink = links::uplink(pid, CLUSTER_INDEX);
+    let uplink = links::uplink(pid, n);
     let (host_end, cluster_end) = (transit.first_host(), transit.last_host());
     host.add_veth(&uplink, links::UPLINK_PEER, ns.as_fd())
         .map_err(e("creating the uplink"))?;
@@ -177,7 +184,7 @@ pub fn setup(cluster: ClusterNetwork, name: &str, domain: &str) -> Result<Networ
         .and_then(|r| r)
         .and_then(|()| {
             netlink::add_masquerade(
-                &links::nft_table(pid, CLUSTER_INDEX),
+                &links::nft_table(pid, n),
                 (transit.network(), transit.prefix()),
                 &uplink,
             )
@@ -226,8 +233,9 @@ impl Dataplane for Proxy {
 }
 
 /// Starts cluster DNS on `gateway:53` and the proxy task on `rt`, both in
-/// the cluster's namespace.
-pub fn start(env: Env, net: &Network, rt: &Handle) -> Result<Proxy, String> {
+/// the cluster's namespace; NodePorts on the host if `node_ports`. Both
+/// stop when the [`Proxy`] drops.
+pub fn start(env: Env, net: &Network, node_ports: bool, rt: &Handle) -> Result<Proxy, String> {
     let _g = rt.enter();
     let dns_addr = SocketAddr::from((net.gateway, 53));
     let sock = net
@@ -253,6 +261,7 @@ pub fn start(env: Env, net: &Network, rt: &Handle) -> Result<Proxy, String> {
         Arc::clone(&net.ns),
         rtnl,
         net.bridge_index,
+        node_ports,
         rx,
     ));
     Ok(Proxy { tx })
@@ -265,6 +274,7 @@ async fn run_proxy(
     ns: Arc<NetNs>,
     mut rtnl: Rtnl,
     bridge: u32,
+    node_ports: bool,
     mut rx: watch::Receiver<Arc<Snapshot>>,
 ) {
     let mut addrs: BTreeSet<Ipv4Addr> = BTreeSet::new();
@@ -294,6 +304,9 @@ async fn run_proxy(
             }
         }
         for (l, route) in &plan.listeners {
+            if l.ip.is_none() && !node_ports {
+                continue;
+            }
             if let Some((b, _)) = listeners.get(l) {
                 *b.write().expect("routes poisoned") = route.clone();
                 continue;
@@ -320,6 +333,10 @@ async fn run_proxy(
                 Err(e) => eprintln!("kubemu: Service {} on {addr}: {e}", route.service),
             }
         }
+    }
+    // The cluster is gone (`kubemu down`).
+    for (_, task) in listeners.into_values() {
+        task.abort();
     }
 }
 
@@ -361,9 +378,18 @@ async fn serve_dns(
     upstreams: Vec<Ipv4Addr>,
 ) {
     let mut buf = vec![0u8; 4096];
+    let mut gone = rx.clone();
     loop {
-        let Ok((n, from)) = sock.recv_from(&mut buf).await else {
-            continue;
+        let (n, from) = tokio::select! {
+            r = sock.recv_from(&mut buf) => match r {
+                Ok(r) => r,
+                Err(_) => continue,
+            },
+            // The cluster is gone (`kubemu down`).
+            r = gone.changed() => match r {
+                Ok(()) => continue,
+                Err(_) => return,
+            },
         };
         let query = buf[..n].to_vec();
         let answer = {

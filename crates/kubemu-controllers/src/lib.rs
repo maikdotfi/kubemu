@@ -257,13 +257,14 @@ pub fn standard(
     volume_root: &str,
 ) -> Vec<Box<dyn Controller>> {
     let exec = Box::new(kubelet::SimExecutor::new(env.clone()));
-    standard_with(env, cluster, net, volume_root, exec)
+    standard_with(env, &format!("{cluster}-node"), net, volume_root, exec)
 }
 
-/// [`standard`] with the kubelet running pods on `executor`.
+/// [`standard`] with the kubelet serving node `node` and running pods on
+/// `executor`. A fork's kubelet serves its snapshot's node (ADR 0033).
 pub fn standard_with(
     env: &kubemu_env::Env,
-    cluster: &str,
+    node: &str,
     net: kubemu_api::ClusterNetwork,
     volume_root: &str,
     executor: Box<dyn kubelet::executor::WorkloadExecutor>,
@@ -275,11 +276,7 @@ pub fn standard_with(
         Box::new(gc::GarbageCollector),
         Box::new(bootstrap::KubernetesServiceController::new(net)),
         Box::new(nodeipam::NodeIpamController::new(net.pod_cidr)),
-        Box::new(kubelet::Kubelet::new(
-            env.clone(),
-            &format!("{cluster}-node"),
-            executor,
-        )),
+        Box::new(kubelet::Kubelet::new(env.clone(), node, executor)),
         Box::new(endpoints::EndpointsController),
         Box::new(volume::VolumeController::new(volume_root)),
         Box::new(deployment::DeploymentController::new(env.clone())),

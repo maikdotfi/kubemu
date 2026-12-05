@@ -149,8 +149,13 @@ fn controllers(sim: &SimEnv, api: &Api, cluster: &str) -> (Manager, Applied, Vec
     let exec = SimExecutor::new(sim.env.clone());
     let exec2 = SimExecutor::new(sim.env.clone());
     let records = vec![exec.record(), exec2.record()];
-    let mut cs =
-        kubemu_controllers::standard_with(&sim.env, root, net, &volume_root(root), Box::new(exec));
+    let mut cs = kubemu_controllers::standard_with(
+        &sim.env,
+        &format!("{root}-node"),
+        net,
+        &volume_root(cluster),
+        Box::new(exec),
+    );
     cs.push(Box::new(kubemu_controllers::kubelet::Kubelet::new(
         sim.env.clone(),
         &format!("{root}-node-2"),
@@ -681,6 +686,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         informers.insert(c.to_owned(), i);
     }
     let mut forks = 0u32;
+    let mut snapshots: Vec<kubemu_snapshot::Snapshot> = Vec::new();
 
     for step in 0..cfg.steps {
         sim.step = step;
@@ -757,23 +763,56 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
                 }
             }
             15 if names.len() < cfg.max_clusters => {
+                // Save `c`, then fork a snapshot: usually that one, or one
+                // saved earlier, of any cluster (ADR 0033).
+                let snap = kubemu_snapshot::Snapshot::save(
+                    &sim.api,
+                    c,
+                    vec![
+                        format!("{}-node", root_of(c)),
+                        format!("{}-node-2", root_of(c)),
+                    ],
+                    &volume_root(c),
+                )
+                .expect("cluster exists");
+                snapshots.push(snap);
+                let pick = if rng.chance(0.7) {
+                    snapshots.len() - 1
+                } else {
+                    rng.below(snapshots.len() as u64) as usize
+                };
+                let snap = &snapshots[pick];
                 forks += 1;
-                let to = format!("{c}.{forks}");
-                sim.api.fork_cluster(c, &to).expect("fork target is new");
-                // The fork's informer resumes from the parent's state.
-                let parent = &informers[c];
-                let i = Informer {
-                    rv: parent.rv,
-                    cursor: None,
-                    mirror: parent.mirror.clone(),
-                    relists: 0,
+                let to = format!("{}.{forks}", snap.source());
+                snap.fork(&mut sim.api, &to, &volume_root(&to))
+                    .expect("fork target is new");
+                check_fork(&mut sim, snap, &to);
+                // The fork's informer resumes from its parent's state when
+                // the snapshot is fresh, else lists afresh.
+                let i = match informers.get(snap.source()) {
+                    Some(parent) if pick == snapshots.len() - 1 => Informer {
+                        rv: parent.rv,
+                        cursor: None,
+                        mirror: parent.mirror.clone(),
+                        relists: 0,
+                    },
+                    _ => {
+                        let mut i = Informer {
+                            rv: 0,
+                            cursor: None,
+                            mirror: Mirror::new(),
+                            relists: 0,
+                        };
+                        i.relist(&mut sim, &to);
+                        i
+                    }
                 };
                 informers.insert(to.clone(), i);
                 let (m, t, rec) = controllers(&simenv, &sim.api, &to);
                 managers.insert(to.clone(), m);
                 tables.insert(to.clone(), t);
                 sim.records.insert(to.clone(), rec);
-                format!("fork -> {to}")
+                format!("fork {} of {} -> {to}", pick, snap.source())
             }
             16..=17 => match pagers.remove(c) {
                 None => {
@@ -1142,6 +1181,45 @@ fn deployment_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
             format!("delete deployment {ns}/{name} {policy} -> {s}")
         }
     }
+}
+
+/// Invariant: a fork starts as its snapshot, apart from its provisioned
+/// volumes, which moved under its own root (ADR 0033).
+fn check_fork(sim: &mut Sim<'_>, snap: &kubemu_snapshot::Snapshot, fork: &str) {
+    let Ok(cs) = sim.api.store().cluster(fork) else {
+        sim.violations.push(format!("{fork}: fork missing"));
+        return;
+    };
+    let was = snap.state().store();
+    let (from, to) = (snap.volume_root(), volume_root(fork));
+    let mut bad = Vec::new();
+    if cs.len() != was.len() {
+        bad.push(format!("{} objects, snapshot had {}", cs.len(), was.len()));
+    }
+    for (k, o) in was.iter() {
+        let Some(now) = cs.get(k) else {
+            bad.push(format!("{k:?} missing"));
+            continue;
+        };
+        let mut expect = (*o.value).clone();
+        if let Some(p) = expect["spec"]["hostPath"]["path"].as_str()
+            && k.resource == "persistentvolumes"
+            && let Some(rest) = p.strip_prefix(&format!("{from}/"))
+        {
+            expect["spec"]["hostPath"]["path"] = json!(format!("{to}/{rest}"));
+        }
+        let mut got = (*now.value).clone();
+        for v in [&mut expect, &mut got] {
+            v["metadata"]["resourceVersion"] = Value::Null;
+        }
+        if got != expect {
+            bad.push(format!("{k:?} differs"));
+        }
+    }
+    sim.violations.extend(
+        bad.into_iter()
+            .map(|b| format!("{fork}: not its snapshot: {b}")),
+    );
 }
 
 /// A token a client minted: the cluster it came from and the JWT.
@@ -2296,7 +2374,7 @@ fn check_volumes(sim: &mut Sim<'_>, c: &str) {
             .collect::<Vec<_>>()
     };
     let (claims, pvs) = (list("persistentvolumeclaims"), list("persistentvolumes"));
-    let root = volume_root(c.split('.').next().unwrap_or(c));
+    let root = volume_root(c);
     let mut bad = Vec::new();
     let mut by_claim: BTreeMap<&str, &str> = BTreeMap::new();
     for pv in &pvs {

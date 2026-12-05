@@ -10,7 +10,10 @@
 //! same port, told apart by the first byte (ADR 0027). The core
 //! authenticates bearer tokens; requests without credentials are
 //! cluster-admin, and authorization is allow-all. One cluster per
-//! [`Shared`], served on one or more listeners.
+//! [`Shared`], served on one or more listeners; the clusters of one
+//! process share one [`Api`] ([`Shared::sibling`], ADR 0033). Requests
+//! under `/kubemu/` go to the process's [`Control`], on the listeners
+//! whose [`Shared`] has one.
 
 use std::convert::Infallible;
 use std::net::SocketAddr;
@@ -32,12 +35,20 @@ const WATCH_TICK: Duration = Duration::from_secs(1);
 /// Largest request body accepted.
 const MAX_BODY: usize = 64 << 20;
 
+/// kubemu's own API (ADR 0033): snapshots and clusters, for the CLI.
+/// Calls may block (they set up networks and copy volumes); they run on a
+/// blocking thread.
+pub trait Control: Send + Sync + std::fmt::Debug {
+    fn call(&self, req: &HttpRequest) -> HttpResponse;
+}
+
 /// The frontend shared by all connections of one listener.
 #[derive(Debug)]
 pub struct Shared {
-    api: Mutex<Api>,
-    changed: Notify,
+    api: Arc<Mutex<Api>>,
+    changed: Arc<Notify>,
     cluster: String,
+    control: Option<Arc<dyn Control>>,
     /// Pod logs, exec, attach and port-forward (ADR 0021).
     streams: Arc<dyn PodStreams>,
     /// Where admission webhook calls connect from: the cluster's network
@@ -64,12 +75,54 @@ impl Shared {
         dialer: Arc<dyn kubemu_env_real::net::Dialer>,
     ) -> Arc<Self> {
         Arc::new(Self {
-            api: Mutex::new(api),
-            changed: Notify::new(),
+            api: Arc::new(Mutex::new(api)),
+            changed: Arc::new(Notify::new()),
             cluster: cluster.into(),
+            control: None,
             streams,
             dialer,
         })
+    }
+
+    /// Another cluster of the same [`Api`], without a [`Control`].
+    pub fn sibling(
+        &self,
+        cluster: impl Into<String>,
+        streams: Arc<dyn PodStreams>,
+        dialer: Arc<dyn kubemu_env_real::net::Dialer>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            api: Arc::clone(&self.api),
+            changed: Arc::clone(&self.changed),
+            cluster: cluster.into(),
+            control: None,
+            streams,
+            dialer,
+        })
+    }
+
+    /// The same cluster, serving `control` under `/kubemu/`: for the
+    /// host's listeners, never pods'.
+    pub fn with_control(&self, control: Arc<dyn Control>) -> Arc<Self> {
+        Arc::new(Self {
+            api: Arc::clone(&self.api),
+            changed: Arc::clone(&self.changed),
+            cluster: self.cluster.clone(),
+            control: Some(control),
+            streams: Arc::clone(&self.streams),
+            dialer: Arc::clone(&self.dialer),
+        })
+    }
+
+    pub fn cluster(&self) -> &str {
+        &self.cluster
+    }
+
+    /// Runs `f` on the [`Api`], then wakes watchers and controllers.
+    pub fn with_api<T>(&self, f: impl FnOnce(&mut Api) -> T) -> T {
+        let r = f(&mut self.api.lock().expect("api lock poisoned"));
+        self.changed.notify_waiters();
+        r
     }
 
     fn call(&self, req: &HttpRequest) -> Reply {
@@ -274,6 +327,16 @@ async fn handle(State(s): State<Arc<Shared>>, mut req: Request) -> Response {
         authorization: header(header::AUTHORIZATION),
         body: body.to_vec(),
     };
+    if let Some(c) = s
+        .control
+        .clone()
+        .filter(|_| req.path.starts_with("/kubemu/"))
+    {
+        let r = tokio::task::spawn_blocking(move || c.call(&req)).await;
+        return response(r.unwrap_or_else(|e| {
+            HttpResponse::error(&kubemu_api::ApiError::internal(e.to_string()))
+        }));
+    }
     let mut reply = s.call(&req);
     // Webhook calls happen without the lock; the core resumes the write
     // after each round of them (ADR 0028).

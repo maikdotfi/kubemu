@@ -159,6 +159,11 @@ impl<V: Clone> ClusterStore<V> {
         self.objects.is_empty()
     }
 
+    /// Every object, in key order.
+    pub fn iter(&self) -> impl Iterator<Item = (&ObjectKey, &Object<V>)> {
+        self.objects.iter()
+    }
+
     pub fn get(&self, key: &ObjectKey) -> Option<&Object<V>> {
         self.objects.get(key)
     }
@@ -323,11 +328,22 @@ impl<V: Clone> Store<V> {
     /// either side are never visible on the other.
     pub fn fork(&mut self, from: &str, to: impl Into<String>) -> Result<&mut ClusterStore<V>> {
         let to = to.into();
-        if self.clusters.contains_key(&to) {
-            return Err(StoreError::ClusterExists(to));
-        }
         let forked = self.cluster(from)?.clone();
-        Ok(self.clusters.entry(to).or_insert(forked))
+        self.insert_cluster(to, forked)
+    }
+
+    /// Adds `cluster` under a new name `to`: a fork of a captured cluster.
+    pub fn insert_cluster(
+        &mut self,
+        to: impl Into<String>,
+        cluster: ClusterStore<V>,
+    ) -> Result<&mut ClusterStore<V>> {
+        match self.clusters.entry(to.into()) {
+            std::collections::btree_map::Entry::Occupied(e) => {
+                Err(StoreError::ClusterExists(e.key().clone()))
+            }
+            std::collections::btree_map::Entry::Vacant(e) => Ok(e.insert(cluster)),
+        }
     }
 
     pub fn remove_cluster(&mut self, name: &str) -> Option<ClusterStore<V>> {

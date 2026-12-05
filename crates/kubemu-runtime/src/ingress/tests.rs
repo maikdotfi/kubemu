@@ -129,14 +129,15 @@ fn table(api: u16, web: u16) -> Table {
     })
 }
 
-fn proxy(dial: bool, t: &Table) -> SocketAddr {
+/// The proxy's address, and the proxy: dropping it stops the listener.
+fn proxy(dial: bool, t: &Table) -> (SocketAddr, IngressProxy) {
     let l = kubemu_env_real::net::bind_tcp("127.0.0.1:0").unwrap();
     let addr = l.local_addr().unwrap();
     let (env, _) = kubemu_env_real::real_env(Some(1));
     let dialer = dial.then(|| std::sync::Arc::new(kubemu_env_real::net::Host) as _);
     let mut p = start(env, l, dialer, &Handle::current()).unwrap();
     p.apply(t);
-    addr
+    (addr, p)
 }
 
 async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, host: &str, path: &str) -> String {
@@ -180,7 +181,7 @@ async fn https(addr: SocketAddr, sni: &str, path: &str) -> std::io::Result<Strin
 #[tokio::test(flavor = "multi_thread")]
 async fn routes_by_host_and_path_over_http_and_tls_on_one_port() {
     let (api, web) = (backend("api"), backend("web"));
-    let addr = proxy(true, &table(api, web));
+    let (addr, _proxy) = proxy(true, &table(api, web));
 
     let r = http(addr, "A.Example.Test:8080", "/api/v1?x=1").await;
     assert!(r.starts_with("HTTP/1.1 200"), "{r}");
@@ -219,7 +220,7 @@ async fn routes_by_host_and_path_over_http_and_tls_on_one_port() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn simulated_pods_answer_503_naming_the_route() {
-    let addr = proxy(false, &table(1, 2));
+    let (addr, _proxy) = proxy(false, &table(1, 2));
     let r = http(addr, "a.example.test", "/api").await;
     assert!(r.starts_with("HTTP/1.1 503"), "{r}");
     let lower = r.to_ascii_lowercase();

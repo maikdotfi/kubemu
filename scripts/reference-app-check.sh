@@ -11,8 +11,10 @@
 # through the ingress is read back with psql in the database pod (kubectl
 # exec), survives the database pod being recreated (the PVC), and is
 # served over kubectl port-forward; kubectl logs shows the app's schema
-# cache; `helm uninstall` leaves no object, volume, volume directory, pod
-# directory or mount behind.
+# cache; a fork of a snapshot (ADR 0032, 0033, #35) serves the app beside
+# its parent on the same addresses, through its own ingress, from its own
+# copy of the data, and `kubemu down` removes it; `helm uninstall` leaves
+# no object, volume, volume directory, pod directory or mount behind.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/compat.sh
@@ -50,11 +52,12 @@ trap 'compat_finish $?; cleanup' EXIT
 for _ in $(seq 100); do grep -q serving "$log" && break; sleep 0.1; done
 grep -q serving "$log" || { cat "$log"; exit 1; }
 iport=$(sed -n 's/^kubemu: ingress on [0-9.]*:\([0-9]*\).*/\1/p' "$log")
+aport=$(sed -n 's|^kubemu: cluster "ref" ready, serving on https://[0-9.]*:\([0-9]*\) .*|\1|p' "$log")
 
 k() { "$KUBECTL" "$@"; }
 fail() {
   echo "REFERENCE APP FAIL: $*"
-  cat "$log"
+  cat "$log" "$work/fork.log" 2>/dev/null
   k get pods -o yaml || true
   for p in $(k get pods -o name 2>/dev/null); do k logs "$p" --all-containers || true; done
   exit 1
@@ -109,6 +112,48 @@ curl -fsS --max-time 5 "http://127.0.0.1:$port/greetings?id=eq.2" | grep -qF "$r
 kill $pfpid 2>/dev/null || true
 wait $pfpid 2>/dev/null || true
 
+compat_scenario reference-app-fork
+# Save the cluster, then write in the parent: the fork must not see it.
+wait_for 60 "the app serving before the snapshot" serving
+"$KUBEMU" snapshot save base --cluster ref --server-port "$aport" 2>>"$work/fork.log" ||
+  fail "snapshot save: $(cat "$work/fork.log")"
+wait_for 60 "the app serving after the snapshot" serving
+later="written after the snapshot at $(date +%s%N)"
+app -X POST -H 'Content-Type: application/json' -d "{\"text\": \"$later\"}" \
+  "http://127.0.0.1:$iport/greetings" >/dev/null || fail "POST /greetings after the snapshot"
+"$KUBEMU" snapshot fork base --to s1 --wait --kubeconfig "$work/s1.kubeconfig" \
+  --server-port "$aport" >/dev/null 2>>"$work/fork.log" || fail "snapshot fork: $(cat "$work/fork.log")"
+fport=$(sed -n 's/.*cluster s1 forked.*, ingress on [0-9.]*:\([0-9]*\).*/\1/p' "$work/fork.log")
+[ -n "$fport" ] || fail "no ingress port for the fork: $(cat "$work/fork.log")"
+f() { KUBECONFIG="$work/s1.kubeconfig" "$KUBECTL" "$@"; }
+fork_serving() { app "http://127.0.0.1:$fport/greetings?id=eq.2" | grep -qF "$row"; }
+wait_for 120 "the fork serving the snapshot's row through its own ingress" fork_serving
+# Same pod, IP and Service address as the parent: one network, twice.
+for jp in '{.metadata.uid}' '{.status.podIP}'; do
+  expect "$(f get pod ref-db-0 -o jsonpath="$jp")" "$(k get pod ref-db-0 -o jsonpath="$jp")" "the fork's ref-db-0 $jp"
+done
+expect "$(f get svc ref-db -o jsonpath='{.spec.clusterIP}')" "$(k get svc ref-db -o jsonpath='{.spec.clusterIP}')" "the fork's clusterIP"
+expect "$(f get pv -o jsonpath='{.items[0].spec.hostPath.path}')" \
+  "$vols/s1/$(f get pv -o jsonpath='{.items[0].metadata.name}')" "the fork's volume path"
+app "http://127.0.0.1:$fport/greetings" | grep -qF "$later" && fail "the fork sees a row written after its snapshot"
+# Writes stay on their side.
+mine="written in the fork at $(date +%s%N)"
+app -X POST -H 'Content-Type: application/json' -d "{\"text\": \"$mine\"}" \
+  "http://127.0.0.1:$fport/greetings" >/dev/null || fail "POST /greetings in the fork"
+app "http://127.0.0.1:$fport/greetings" | grep -qF "$mine" || fail "the fork lost its own row"
+app "http://127.0.0.1:$iport/greetings" | grep -qF "$mine" && fail "the parent sees the fork's row"
+app "http://127.0.0.1:$iport/greetings" | grep -qF "$later" || fail "the parent lost its row"
+# kubemu down removes the fork: its pods, overlays, namespace and ports.
+"$KUBEMU" down --cluster s1 --server-port "$aport" 2>>"$work/fork.log" || fail "kubemu down: $(cat "$work/fork.log")"
+fork_gone() {
+  ! curl -fsS --max-time 2 "http://127.0.0.1:$fport/" >/dev/null 2>&1 &&
+    [ ! -e "$vols/s1" ] && [ -z "$(ls -A "$state/clusters/s1/pods" 2>/dev/null)" ] &&
+    ! ls /run/kubemu/netns | grep -q -- "-s1$" && ! grep -q " $vols/s1" /proc/self/mountinfo
+}
+wait_for 30 "the fork removed" fork_gone
+"$KUBEMU" snapshot delete base --server-port "$aport" 2>>"$work/fork.log" || fail "snapshot delete"
+serving || fail "the parent stopped serving after the fork went"
+
 compat_scenario reference-app-uninstall
 # helm uninstall leaves nothing: objects, the claim, its volume and its
 # directory (ADR 0018), the pods' directories and mounts.
@@ -124,4 +169,4 @@ no_dirs() { [ -z "$(ls -A "$vols/ref")" ] && [ -z "$(ls -A "$state/clusters/ref/
 wait_for 20 "volume and pod directories removed ($(ls -A "$vols/ref" "$state/clusters/ref/pods" | tr '\n' ' '))" no_dirs
 no_mounts() { ! grep -q " $work" /proc/self/mountinfo; }
 wait_for 20 "mounts under $work removed" no_mounts
-echo "reference app check passed: helm install, ingress to PostgREST to Postgres, a write read back with psql, data kept across a new pod, kubectl logs/exec/port-forward, helm uninstall leaving nothing"
+echo "reference app check passed: helm install, ingress to PostgREST to Postgres, a write read back with psql, data kept across a new pod, kubectl logs/exec/port-forward, a fork serving beside its parent on its own data and removed by kubemu down, helm uninstall leaving nothing"

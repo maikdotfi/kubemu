@@ -68,6 +68,12 @@ pub struct Config {
     /// The cluster's volume root (`--volume-dir`/`<cluster>`): `pvc-*`
     /// directories under it are provisioned volumes (ADR 0018).
     pub volume_root: PathBuf,
+    /// The cluster's number in this process (ADR 0033): its cgroup,
+    /// uplink and nftables table carry it.
+    pub index: u64,
+    /// A fork's volume root holds overlays on its snapshot's copies (ADR
+    /// 0033), removed with the cluster.
+    pub fork: bool,
 }
 
 impl Config {
@@ -87,10 +93,24 @@ impl Config {
     pub fn images_dir(&self) -> PathBuf {
         self.state_dir.join("images")
     }
-    /// This process's cgroup, relative to the cgroup root.
-    fn cgroup(&self) -> String {
-        format!("/kubemu-{}", std::process::id())
+    /// Where this process keeps its snapshots' volume copies.
+    pub fn snapshots_dir(&self) -> PathBuf {
+        snapshots_dir(&self.state_dir, std::process::id())
     }
+    /// The cluster's cgroup, relative to the cgroup root: under the
+    /// process's, numbered.
+    fn cgroup(&self) -> String {
+        format!("{}/{}", process_cgroup(), self.index)
+    }
+}
+
+fn snapshots_dir(state_dir: &Path, pid: u32) -> PathBuf {
+    state_dir.join("snapshots").join(pid.to_string())
+}
+
+/// This process's cgroup, relative to the cgroup root.
+fn process_cgroup() -> String {
+    format!("/kubemu-{}", std::process::id())
 }
 
 const CGROUP_ROOT: &str = "/sys/fs/cgroup";
@@ -121,18 +141,14 @@ pub fn check_host(cfg: &Config) -> Result<(), String> {
     Ok(())
 }
 
-/// Removes what killed kubemu processes left, as `network::sweep` does for links: the cgroups
-/// `kubemu-<pid>` whose PID is this process's (reused) or not a running
-/// kubemu process, after SIGKILLing what still runs in them; and this
-/// cluster directory's pod dirs (unmounting what is mounted under them)
-/// and libcontainer state, unless the kubemu that owns the directory still
-/// runs, which is an error: two processes cannot share one. Then marks
-/// the directory as this process's. The zygote's close request cleans up
-/// after a normal exit, or after the main process alone was killed; this
-/// covers both being killed. Call before the zygote starts. Returns what
-/// it removed.
-pub fn sweep(cfg: &Config) -> Result<Vec<String>, String> {
-    let own = std::process::id();
+/// Removes the cgroups `kubemu-<pid>` that killed kubemu processes left,
+/// as `network::sweep` does for links: those whose PID is this process's
+/// (reused) or not a running kubemu process, after SIGKILLing what still
+/// runs in them. The zygote's close request cleans up after a normal exit,
+/// or after the main process alone was killed; this covers both being
+/// killed. Also their snapshots under `state_dir` (ADR 0033). Call once,
+/// before the zygote starts. Returns what it removed.
+pub fn sweep(state_dir: &Path, own: u32) -> Result<Vec<String>, String> {
     let stale = |pid: u32| pid == own || !kubemu_env_real::netlink::is_kubemu_process(pid);
     let mut removed = Vec::new();
     let root = Path::new(CGROUP_ROOT);
@@ -154,6 +170,25 @@ pub fn sweep(cfg: &Config) -> Result<Vec<String>, String> {
         worker::remove_cgroups(&dir);
         removed.push(format!("cgroup {name}"));
     }
+    let snaps = state_dir.join("snapshots");
+    for name in fs::read_dir_names(&snaps).unwrap_or_default() {
+        let name = name.to_string_lossy();
+        if name.parse().is_ok_and(stale) && fs::remove_dir_all(&snaps.join(&*name)).is_ok() {
+            removed.push(format!("snapshots of kubemu {name}"));
+        }
+    }
+    Ok(removed)
+}
+
+/// Takes the cluster directory for this process: removes its pod dirs
+/// (unmounting what is mounted under them) and libcontainer state, unless
+/// the kubemu that owns the directory still runs, which is an error: two
+/// processes cannot share one. Then marks the directory as this
+/// process's. Returns what it removed.
+pub fn claim_cluster_dir(cfg: &Config) -> Result<Vec<String>, String> {
+    let own = std::process::id();
+    let stale = |pid: u32| pid == own || !kubemu_env_real::netlink::is_kubemu_process(pid);
+    let mut removed = Vec::new();
     let owner_file = cfg.cluster_dir().join("owner");
     let owner = fs::read(&owner_file)
         .ok()
@@ -177,22 +212,70 @@ pub fn sweep(cfg: &Config) -> Result<Vec<String>, String> {
             }
         }
     }
-    fs::create_dir_all(&cfg.cluster_dir())
-        .and_then(|()| fs::write(&owner_file, own.to_string().as_bytes()))
+    for d in [cfg.pods_dir(), cfg.logs_dir(), cfg.containers_dir()] {
+        fs::create_dir_all(&d).map_err(|e| format!("cannot create {}: {e}", d.display()))?;
+    }
+    fs::write(&owner_file, own.to_string().as_bytes())
         .map_err(|e| format!("cannot write {}: {e}", owner_file.display()))?;
     Ok(removed)
 }
 
-/// Forks the zygote (ADR 0016). Call before any thread starts.
-pub fn start_zygote(cfg: &Config) -> io::Result<Zygote> {
+/// Forks the zygote (ADR 0016). Call before any thread starts. Each
+/// cluster's executor spawns a zygote of its own from it (ADR 0033); when
+/// this process goes, it removes what is left of the process's cgroups
+/// and network objects, and its snapshots under `state_dir`.
+pub fn start_zygote(state_dir: &Path) -> io::Result<Zygote> {
     let close = json!({
+        "op": "close-process",
+        "cgroup": Path::new(CGROUP_ROOT).join(process_cgroup().trim_start_matches('/')),
+        "pid": std::process::id(),
+        "snapshots": snapshots_dir(state_dir, std::process::id()),
+    });
+    zygote::start(worker::handle, close.to_string().into_bytes())
+}
+
+/// What a cluster's zygote does when its executor closes, or the process
+/// goes: removes the cluster's pods, containers, cgroup and network.
+fn cluster_close(cfg: &Config) -> Vec<u8> {
+    json!({
         "op": "close",
         "pods": cfg.pods_dir(),
         "containers": cfg.containers_dir(),
         "cgroup": Path::new(CGROUP_ROOT).join(cfg.cgroup().trim_start_matches('/')),
         "pid": std::process::id(),
-    });
-    zygote::start(worker::handle, close.to_string().into_bytes())
+        "index": cfg.index,
+        "cluster": cfg.cluster,
+        "fork_volumes": cfg.fork.then(|| cfg.volume_root.clone()),
+    })
+    .to_string()
+    .into_bytes()
+}
+
+/// Freezes (or thaws) every process of the cluster's pods (cgroup v2
+/// `cgroup.freeze`) and waits until the kernel says they are, at most
+/// `timeout`. A cluster with no pods has nothing to freeze.
+pub fn freeze(cfg: &Config, frozen: bool, timeout: Duration) -> Result<(), String> {
+    let dir = Path::new(CGROUP_ROOT).join(cfg.cgroup().trim_start_matches('/'));
+    if fs::symlink_metadata(&dir).is_err() {
+        return Ok(());
+    }
+    let what = if frozen { "freezing" } else { "thawing" };
+    fs::write(&dir.join("cgroup.freeze"), if frozen { b"1" } else { b"0" })
+        .map_err(|e| format!("{what} {}: {e}", dir.display()))?;
+    let want = if frozen { "frozen 1" } else { "frozen 0" };
+    let step = Duration::from_millis(1);
+    let mut waited = Duration::ZERO;
+    loop {
+        let events = fs::read(&dir.join("cgroup.events")).unwrap_or_default();
+        if String::from_utf8_lossy(&events).lines().any(|l| l == want) {
+            return Ok(());
+        }
+        if waited >= timeout {
+            return Err(format!("{what} {}: timed out", dir.display()));
+        }
+        kubemu_env_real::process::sleep(step);
+        waited += step;
+    }
 }
 
 type ReplyTx = oneshot::Sender<Result<(Vec<u8>, Vec<OwnedFd>), String>>;
@@ -411,7 +494,16 @@ impl Inner {
             }
         }
         // The zygote died: nothing it ran can be trusted to be alive.
-        eprintln!("kubemu: ERROR: the zygote exited; real pods' containers are reported as exited");
+        // Unless the executor was closed (`kubemu down`, shutdown).
+        if !self
+            .store
+            .cancel_flag()
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            eprintln!(
+                "kubemu: ERROR: the zygote exited; real pods' containers are reported as exited"
+            );
+        }
         let mut s = self.lock();
         s.zygote_gone = true;
         s.pending.clear();
@@ -903,10 +995,11 @@ fn spawn_log(
 }
 
 impl RealExecutor {
-    /// The executor over a started zygote, running its tasks on `rt` and
-    /// waking `changed` on every change.
+    /// The executor of cluster `cfg`, over a zygote of its own spawned
+    /// from `zygote` (the process's, [`start_zygote`]), running its tasks
+    /// on `rt` and waking `changed` on every change.
     pub fn new(
-        zygote: Zygote,
+        zygote: &mut Zygote,
         cfg: Config,
         net: network::Network,
         env: Env,
@@ -921,7 +1014,7 @@ impl RealExecutor {
             Box::new(kubemu_image::Registry::new()),
         )
         .map_err(io::Error::other)?;
-        let (_, sock) = zygote.into_socket()?;
+        let (_, sock) = zygote.spawn(&cluster_close(&cfg))?.into_socket()?;
         let _guard = rt.enter();
         // SAFETY: `sock` is an open OwnedFd that the AsyncFd owns until it
         // drops, so its raw fd stays valid and the same.
@@ -955,6 +1048,27 @@ impl RealExecutor {
     /// shutdown need not wait for a download to finish.
     pub fn pull_cancel_flag(&self) -> Arc<std::sync::atomic::AtomicBool> {
         self.inner.store.cancel_flag()
+    }
+
+    /// Closes the executor's zygote, which kills the cluster's containers
+    /// and removes its pods, cgroup and network (`kubemu down`, ADR 0033).
+    /// Image pulls are abandoned.
+    pub fn closer(&self) -> Closer {
+        Closer(Arc::clone(&self.inner))
+    }
+}
+
+/// Closes a [`RealExecutor`] that the kubelet owns.
+#[derive(Debug)]
+pub struct Closer(Arc<Inner>);
+
+impl Closer {
+    pub fn close(&self) {
+        self.0
+            .store
+            .cancel_flag()
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        let _ = zygote::close(self.0.sock.get_ref().as_fd());
     }
 }
 

@@ -9,3 +9,12 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+kubemu-api.workspace = true
+
+[dev-dependencies]
+kubemu-controllers.workspace = true
+kubemu-scheduler.workspace = true
+kubemu-env-sim.workspace = true
+serde_json.workspace = true

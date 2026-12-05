@@ -2,7 +2,7 @@
 
 > **kubemu** (pronounced *kube emu*) is a single Rust binary that emulates enough of Kubernetes to deploy and test real workloads (app, database, ingress, operators) across multiple clusters, in CI or locally. It uses a fraction of the resources of kind/k3s, and seeded fault injection is a first-class feature.
 
-> **Status: M0–M3 are done; M4 (snapshots and faults) is next.** The reference chart (PostgREST, Postgres with a PVC, an Ingress) installs with Helm 4's defaults under `kubemu up --executor real` and serves traffic through its Ingress in CI, within the §4.4 budgets. Operators work (M3, T2): server-side apply, CRDs with CEL rules, in-cluster API access and admission webhooks carry cert-manager and CloudNativePG through install, use and clean removal in CI, within their budgets. Turso is M5, then multi-cluster with T3 is M6. Known gaps are [GitHub issues labelled `known-gap`](https://github.com/maikdotfi/kubemu/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-gap).
+> **Status: M0–M3 are done; M4 (snapshots and faults) is in progress: snapshots and forks work ([ADR 0033](docs/adr/0033-snapshots-and-forks.md)), fault schedules are next.** The reference chart (PostgREST, Postgres with a PVC, an Ingress) installs with Helm 4's defaults under `kubemu up --executor real` and serves traffic through its Ingress in CI, within the §4.4 budgets. Operators work (M3, T2): server-side apply, CRDs with CEL rules, in-cluster API access and admission webhooks carry cert-manager and CloudNativePG through install, use and clean removal in CI, within their budgets. Turso is M5, then multi-cluster with T3 is M6. Known gaps are [GitHub issues labelled `known-gap`](https://github.com/maikdotfi/kubemu/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-gap).
 
 **Using it:** [`docs/quickstart.md`](docs/quickstart.md) goes from nothing to `curl`ing a web app through an Ingress.
 
@@ -207,7 +207,7 @@ Unsupported resources return clear errors and appear in a compatibility report. 
 - **CLI:**
   - `kubemu up` (clusters from a config file)
   - `kubemu down`
-  - `kubemu snapshot save|fork|export|import`
+  - `kubemu snapshot save|fork|delete` and `kubemu down --cluster` (forks of the running `kubemu up`, ADR 0033); `export|import` later
   - `kubemu kubeconfig`
   - `kubemu faults apply`
   - `kubemu replay`

@@ -15,6 +15,7 @@ publish = false
 [workspace.dependencies]
 # Add internal crates here as they gain a dependent.
 kubemu-api = { path = "crates/kubemu-api" }
+kubemu-snapshot = { path = "crates/kubemu-snapshot" }
 kubemu-api-types = { path = "crates/kubemu-api-types" }
 kubemu-controllers = { path = "crates/kubemu-controllers" }
 kubemu-image = { path = "crates/kubemu-image" }

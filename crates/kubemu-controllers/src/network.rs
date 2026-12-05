@@ -26,6 +26,11 @@ pub struct ServiceProxyController {
     dataplane: Box<dyn Dataplane>,
     /// Keys and resourceVersions of the objects last applied.
     seen: Option<Vec<(String, String)>>,
+    /// Why NodePorts are not served on the host, when they are not (a
+    /// fork, whose parent holds the same ports; ADR 0033).
+    no_node_ports: Option<String>,
+    /// UIDs of the Services already warned about that.
+    warned: std::collections::BTreeSet<String>,
 }
 
 impl ServiceProxyController {
@@ -33,7 +38,16 @@ impl ServiceProxyController {
         Self {
             dataplane,
             seen: None,
+            no_node_ports: None,
+            warned: std::collections::BTreeSet::new(),
         }
+    }
+
+    /// The dataplane does not serve NodePorts on the host: each Service
+    /// with one gets a `NodePortNotServed` warning saying `why`, once.
+    pub fn without_node_ports(mut self, why: impl Into<String>) -> Self {
+        self.no_node_ports = Some(why.into());
+        self
     }
 }
 
@@ -60,11 +74,32 @@ impl Controller for ServiceProxyController {
         let plan = proxy::plan(&services, &slices);
         self.dataplane.apply(
             &plan,
-            services.into_iter().cloned().collect(),
+            services.iter().copied().cloned().collect(),
             slices.into_iter().cloned().collect(),
         );
         self.seen = Some(seen);
-        Vec::new()
+        let Some(why) = &self.no_node_ports else {
+            return Vec::new();
+        };
+        let mut events = Vec::new();
+        for svc in &services {
+            let uid = svc["metadata"]["uid"].as_str().unwrap_or("");
+            let has_node_port = svc["spec"]["ports"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|p| p["nodePort"].as_i64().is_some_and(|n| n > 0));
+            if has_node_port && self.warned.insert(uid.to_owned()) {
+                events.push(Action::Event(crate::events::Event::about(
+                    "kube-proxy",
+                    svc,
+                    crate::events::WARNING,
+                    "NodePortNotServed",
+                    why.clone(),
+                )));
+            }
+        }
+        events
     }
 }
 

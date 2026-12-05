@@ -1,6 +1,6 @@
 # 0033: Snapshots and forks: in-process clusters, pods restart as after a node reboot, volumes as overlays on a frozen copy
 
-- Status: Proposed
+- Status: Accepted (signed off by the project owner, 2026-12-05)
 - Date: 2026-12-05
 - Builds on: [0002](0002-store-snapshots-and-watch-cache.md) (O(1) store fork), [0015](0015-pod-lifecycle-and-executor.md) (kubelet state on a fork), [0018](0018-dir-backed-volumes.md) (forks' volume directories), [0032](0032-cluster-network-namespaces.md) (a fork keeps its parent's addresses)
 

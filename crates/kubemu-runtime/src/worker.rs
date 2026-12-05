@@ -63,6 +63,16 @@ fn dispatch(r: &Value) -> Reply {
             close(r);
             Ok((Value::Null, Vec::new()))
         }
+        Some("close-process") => {
+            // Every cluster's zygote has cleaned up after itself by now;
+            // this catches what a killed one left.
+            if let Some(pid) = r["pid"].as_u64() {
+                let _ = crate::network::remove_owned(pid as u32);
+            }
+            remove_cgroups(&path(&r["cgroup"]));
+            let _ = fs::remove_dir_all(&path(&r["snapshots"]));
+            Ok((Value::Null, Vec::new()))
+        }
         op => Err(format!("unknown op {op:?}")),
     }
 }
@@ -513,8 +523,16 @@ fn close(r: &Value) {
     let _ = fs::remove_dir_all(&containers);
     // The cluster netns with its bridge and veths, the uplink and the
     // nftables table (ADR 0003, 0032).
-    if let Some(pid) = r["pid"].as_u64() {
-        let _ = crate::network::remove_owned(pid as u32);
+    if let (Some(pid), Some(n), Some(cluster)) = (
+        r["pid"].as_u64(),
+        r["index"].as_u64(),
+        r["cluster"].as_str(),
+    ) {
+        let _ = crate::network::remove_cluster(pid as u32, n, cluster);
+    }
+    // A fork's volumes: overlays on its snapshot's copy (ADR 0033).
+    if let Some(root) = r["fork_volumes"].as_str() {
+        crate::volumes::remove_root(Path::new(root));
     }
 }
 

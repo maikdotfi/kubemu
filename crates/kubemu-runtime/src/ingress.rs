@@ -61,6 +61,14 @@ pub struct IngressProxy {
     warned: BTreeSet<String>,
     /// Secret versions whose PEM did not parse (logged once).
     bad: BTreeSet<String>,
+    /// The listener's task, stopped when the cluster goes (ADR 0033).
+    accept: tokio::task::AbortHandle,
+}
+
+impl Drop for IngressProxy {
+    fn drop(&mut self) {
+        self.accept.abort();
+    }
 }
 
 impl IngressDataplane for IngressProxy {
@@ -158,11 +166,12 @@ pub fn start(
         env,
         dialer,
     };
-    rt.spawn(accept(sock, tls, ctx));
+    let accept = rt.spawn(accept(sock, tls, ctx)).abort_handle();
     Ok(IngressProxy {
         state,
         warned: BTreeSet::new(),
         bad: BTreeSet::new(),
+        accept,
     })
 }
 

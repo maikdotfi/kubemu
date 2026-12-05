@@ -1,6 +1,7 @@
 //! The zygote's protocol (ADR 0016), unprivileged: replies with fds, exits
 //! of processes a worker leaves behind, workers that die without replying,
-//! and the cleanup when the main process goes away. No test harness: the
+//! the cleanup when the main process goes away, and zygotes spawned from
+//! the first, each cleaning up after itself. No test harness: the
 //! zygote must be forked while the process has one thread.
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
@@ -64,8 +65,25 @@ fn reply(z: &zygote::Zygote, id: u64, exits: &mut Vec<(i32, i32)>) -> (Vec<u8>, 
 fn main() {
     let marker = std::env::temp_dir().join(format!("kubemu-zygote-test-{}", std::process::id()));
     let _ = std::fs::remove_file(&marker);
-    let z = zygote::start(handler, format!("close {}", marker.display()).into_bytes()).unwrap();
+    let mut z = zygote::start(handler, format!("close {}", marker.display()).into_bytes()).unwrap();
     let mut exits = Vec::new();
+
+    // A spawned zygote serves requests on its own socket, and cleans up
+    // when its socket closes, while the first one goes on.
+    let spawned = |n: u32| marker.with_extension(format!("spawned-{n}"));
+    let mut kids = Vec::new();
+    for n in 0..2 {
+        let _ = std::fs::remove_file(spawned(n));
+        let k = z
+            .spawn(format!("close {}", spawned(n).display()).as_bytes())
+            .unwrap();
+        zygote::send_request(k.socket(), 1, b"echo from a spawned zygote", &[]).unwrap();
+        let (payload, _) = reply(&k, 1, &mut exits);
+        assert_eq!(payload, b"from a spawned zygote");
+        kids.push(k);
+    }
+    drop(kids.remove(0));
+    wait_for(&spawned(0));
 
     zygote::send_request(z.socket(), 1, b"echo hello", &[]).unwrap();
     let (payload, fds) = reply(&z, 1, &mut exits);
@@ -106,6 +124,8 @@ fn main() {
     // close request and exits.
     let zpid = z.pid();
     drop(z);
+    drop(kids);
+    wait_for(&spawned(1));
     let status = zygote::wait(zpid).unwrap();
     assert_eq!(zygote::exit_code(status), 0);
     assert_eq!(std::fs::read(&marker).unwrap(), b"cleaned up");
@@ -117,4 +137,16 @@ fn main() {
         "sleeper survived the zygote"
     );
     println!("zygote protocol: ok");
+}
+
+/// Waits for a close request to write `marker`, then removes it.
+fn wait_for(marker: &std::path::Path) {
+    for _ in 0..200 {
+        if std::fs::read(marker).is_ok_and(|b| b == b"cleaned up") {
+            std::fs::remove_file(marker).unwrap();
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("{} was never written", marker.display());
 }

@@ -355,9 +355,31 @@ pub mod net {
     /// A blocking HTTP/1.0 `GET` (so the body is never chunked); returns the
     /// status code and the body (`kubemu kubeconfig` reading the CA).
     pub fn http_get(addr: &str, path: &str) -> std::io::Result<(u16, Vec<u8>)> {
+        http_request(addr, "GET", path, None)
+    }
+
+    /// A blocking HTTP/1.0 request with an optional JSON body; returns the
+    /// status code and the body (the CLI calling `kubemu up`'s control API).
+    pub fn http_request(
+        addr: &str,
+        method: &str,
+        path: &str,
+        json: Option<&[u8]>,
+    ) -> std::io::Result<(u16, Vec<u8>)> {
         use std::io::{Read, Write};
         let mut s = std::net::TcpStream::connect(addr)?;
-        write!(s, "GET {path} HTTP/1.0\r\nHost: {addr}\r\n\r\n")?;
+        write!(s, "{method} {path} HTTP/1.0\r\nHost: {addr}\r\n")?;
+        if let Some(b) = json {
+            write!(
+                s,
+                "Content-Type: application/json\r\nContent-Length: {}\r\n",
+                b.len()
+            )?;
+        }
+        s.write_all(b"\r\n")?;
+        if let Some(b) = json {
+            s.write_all(b)?;
+        }
         let mut raw = Vec::new();
         s.read_to_end(&mut raw)?;
         let bad = || std::io::Error::other("malformed HTTP response");
@@ -521,6 +543,13 @@ pub mod fs {
             makedev(major, minor),
         )
         .map_err(io::Error::from)
+    }
+
+    /// Copies a regular file's contents and permission bits. On Linux this
+    /// is `copy_file_range`, which shares the data (a reflink) on
+    /// filesystems that can, such as btrfs and XFS, and copies it on others.
+    pub fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
+        std::fs::copy(from, to).map(drop)
     }
 
     /// `lchown`: changes the owner of a symlink itself, not its target.

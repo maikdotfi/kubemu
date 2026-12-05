@@ -17,6 +17,11 @@
 //! Only the zygote writes to the main socket, and it reports an exit as
 //! soon as it reaps it, so an exit always arrives before any later reply
 //! naming a process that reuses its pid.
+//!
+//! A request whose `id` has [`SPAWN`] set forks another zygote instead of
+//! a worker ([`Zygote::spawn`]): the request is its `on_close`, the reply
+//! its pid with the main end of its socket. Each cluster of a process gets
+//! one (ADR 0033), all forked from the one started before any thread.
 
 use std::collections::BTreeMap;
 use std::io::{self, IoSlice, IoSliceMut};
@@ -34,6 +39,9 @@ pub const MAX_MESSAGE: usize = 64 << 10;
 /// Most fds attached to one message.
 pub const MAX_FDS: usize = 8;
 
+/// Marks a request that forks a zygote rather than a worker.
+pub const SPAWN: u64 = 1 << 63;
+
 /// Runs one request in a worker: request bytes and fds in, reply bytes and
 /// fds out. It may block; it must not start threads that outlive it.
 pub type Handler = fn(&[u8], Vec<OwnedFd>) -> (Vec<u8>, Vec<OwnedFd>);
@@ -43,6 +51,8 @@ pub type Handler = fn(&[u8], Vec<OwnedFd>) -> (Vec<u8>, Vec<OwnedFd>);
 pub struct Zygote {
     pid: i32,
     socket: OwnedFd,
+    /// Zygotes spawned so far, for their request ids.
+    spawned: u64,
 }
 
 /// A message from the zygote.
@@ -86,7 +96,11 @@ pub fn start(handler: Handler, on_close: Vec<u8>) -> io::Result<Zygote> {
         }
         pid => {
             drop(zyg);
-            Ok(Zygote { pid, socket: main })
+            Ok(Zygote {
+                pid,
+                socket: main,
+                spawned: 0,
+            })
         }
     }
 }
@@ -99,6 +113,43 @@ impl Zygote {
     /// The socket, blocking (tests and simple callers).
     pub fn socket(&self) -> BorrowedFd<'_> {
         self.socket.as_fd()
+    }
+
+    /// Forks another zygote from this one, with its own socket and
+    /// `on_close`. Only for a zygote whose socket is still blocking and
+    /// used by nobody else; exits it reports meanwhile are dropped (its
+    /// only other children are zygotes it spawned).
+    pub fn spawn(&mut self, on_close: &[u8]) -> io::Result<Zygote> {
+        self.spawned += 1;
+        let id = SPAWN | self.spawned;
+        send_request(self.socket.as_fd(), id, on_close, &[])?;
+        loop {
+            match recv_message(self.socket.as_fd())? {
+                Some(Message::Reply {
+                    id: got,
+                    payload,
+                    mut fds,
+                }) if got == id => {
+                    let pid = payload
+                        .get(..4)
+                        .and_then(|b| b.try_into().ok())
+                        .map(i32::from_le_bytes);
+                    return match (pid, fds.pop()) {
+                        (Some(pid), Some(socket)) => Ok(Zygote {
+                            pid,
+                            socket,
+                            spawned: 0,
+                        }),
+                        _ => Err(io::Error::other("malformed spawn reply")),
+                    };
+                }
+                Some(Message::WorkerFailed { id: got, .. }) if got == id => {
+                    return Err(io::Error::other("the zygote could not fork"));
+                }
+                Some(_) => {}
+                None => return Err(io::Error::other("the zygote is gone")),
+            }
+        }
     }
 
     /// The socket, non-blocking, for an async reader.
@@ -177,6 +228,14 @@ pub fn send_request(
     let mut b = id.to_le_bytes().to_vec();
     b.extend_from_slice(request);
     send(sock, &b, fds)
+}
+
+/// Tells the zygote at the other end of `sock` that its main process is
+/// done with it, as if the socket closed: it kills what it runs, cleans
+/// up and exits, while copies of the socket stay open.
+pub fn close(sock: BorrowedFd<'_>) -> io::Result<()> {
+    rustix::net::shutdown(sock, rustix::net::Shutdown::Write)?;
+    Ok(())
 }
 
 /// Reads one message (main side), or `None` when the zygote is gone.
@@ -282,6 +341,8 @@ fn serve(main: OwnedFd, handler: Handler, on_close: &[u8]) -> ! {
         OwnedFd::from_raw_fd(fd)
     };
     let mut workers: BTreeMap<i32, Worker> = BTreeMap::new();
+    // Zygotes this one spawned: they clean up after themselves.
+    let mut zygotes = std::collections::BTreeSet::new();
     loop {
         let mut ready = vec![false; workers.len()];
         let (main_ready, sig_ready) = {
@@ -308,7 +369,20 @@ fn serve(main: OwnedFd, handler: Handler, on_close: &[u8]) -> ! {
             match recv(main.as_fd(), RecvFlags::DONTWAIT) {
                 Ok(Some((b, fds))) if b.len() >= 8 => {
                     let id = u64::from_le_bytes(b[..8].try_into().unwrap_or_default());
-                    if let Some((pid, w)) = spawn_worker(handler, main.as_fd(), id, &b[8..], fds) {
+                    if id & SPAWN != 0 {
+                        let ok = match spawn_zygote(handler, &main, &sigfd, &workers, &b[8..]) {
+                            Some((pid, sock)) => {
+                                zygotes.insert(pid);
+                                forward(main.as_fd(), id, &pid.to_le_bytes(), &[sock])
+                            }
+                            None => send_failed(main.as_fd(), id, 255),
+                        };
+                        if ok.is_err() {
+                            break;
+                        }
+                    } else if let Some((pid, w)) =
+                        spawn_worker(handler, main.as_fd(), id, &b[8..], fds)
+                    {
                         workers.insert(pid, w);
                     } else if send_failed(main.as_fd(), id, 255).is_err() {
                         break;
@@ -330,13 +404,48 @@ fn serve(main: OwnedFd, handler: Handler, on_close: &[u8]) -> ! {
         if sig_ready {
             let mut buf = [0u8; 128];
             while rustix::io::read(&sigfd, &mut buf).is_ok_and(|n| n > 0) {}
-            lost |= reap(main.as_fd(), &mut workers).is_err();
+            lost |= reap(main.as_fd(), &mut workers, &mut zygotes).is_err();
         }
         if lost {
             break;
         }
     }
-    shutdown(handler, on_close)
+    shutdown(handler, on_close, &zygotes)
+}
+
+/// Forks a zygote that serves a new socket, whose main end it returns.
+fn spawn_zygote(
+    handler: Handler,
+    main: &OwnedFd,
+    sigfd: &OwnedFd,
+    workers: &BTreeMap<i32, Worker>,
+    on_close: &[u8],
+) -> Option<(i32, OwnedFd)> {
+    let (ours, theirs) = socketpair(
+        AddressFamily::UNIX,
+        SocketType::SEQPACKET,
+        SocketFlags::CLOEXEC,
+        None,
+    )
+    .ok()?;
+    // SAFETY: the zygote has one thread.
+    match unsafe { libc::fork() } {
+        -1 => None,
+        0 => {
+            drop(ours);
+            // SAFETY: the new zygote never uses its parent's sockets or
+            // signalfd; their owners live on in frames serve never leaves.
+            unsafe {
+                libc::close(main.as_raw_fd());
+                libc::close(sigfd.as_raw_fd());
+                for w in workers.values() {
+                    libc::close(w.sock.as_raw_fd());
+                }
+            }
+            serve(theirs, handler, on_close)
+        }
+        pid => Some((pid, ours)),
+    }
 }
 
 /// Forwards a worker's reply, if one is waiting.
@@ -358,7 +467,11 @@ fn send_failed(main: BorrowedFd<'_>, id: u64, status: i32) -> io::Result<()> {
     send(main, &b, &[])
 }
 
-fn reap(main: BorrowedFd<'_>, workers: &mut BTreeMap<i32, Worker>) -> io::Result<()> {
+fn reap(
+    main: BorrowedFd<'_>,
+    workers: &mut BTreeMap<i32, Worker>,
+    zygotes: &mut std::collections::BTreeSet<i32>,
+) -> io::Result<()> {
     loop {
         let mut status = 0;
         // SAFETY: plain syscall.
@@ -366,6 +479,7 @@ fn reap(main: BorrowedFd<'_>, workers: &mut BTreeMap<i32, Worker>) -> io::Result
         if pid <= 0 {
             return Ok(());
         }
+        zygotes.remove(&pid);
         if let Some(mut w) = workers.remove(&pid) {
             relay(main, &mut w)?;
             if !w.replied {
@@ -429,11 +543,13 @@ fn children() -> Vec<i32> {
         .collect()
 }
 
-/// The main process is gone: kill everything, clean up, exit.
-fn shutdown(handler: Handler, on_close: &[u8]) -> ! {
+/// The main process is gone: kill everything but the zygotes spawned
+/// (which see it too and clean up after themselves), wait for all of
+/// them, clean up, exit.
+fn shutdown(handler: Handler, on_close: &[u8], zygotes: &std::collections::BTreeSet<i32>) -> ! {
     loop {
         let kids = children();
-        for &pid in &kids {
+        for &pid in kids.iter().filter(|p| !zygotes.contains(p)) {
             // SAFETY: plain syscall on our own child.
             unsafe { libc::kill(pid, libc::SIGKILL) };
         }

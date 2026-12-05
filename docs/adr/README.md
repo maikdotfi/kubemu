@@ -36,3 +36,4 @@ The decisions in README §14 are written here first. Copy `0000-template.md`, ta
 | [0030](0030-apiservices-stored-not-aggregated.md) | APIService objects stored, not aggregated | Accepted |
 | [0031](0031-cloudnative-pg-corpus.md) | CloudNativePG: HTTPS probes, a leaf in `caBundle`, volume permissions, the executable check, the bridge's MAC, and the corpus case | Accepted |
 | [0032](0032-cluster-network-namespaces.md) | A network namespace per cluster, so forks keep their addresses (amends 0003) | Accepted |
+| [0033](0033-snapshots-and-forks.md) | Snapshots and forks: in-process clusters, pods restart as after a node reboot, volumes as overlays on a frozen copy | Accepted |

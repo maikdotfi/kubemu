@@ -109,6 +109,26 @@ pub struct Api {
     resuming: Option<Box<webhook::Continuation>>,
 }
 
+/// One cluster as [`Api::capture`] found it: its store, CRD catalog,
+/// network and PKI. Cloning it is O(1) in the store's size.
+#[derive(Clone, Debug)]
+pub struct ClusterState {
+    store: ClusterStore<Obj>,
+    catalog: crd::Catalog,
+    network: ClusterNetwork,
+    pki: pki::Pki,
+}
+
+impl ClusterState {
+    pub fn network(&self) -> &ClusterNetwork {
+        &self.network
+    }
+
+    pub fn store(&self) -> &ClusterStore<Obj> {
+        &self.store
+    }
+}
+
 /// One request, resolved against the resource table.
 pub(crate) struct Ctx<'a> {
     pub cluster: &'a str,
@@ -373,21 +393,85 @@ impl Api {
 
     /// Forks cluster `from` into a new cluster `to` in O(1) (ADR 0002).
     pub fn fork_cluster(&mut self, from: &str, to: &str) -> ApiResult<()> {
+        let state = self.capture(from)?;
+        self.restore(to, &state, from)
+    }
+
+    /// Everything the API keeps about `cluster`, in O(1): a snapshot's
+    /// API part (ADR 0033).
+    pub fn capture(&self, cluster: &str) -> ApiResult<ClusterState> {
+        let missing = || ApiError::not_found_path(format!("cluster {cluster}"));
+        Ok(ClusterState {
+            store: self.cluster(cluster)?.clone(),
+            catalog: self.catalogs.get(cluster).ok_or_else(missing)?.clone(),
+            network: *self.networks.get(cluster).ok_or_else(missing)?,
+            pki: self.pkis.get(cluster).ok_or_else(missing)?.clone(),
+        })
+    }
+
+    /// Adds cluster `to` with `state`, which came from `from` (for the
+    /// trace). Where its API server is advertised is not part of it.
+    pub fn restore(&mut self, to: &str, state: &ClusterState, from: &str) -> ApiResult<()> {
         self.store
-            .fork(from, to)
-            .map(|_| ())
+            .insert_cluster(to, state.store.clone())
             .map_err(|e| ApiError::bad_request(e.to_string()))?;
-        if let Some(catalog) = self.catalogs.get(from).cloned() {
-            self.catalogs.insert(to.into(), catalog);
-        }
-        if let Some(net) = self.networks.get(from).copied() {
-            self.networks.insert(to.to_owned(), net);
-        }
-        if let Some(p) = self.pkis.get(from).cloned() {
-            self.pkis.insert(to.to_owned(), p);
-        }
+        self.catalogs.insert(to.to_owned(), state.catalog.clone());
+        self.networks.insert(to.to_owned(), state.network);
+        self.pkis.insert(to.to_owned(), state.pki.clone());
         self.trace(format!("cluster {to} forked from {from}"));
         Ok(())
+    }
+
+    /// Removes `cluster` and everything kept about it. Returns whether it
+    /// existed.
+    pub fn remove_cluster(&mut self, cluster: &str) -> bool {
+        let found = self.store.remove_cluster(cluster).is_some();
+        self.catalogs.remove(cluster);
+        self.networks.remove(cluster);
+        self.pkis.remove(cluster);
+        self.advertised.remove(cluster);
+        if found {
+            self.trace(format!("cluster {cluster} removed"));
+        }
+        found
+    }
+
+    /// Moves `cluster`'s provisioned volumes (ADR 0018) from directory
+    /// `from` to `to`: each PersistentVolume provisioned by
+    /// `kubemu.dev/dir` under `from` gets the same name under `to`. A
+    /// fork's volumes are its own (ADR 0033). The volume source is
+    /// immutable through the API, so this writes the store directly, as a
+    /// normal modification watchers see. Returns how many moved.
+    pub fn rehome_volumes(&mut self, cluster: &str, from: &str, to: &str) -> ApiResult<usize> {
+        let r = resource("", "v1", "persistentvolumes").expect("served");
+        let cs = self.cluster_mut(cluster)?;
+        let prefix = format!("{}/", from.trim_end_matches('/'));
+        let moves: Vec<_> = cs
+            .list(&object::storage_resource(r), None)
+            .0
+            .into_iter()
+            .filter_map(|(k, o)| {
+                let pv = &o.value;
+                let path = pv["spec"]["hostPath"]["path"].as_str()?;
+                let rest = path.strip_prefix(&prefix)?;
+                (pv["metadata"]["annotations"][storage::PROVISIONED_BY] == storage::DIR_PROVISIONER)
+                    .then(|| (k.clone(), pv.clone(), rest.to_owned()))
+            })
+            .collect();
+        for (k, pv, rest) in &moves {
+            let mut pv = (**pv).clone();
+            pv["spec"]["hostPath"]["path"] = json!(format!("{}/{rest}", to.trim_end_matches('/')));
+            object::set_resource_version(&mut pv, cs.resource_version() + 1);
+            cs.update(k, std::sync::Arc::new(pv), None)
+                .map_err(|e| ApiError::internal(e.to_string()))?;
+        }
+        if !moves.is_empty() {
+            self.trace(format!(
+                "cluster {cluster}: {} volumes moved from {from} to {to}",
+                moves.len()
+            ));
+        }
+        Ok(moves.len())
     }
 
     /// The event trace since the last call.

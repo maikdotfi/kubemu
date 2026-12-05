@@ -16,6 +16,9 @@ path = "src/main.rs"
 
 [dependencies]
 kubemu-api.workspace = true
+kubemu-snapshot.workspace = true
+kubemu-store.workspace = true
+kubemu-env.workspace = true
 kubemu-apiserver.workspace = true
 kubemu-controllers.workspace = true
 kubemu-scheduler.workspace = true
