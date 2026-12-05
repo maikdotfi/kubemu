@@ -1,6 +1,7 @@
 //! The admission webhook client (ADR 0028): POSTs the core's
 //! `AdmissionReview`s over HTTPS (HTTP/1.1, `tokio-rustls`) with the
-//! webhook's `caBundle` as the only roots, outside the API lock.
+//! webhook's `caBundle` as the only roots, outside the API lock, from the
+//! cluster's network namespace (ADR 0032), where Service IPs are.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -9,6 +10,7 @@ use axum::body::Body;
 use axum::http::{Request, header};
 use hyper_util::rt::TokioIo;
 use kubemu_api::{CallResult, WebhookCall};
+use kubemu_env_real::net::Dialer;
 use rustls_pki_types::pem::PemObject;
 use rustls_pki_types::{CertificateDer, ServerName};
 
@@ -16,13 +18,13 @@ use rustls_pki_types::{CertificateDer, ServerName};
 const MAX_RESPONSE: usize = 16 << 20;
 
 /// Makes `calls` concurrently; results in the same order.
-pub(crate) async fn call_all(calls: &[WebhookCall]) -> Vec<CallResult> {
-    futures_util::future::join_all(calls.iter().map(call)).await
+pub(crate) async fn call_all(dialer: &Arc<dyn Dialer>, calls: &[WebhookCall]) -> Vec<CallResult> {
+    futures_util::future::join_all(calls.iter().map(|c| call(dialer, c))).await
 }
 
 /// One call within its timeout. Failures read as Go's client words them.
-pub(crate) async fn call(c: &WebhookCall) -> CallResult {
-    match tokio::time::timeout(c.timeout, attempt(c)).await {
+pub(crate) async fn call(dialer: &Arc<dyn Dialer>, c: &WebhookCall) -> CallResult {
+    match tokio::time::timeout(c.timeout, attempt(dialer, c)).await {
         Ok(Ok(body)) => CallResult::Response(body),
         Ok(Err(Failure::Transport(e))) => CallResult::Failed(format!("Post {:?}: {e}", c.url)),
         Ok(Err(Failure::Status(e))) => CallResult::Failed(e),
@@ -41,7 +43,7 @@ fn transport(e: impl std::fmt::Display) -> Failure {
     Failure::Transport(e.to_string())
 }
 
-async fn attempt(c: &WebhookCall) -> Result<Vec<u8>, Failure> {
+async fn attempt(dialer: &Arc<dyn Dialer>, c: &WebhookCall) -> Result<Vec<u8>, Failure> {
     let addr: SocketAddr = c.address.parse().map_err(|_| {
         // No resolver for webhook URLs with host names yet (issue #37).
         Failure::Transport(format!("dial tcp: lookup {}: no such host", c.server_name))
@@ -76,12 +78,11 @@ async fn attempt(c: &WebhookCall) -> Result<Vec<u8>, Failure> {
     cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
     let name = ServerName::try_from(c.server_name.clone()).map_err(transport)?;
     let timeout = c.timeout;
-    let tcp = tokio::task::spawn_blocking(move || {
-        kubemu_env_real::net::connect_tcp_timeout(addr, timeout)
-    })
-    .await
-    .map_err(transport)?
-    .map_err(|e| Failure::Transport(format!("dial tcp {addr}: {e}")))?;
+    let dialer = Arc::clone(dialer);
+    let tcp = tokio::task::spawn_blocking(move || dialer.connect_tcp_timeout(addr, timeout))
+        .await
+        .map_err(transport)?
+        .map_err(|e| Failure::Transport(format!("dial tcp {addr}: {e}")))?;
     let tcp = tokio::net::TcpStream::from_std(tcp).map_err(transport)?;
     let tls = tokio_rustls::TlsConnector::from(Arc::new(cfg))
         .connect(name, tcp)

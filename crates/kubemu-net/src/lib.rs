@@ -2,8 +2,9 @@
 //!
 //! The deterministic core of pod networking: IPAM, each cluster's pod and
 //! Service CIDRs ([`ClusterNetwork`]) and picking free addresses in them
-//! ([`allocate`]); what the Service proxy serves ([`proxy`]); what cluster
-//! DNS answers ([`dns`]); and the names of the host links ([`links`]). The API allocates Service cluster IPs with it, the
+//! ([`allocate`]); the uplink's transit addresses ([`uplink_subnet`]);
+//! what the Service proxy serves ([`proxy`]); what cluster DNS answers
+//! ([`dns`]); and the names of links and namespaces ([`links`]). The API allocates Service cluster IPs with it, the
 //! kubelet pod IPs. What is allocated is not recorded here: callers derive
 //! the addresses in use from the objects in the store (Services'
 //! `clusterIPs`, live pods' `podIPs`), so snapshots and forks carry them.
@@ -33,8 +34,23 @@ pub struct Cidr {
 }
 
 impl Cidr {
+    /// The network of `prefix` bits (clamped to 0..=32) that holds `ip`,
+    /// such as an interface address's subnet.
+    pub fn containing(ip: Ipv4Addr, prefix: u8) -> Self {
+        let c = Cidr {
+            net: u32::from(ip),
+            prefix: prefix.min(32),
+        };
+        Cidr {
+            net: c.net & c.mask(),
+            ..c
+        }
+    }
+
     fn mask(&self) -> u32 {
-        u32::MAX << (32 - self.prefix)
+        u32::MAX
+            .checked_shl(32 - u32::from(self.prefix))
+            .unwrap_or(0)
     }
 
     pub fn prefix(&self) -> u8 {
@@ -151,22 +167,38 @@ impl ClusterNetwork {
             service_cidr,
         })
     }
+}
 
-    /// The `n`th default pair (ADR 0003): `10.<64+n>.0.0/16` for pods,
-    /// `10.<128+n>.0.0/16` for Services, so no two pairs overlap. `None`
-    /// past 64. Clusters of one process take them in turn; `kubemu up
-    /// --executor real` takes the first pair free on the host.
-    pub fn default_for(n: usize) -> Option<Self> {
-        let n = u8::try_from(n).ok().filter(|&n| n < 64)?;
+/// The default pair (ADR 0032): `10.64.0.0/16` for pods, `10.128.0.0/16`
+/// for Services. Every cluster gets it unless told otherwise: each real
+/// cluster has a network namespace of its own, and each simulated one an
+/// address space of its own, so clusters on one host overlap freely.
+impl Default for ClusterNetwork {
+    fn default() -> Self {
         let cidr = |second: u8| Cidr {
             net: u32::from(Ipv4Addr::new(10, second, 0, 0)),
             prefix: 16,
         };
-        Some(Self {
-            pod_cidr: cidr(64 + n),
-            service_cidr: cidr(128 + n),
-        })
+        Self {
+            pod_cidr: cidr(64),
+            service_cidr: cidr(128),
+        }
     }
+}
+
+/// Where cluster uplinks take their addresses (ADR 0032): the shared
+/// address space of RFC 6598, a /30 per uplink.
+pub const TRANSIT: Cidr = Cidr {
+    net: u32::from_be_bytes([100, 64, 0, 0]),
+    prefix: 10,
+};
+
+/// The point-to-point network between the host and a cluster's network
+/// namespace: the first `/30` of [`TRANSIT`] that overlaps none of
+/// `used` (the host's addresses). Its first host address is the host
+/// end, its last the cluster end.
+pub fn uplink_subnet(used: &[Cidr]) -> Option<Cidr> {
+    TRANSIT.free_subnet(30, used)
 }
 
 /// A free address in `first..=last`, not in `used`: a random start, then
@@ -225,24 +257,35 @@ mod tests {
     }
 
     #[test]
-    fn defaults_differ_per_cluster_and_never_overlap() {
-        let all: Vec<ClusterNetwork> = (0..64)
-            .map(|n| ClusterNetwork::default_for(n).unwrap())
-            .collect();
-        assert_eq!(all[0].pod_cidr.to_string(), "10.64.0.0/16");
-        assert_eq!(all[1].service_cidr.to_string(), "10.129.0.0/16");
-        let cidrs: Vec<Cidr> = all
-            .iter()
-            .flat_map(|n| [n.pod_cidr, n.service_cidr])
-            .collect();
-        for (i, a) in cidrs.iter().enumerate() {
-            for b in &cidrs[i + 1..] {
-                assert!(!a.overlaps(b), "{a} overlaps {b}");
-            }
-        }
-        assert!(ClusterNetwork::default_for(64).is_none());
+    fn default_pair_and_overlap_check() {
+        let d = ClusterNetwork::default();
+        assert_eq!(d.pod_cidr.to_string(), "10.64.0.0/16");
+        assert_eq!(d.service_cidr.to_string(), "10.128.0.0/16");
         let c = |s: &str| s.parse::<Cidr>().unwrap();
         assert!(ClusterNetwork::new(c("10.0.0.0/8"), c("10.96.0.0/12")).is_err());
+    }
+
+    #[test]
+    fn uplinks_take_free_slash_30s_of_the_transit_range() {
+        let c = |s: &str| s.parse::<Cidr>().unwrap();
+        let first = uplink_subnet(&[]).unwrap();
+        assert_eq!(first, c("100.64.0.0/30"));
+        assert_eq!(first.first_host(), Ipv4Addr::new(100, 64, 0, 1));
+        assert_eq!(first.last_host(), Ipv4Addr::new(100, 64, 0, 2));
+        // The host's own addresses, as their subnets: another kubemu's
+        // uplink, a VPN's /32, and addresses outside the range.
+        let host = Cidr::containing(Ipv4Addr::new(100, 64, 0, 1), 30);
+        let vpn = Cidr::containing(Ipv4Addr::new(100, 64, 0, 6), 32);
+        let lan = Cidr::containing(Ipv4Addr::new(192, 168, 1, 20), 24);
+        assert_eq!(host, c("100.64.0.0/30"));
+        assert_eq!(lan, c("192.168.1.0/24"));
+        assert_eq!(uplink_subnet(&[host, vpn, lan]), Some(c("100.64.0.8/30")));
+        // A host route over the whole range leaves nothing.
+        assert_eq!(uplink_subnet(&[c("100.64.0.0/10")]), None);
+        assert_eq!(
+            Cidr::containing(Ipv4Addr::new(1, 2, 3, 4), 0).to_string(),
+            "0.0.0.0/0"
+        );
     }
 
     #[test]

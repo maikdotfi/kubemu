@@ -133,7 +133,8 @@ fn proxy(dial: bool, t: &Table) -> SocketAddr {
     let l = kubemu_env_real::net::bind_tcp("127.0.0.1:0").unwrap();
     let addr = l.local_addr().unwrap();
     let (env, _) = kubemu_env_real::real_env(Some(1));
-    let mut p = start(env, l, dial, &Handle::current()).unwrap();
+    let dialer = dial.then(|| std::sync::Arc::new(kubemu_env_real::net::Host) as _);
+    let mut p = start(env, l, dialer, &Handle::current()).unwrap();
     p.apply(t);
     addr
 }

@@ -184,6 +184,34 @@ pub mod build_script {
 /// Sockets for shell crates. They wrap the returned std sockets into
 /// their async runtime (`tokio::net::TcpListener::from_std`).
 pub mod net {
+    /// Where a shell opens its outgoing TCP connections (ADR 0032): the
+    /// host's network namespace ([`Host`]), or a cluster's
+    /// (`linux::NetNs`, which reaches its pods and Services).
+    pub trait Dialer: Send + Sync + std::fmt::Debug {
+        /// A connected, non-blocking TCP stream, connecting within
+        /// `timeout` (blocking; callers run it from `spawn_blocking`).
+        fn connect_tcp_timeout(
+            &self,
+            addr: std::net::SocketAddr,
+            timeout: std::time::Duration,
+        ) -> std::io::Result<std::net::TcpStream>;
+    }
+
+    /// Connections from the host's network namespace, or rather from the
+    /// calling thread's, which kubemu never moves.
+    #[derive(Clone, Copy, Debug, Default)]
+    pub struct Host;
+
+    impl Dialer for Host {
+        fn connect_tcp_timeout(
+            &self,
+            addr: std::net::SocketAddr,
+            timeout: std::time::Duration,
+        ) -> std::io::Result<std::net::TcpStream> {
+            connect_tcp_timeout(addr, timeout)
+        }
+    }
+
     /// A bound, non-blocking TCP listener, handed to a shell crate.
     #[derive(Debug)]
     pub struct Listener(std::net::TcpListener);

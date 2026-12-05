@@ -43,7 +43,7 @@ fn usage() {
     );
 }
 
-const UP_USAGE: &str = "usage: kubemu up [--cluster NAME] [--host HOST] [--port PORT] [--kubeconfig FILE] [--seed N] [--watch-log EVENTS] [--pod-cidr CIDR] [--service-cidr CIDR] [--executor sim|real] [--state-dir DIR] [--volume-dir DIR] [--ingress-port PORT]\n  --executor real runs pods as real containers (needs root, ADR 0004); sim only models them (no containers run). The default is real as root, else sim. State, images and logs live under --state-dir (default /var/lib/kubemu, not on overlayfs); the cluster's objects are in memory only, so a restart starts an empty cluster.\n  CIDRs default to 10.64.0.0/16 (pods) and 10.128.0.0/16 (Services); with --executor real, to the first pair 10.<64+n>.0.0/16 and 10.<128+n>.0.0/16 (n < 64) not in use on this host.\n  PersistentVolumes are provisioned as directories under DIR/<cluster> (default: <state-dir>/volumes with --executor real, else a fresh directory under the temp dir).\n  --ingress-port serves the built-in Ingress controller (IngressClass kubemu, the default) on HOST:PORT, HTTP and HTTPS on the one port; 0 picks a free port. Without it Ingresses are not served.";
+const UP_USAGE: &str = "usage: kubemu up [--cluster NAME] [--host HOST] [--port PORT] [--kubeconfig FILE] [--seed N] [--watch-log EVENTS] [--pod-cidr CIDR] [--service-cidr CIDR] [--executor sim|real] [--state-dir DIR] [--volume-dir DIR] [--ingress-port PORT]\n  --executor real runs pods as real containers (needs root, ADR 0004); sim only models them (no containers run). The default is real as root, else sim. State, images and logs live under --state-dir (default /var/lib/kubemu, not on overlayfs); the cluster's objects are in memory only, so a restart starts an empty cluster.\n  CIDRs default to 10.64.0.0/16 (pods) and 10.128.0.0/16 (Services), whatever else runs on the host: with --executor real each cluster has a network namespace of its own (ADR 0032), so pod and Service IPs are reached from pods, kubectl port-forward and exec, or `nsenter --net=/run/kubemu/netns/<pid>-<cluster>`, not from the host.\n  PersistentVolumes are provisioned as directories under DIR/<cluster> (default: <state-dir>/volumes with --executor real, else a fresh directory under the temp dir).\n  --ingress-port serves the built-in Ingress controller (IngressClass kubemu, the default) on HOST:PORT, HTTP and HTTPS on the one port; 0 picks a free port. Without it Ingresses are not served.";
 const KUBECONFIG_USAGE: &str = "usage: kubemu kubeconfig [--cluster NAME] [--host HOST] [--port PORT]\n  Prints an https kubeconfig for the cluster `kubemu up` serves on HOST:PORT, with its CA, which it reads from the running server (each start makes a new CA).";
 const IMAGE_USAGE: &str = "usage: kubemu image load [--state-dir DIR] [--name REF] <PATH | ->...\n  Loads images into the host's image store (DIR/images, default /var/lib/kubemu) without a registry, so pods with imagePullPolicy IfNotPresent or Never find them in every cluster on the host; no restart needed. Needs root, as `kubemu up` with real containers does (ADR 0004, 0024).\n  PATH is an OCI image layout directory (docker buildx --output type=oci, skopeo copy oci:, podman save --format oci-dir) or a docker save archive, as a directory or a tar (gzip too); - reads the tar from stdin:\n    docker save myapp:dev | sudo kubemu image load -\n  Images keep the names the archive gives them (docker save's tags; io.containerd.image.name or a full org.opencontainers.image.ref.name in an OCI layout), so myapp:dev is docker.io/library/myapp:dev. --name REF names a one-image archive instead, and is needed when it has no full name (buildx writes a bare tag like latest).\n  A same-tag rebuild loads under a new digest: new containers report the new imageID, so `kubectl rollout restart` picks it up. imagePullPolicy Always still asks the registry, as on kind.";
 
@@ -239,35 +239,20 @@ fn parse_opts(args: &[String], allow_up: bool) -> Result<Opts, String> {
     Ok(o)
 }
 
-/// The CIDR pairs the cluster may take, in order: the flags, with each
-/// default pair in turn filling in what they leave out. The real executor
-/// takes the first one free on the host (`kubemu_runtime::network::setup`);
-/// simulated pods put no addresses on the host and take the first.
-fn networks(o: &Opts) -> Result<Vec<kubemu_api::ClusterNetwork>, String> {
-    let mut out = Vec::new();
-    let mut err = None;
-    for d in (0..).map_while(kubemu_api::ClusterNetwork::default_for) {
-        match kubemu_api::ClusterNetwork::new(
-            o.pod_cidr.unwrap_or(d.pod_cidr),
-            o.service_cidr.unwrap_or(d.service_cidr),
-        ) {
-            Ok(n) if !out.contains(&n) => out.push(n),
-            Ok(_) => {}
-            Err(e) => {
-                err.get_or_insert(e);
-            }
-        }
-    }
-    match err {
-        Some(e) if out.is_empty() => Err(e),
-        _ => Ok(out),
-    }
+/// The cluster's CIDRs: the flags, with the default pair filling in what
+/// they leave out. Every cluster may take the same pair (ADR 0032).
+fn network(o: &Opts) -> Result<kubemu_api::ClusterNetwork, String> {
+    let d = kubemu_api::ClusterNetwork::default();
+    kubemu_api::ClusterNetwork::new(
+        o.pod_cidr.unwrap_or(d.pod_cidr),
+        o.service_cidr.unwrap_or(d.service_cidr),
+    )
 }
 
 /// `kubemu up`: one cluster, served until Ctrl-C.
 fn up(o: Opts) -> ExitCode {
     let real = o.real.unwrap_or_else(kubemu_env_real::process::is_root);
-    let nets = match networks(&o) {
+    let net = match network(&o) {
         Ok(n) => n,
         Err(e) => {
             eprintln!("kubemu up: {e}\n{UP_USAGE}");
@@ -341,10 +326,11 @@ fn up(o: Opts) -> ExitCode {
         }
     };
     let (env, seed) = kubemu_env_real::real_env(o.seed);
-    // Pod networking (ADR 0003): this process's bridge, after a sweep of
-    // dead kubemu processes' links; then cluster DNS and the Service proxy.
+    // Pod networking (ADR 0003, 0032): the cluster's network namespace,
+    // after a sweep of dead kubemu processes' leftovers; then cluster DNS
+    // and the Service proxy.
     let pod_net = if zygote.is_some() {
-        match kubemu_runtime::network::setup(&nets, "cluster.local") {
+        match kubemu_runtime::network::setup(net, &o.cluster, "cluster.local") {
             Ok(n) => Some(n),
             Err(e) => {
                 eprintln!("kubemu up: {e}");
@@ -364,7 +350,6 @@ fn up(o: Opts) -> ExitCode {
         },
         None => None,
     };
-    let net = pod_net.as_ref().map_or(nets[0], |n| n.cluster);
     let executor_changed = Arc::new(tokio::sync::Notify::new());
     // Pod streams follow the executor (ADR 0021): the sim's are synthetic.
     let mut streams: Arc<dyn kubemu_apiserver::PodStreams> = Arc::new(kubemu_apiserver::SimStreams);
@@ -427,7 +412,10 @@ fn up(o: Opts) -> ExitCode {
             }
         };
         let addr = l.local_addr().expect("bound listener has an address");
-        let proxy = match kubemu_runtime::ingress::start(env.clone(), l, real, rt.handle()) {
+        let dialer = pod_net
+            .as_ref()
+            .map(|n| Arc::clone(&n.ns) as Arc<dyn kubemu_env_real::net::Dialer>);
+        let proxy = match kubemu_runtime::ingress::start(env.clone(), l, dialer, rt.handle()) {
             Ok(p) => p,
             Err(e) => {
                 eprintln!("kubemu up: {e}");
@@ -456,7 +444,8 @@ fn up(o: Opts) -> ExitCode {
         .local_addr()
         .expect("bound listener has an address");
     // Clients on the host use the listener's address, loopback for a
-    // wildcard bind; pods use the bridge gateway (ADR 0027).
+    // wildcard bind; pods use the bridge gateway (ADR 0027), in the
+    // cluster's network namespace (ADR 0032).
     let shown = if addr.ip().is_unspecified() {
         std::net::SocketAddr::new(std::net::Ipv4Addr::LOCALHOST.into(), addr.port())
     } else {
@@ -465,20 +454,15 @@ fn up(o: Opts) -> ExitCode {
     let mut listeners = vec![listener];
     let mut advertised = shown;
     if let Some(n) = &pod_net {
-        let gw = std::net::IpAddr::V4(n.gateway);
-        advertised = if addr.ip().is_unspecified() || addr.ip() == gw {
-            std::net::SocketAddr::new(gw, addr.port())
-        } else {
-            match kubemu_env_real::net::bind_tcp(&format!("{gw}:6443")) {
-                Ok(l) => {
-                    let a = l.local_addr().expect("bound listener has an address");
-                    listeners.push(l);
-                    a
-                }
-                Err(e) => {
-                    eprintln!("kubemu up: cannot listen on the bridge gateway {gw}:6443: {e}");
-                    return ExitCode::FAILURE;
-                }
+        let gw = std::net::SocketAddr::from((n.gateway, 6443));
+        advertised = match n.ns.bind_tcp(gw) {
+            Ok(l) => {
+                listeners.push(l);
+                gw
+            }
+            Err(e) => {
+                eprintln!("kubemu up: cannot listen on the bridge gateway {gw}: {e}");
+                return ExitCode::FAILURE;
             }
         };
     }
@@ -535,8 +519,13 @@ fn up(o: Opts) -> ExitCode {
         );
         if let Some(n) = &pod_net {
             eprintln!(
-                "kubemu: pod network on bridge {} (gateway and cluster DNS {}, domain {}); Services are proxied in userspace on TCP only (UDP and SCTP ports are not), DNS answers A and CNAME over UDP only",
-                n.bridge, n.gateway, n.domain
+                "kubemu: pod network in network namespace {} (gateway and cluster DNS {}, domain {}); pod and Service IPs are not reachable from the host (nsenter --net={} reaches them); Services are proxied in userspace on TCP only (UDP and SCTP ports are not), DNS answers A and CNAME over UDP only",
+                n.ns.path()
+                    .map_or_else(String::new, |p| p.display().to_string()),
+                n.gateway,
+                n.domain,
+                n.ns.path()
+                    .map_or_else(String::new, |p| p.display().to_string()),
             );
         }
     } else {
@@ -553,7 +542,12 @@ fn up(o: Opts) -> ExitCode {
             "; under the sim executor they are synthetic: logs are lifecycle lines, exec runs a few builtins (echo, cat, true, false, hostname, sh -c 'exit N'), attach and port-forward echo"
         }
     );
-    let shared = kubemu_apiserver::Shared::with_streams(api, o.cluster, streams);
+    // Webhook calls reach Services from the cluster's namespace.
+    let dialer: Arc<dyn kubemu_env_real::net::Dialer> = match &pod_net {
+        Some(n) => n.ns.clone(),
+        None => Arc::new(kubemu_env_real::net::Host),
+    };
+    let shared = kubemu_apiserver::Shared::with_streams(api, o.cluster, streams, dialer);
     rt.spawn(kubemu_apiserver::run_controllers(
         shared.clone(),
         manager,
@@ -566,7 +560,7 @@ fn up(o: Opts) -> ExitCode {
     // Pulls run on blocking threads, which the runtime's shutdown waits for:
     // abandoned, they end at their next read and remove their temporary
     // files. The bound covers a download stalled mid-read; exiting closes
-    // the zygote's socket, which removes the pods, bridge and cgroups.
+    // the zygote's socket, which removes the pods, network and cgroups.
     if let Some(flag) = pull_cancel {
         flag.store(true, std::sync::atomic::Ordering::Relaxed);
     }

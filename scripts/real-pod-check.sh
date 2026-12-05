@@ -19,7 +19,8 @@
 # `..data` layout and modes, a ConfigMap update reaching the mounted file but
 # not a subPath one, a missing key failing with CreateContainerConfigError,
 # and `kubectl create token` (ADR 0020); pod networking (ADR
-# 0003): two pods reach each other by IP, a pod reaches a Service by DNS
+# 0003, 0032): the bridge in the cluster's network namespace and only its
+# uplink on the host, two pods reach each other by IP, a pod reaches a Service by DNS
 # name and by cluster IP, a NodePort works from the host, startup removes a
 # dead kubemu's links but not a running one's; a pod pulling from a local
 # registry that needs Basic auth waits in ImagePullBackOff while its
@@ -27,7 +28,8 @@
 # `kubemu image load -` runs with imagePullPolicy Never (ADR 0024); a kubemu killed with
 # SIGKILL together with its zygote leaves a running container, pod dirs,
 # mounts and its cgroup, which the next start in its state dir removes
-# while a running kubemu's stay; and nothing (mounts, pod dirs, cgroups,
+# while a running kubemu's stay; concurrent kubemus all on the first
+# default pair; and nothing (mounts, pod dirs, cgroups,
 # links) is left after the pods are deleted and after shutdown. Ingress (ADR 0022): a request through the
 # ingress host port reaches a real pod by host, by path, and over TLS
 # with the certificate from a Secret. In-cluster API access
@@ -419,8 +421,12 @@ wait_for 30 "chat ends once attach closes its stdin (stdinOnce)" is chat '{.stat
 
 compat_scenario real-pod-networking
 # Pod networking.
-bridge=kmu$pid
-ip link show "$bridge" >/dev/null || fail "bridge $bridge missing"
+# ADR 0032: the bridge is in the cluster's netns, the uplink on the host.
+netns=/run/kubemu/netns/$pid-real
+in_ns() { nsenter --net="$1" "${@:2}"; }
+in_ns "$netns" ip link show kmu0 >/dev/null || fail "bridge kmu0 missing in $netns"
+ip link show "kmu${pid}u0" >/dev/null || fail "uplink kmu${pid}u0 missing"
+! ip -o -4 addr show | grep -q ' 10\.64\.' || fail "the pod CIDR is on the host"
 ! ip link show "kmu$stale" >/dev/null 2>&1 || fail "the leftover kmu$stale was not swept"
 k apply -f - <<YAML
 apiVersion: v1
@@ -537,8 +543,9 @@ expect "$(k get ing web -o jsonpath='{.status.loadBalancer.ingress[0].ip}')" 127
 
 compat_scenario real-concurrent-kubemus
 # Two more kubemus at the same time, with the default CIDRs like the
-# first: each takes the next pair free on the host (#22), their startup
-# sweeps leave the first's bridge alone, and each removes only its own.
+# first: each gets the same first pair in a network namespace of its own
+# (ADR 0032), their startup sweeps leave the first's alone, and each
+# removes only its own.
 log2="$work/up2.log" log2b="$work/up2b.log"
 "$KUBEMU" up --executor real --state-dir "$work/state2" --port 0 --cluster second \
   --kubeconfig "$work/kubeconfig2" 2>"$log2" &
@@ -551,18 +558,21 @@ for l in "$log2" "$log2b"; do
   grep -q serving "$l" || { cat "$l"; fail "a concurrent kubemu with default CIDRs did not start"; }
 done
 cidrs() { sed -n 's/.*(seed [0-9]*; pods \(.*\), services \(.*\))$/\1 \2/p' "$1"; }
-read -r p1 s1 < <(cidrs "$log")
-read -r p2 s2 < <(cidrs "$log2")
-read -r p3 s3 < <(cidrs "$log2b")
-[ "$p1 $s1" = "10.64.0.0/16 10.128.0.0/16" ] || fail "first kubemu has $p1 $s1, not the first default pair"
-[ "$(printf '%s\n' "$p1" "$p2" "$p3" | sort -u | wc -l)" = 3 ] || fail "pod CIDRs not distinct: $p1 $p2 $p3"
-[ "$(printf '%s\n' "$s1" "$s2" "$s3" | sort -u | wc -l)" = 3 ] || fail "Service CIDRs not distinct: $s1 $s2 $s3"
-for p in $pid2 $pid2b; do ip link show "kmu$p" >/dev/null || fail "bridge kmu$p missing"; done
-ip link show "$bridge" >/dev/null || fail "a concurrent kubemu removed $bridge"
+for l in "$log" "$log2" "$log2b"; do
+  read -r p s < <(cidrs "$l")
+  [ "$p $s" = "10.64.0.0/16 10.128.0.0/16" ] || fail "$l: $p $s, not the first default pair"
+done
+ns2=/run/kubemu/netns/$pid2-second ns2b=/run/kubemu/netns/$pid2b-third
+for n in "$ns2" "$ns2b"; do in_ns "$n" ip link show kmu0 >/dev/null || fail "bridge missing in $n"; done
+# Same gateway in every cluster, each answering in its own namespace.
+for n in "$netns" "$ns2" "$ns2b"; do
+  in_ns "$n" curl -s -o /dev/null --max-time 5 -k https://10.64.0.1:6443/version || fail "API server on the gateway in $n"
+done
+in_ns "$netns" ip link show kmu0 >/dev/null || fail "a concurrent kubemu removed $netns's bridge"
 kill -INT $pid2 $pid2b; wait $pid2 $pid2b || true
-gone2() { ! ip link show "kmu$pid2" >/dev/null 2>&1 && ! ip link show "kmu$pid2b" >/dev/null 2>&1; }
-wait_for 10 "the concurrent kubemus' bridges removed" gone2
-ip link show "$bridge" >/dev/null || fail "$bridge removed with the concurrent kubemus"
+gone2() { [ ! -e "$ns2" ] && [ ! -e "$ns2b" ] && ! ip -o link show | grep -Eq "kmu($pid2|$pid2b)[: uv@]"; }
+wait_for 10 "the concurrent kubemus' namespaces and uplinks removed" gone2
+in_ns "$netns" ip link show kmu0 >/dev/null || fail "$netns removed with the concurrent kubemus"
 pid2= pid2b=
 
 compat_scenario real-image-pull-secrets
@@ -671,7 +681,8 @@ grep -q "removed leftovers of killed kubemu processes: .*cgroup kubemu-$pid3" "$
 ! kill -0 "$ctr3" 2>/dev/null || fail "container process $ctr3 still runs"
 [ -z "$(ls "$state3/clusters/killed/pods")" ] || fail "pod dirs left after the next start"
 ! grep -q " $state3/clusters/killed/pods" /proc/self/mountinfo || fail "mounts left under $state3"
-! ip -o link show | grep -q "kmu${pid3}[: v@]" || fail "links kmu$pid3* left"
+! ip -o link show | grep -q "kmu${pid3}[: uv@]" || fail "links kmu$pid3* left"
+[ -z "$(ls /run/kubemu/netns | grep "^$pid3-")" ] || fail "network namespace of $pid3 left"
 [ -d "/sys/fs/cgroup/kubemu-$pid" ] || fail "the sweep removed the running kubemu's cgroup"
 k get pod echo >/dev/null || fail "the first kubemu stopped answering"
 kill -INT $pid4; wait $pid4 || true
@@ -695,8 +706,8 @@ wait_for 20 "mounts under $state removed" no_mounts
 kill -INT $pid
 wait $pid || true
 [ -z "$(ls -d /sys/fs/cgroup/kubemu-$pid 2>/dev/null)" ] || fail "cgroup kubemu-$pid left"
-no_links() { ! ip -o link show | grep -q "kmu${pid}[: v@]"; }
-wait_for 10 "links kmu$pid* removed after shutdown" no_links
+no_links() { ! ip -o link show | grep -q "kmu${pid}[: uv@]" && [ ! -e "$netns" ]; }
+wait_for 10 "links kmu$pid* and $netns removed after shutdown" no_links
 zygote_gone() { [ ! -d "/proc/$zpid" ]; }
 wait_for 10 "the zygote to exit after shutdown" zygote_gone
 echo "real pod check passed: run to completion, exit codes, logs, kubectl logs/exec/attach/port-forward, probes, emptyDir, config env and volumes with updates, tokens, SIGKILL after grace, pod IPs, Service by DNS and cluster IP, NodePort, ingress by host, path and TLS, image pull secrets, image load from stdin, in-cluster client-go over the kubernetes Service, concurrent kubemus, a SIGKILLed kubemu swept, cleanup"

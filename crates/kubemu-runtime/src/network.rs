@@ -1,39 +1,54 @@
-//! Pod networking on the host (ADR 0003): the
-//! cluster bridge, the egress masquerade, the startup sweep of leftover
-//! links, and the shell of the Service proxy and cluster DNS. What they
-//! serve is decided in the core (`kubemu_net::proxy`, `kubemu_net::dns`,
-//! `kubemu_controllers::network`); this module binds sockets and copies
-//! bytes.
+//! Pod networking (ADR 0003, 0032): each cluster's network namespace
+//! with its bridge, uplink and egress masquerade, the startup sweep of
+//! leftovers, and the shell of the Service proxy and cluster DNS. What
+//! they serve is decided in the core (`kubemu_net::proxy`,
+//! `kubemu_net::dns`, `kubemu_controllers::network`); this module binds
+//! sockets and copies bytes.
 //!
-//! Every host object is named after this process's PID
-//! (`kubemu_net::links`): bridge `kmu<pid>`, veths `kmu<pid>v<n>`,
-//! nftables table `kubemu-<pid>`. The sweep removes only names whose owner
-//! is this PID or no longer a running kubemu process, so concurrent
-//! `kubemu up`s on one host leave each other alone. The zygote removes
-//! this process's objects when it exits (`worker::close`).
+//! A cluster's bridge (`kmu0`), gateway, Service addresses, DNS, the API
+//! server's pod listener and the host ends of pod veths live in its own
+//! network namespace, pinned at `/run/kubemu/netns/<pid>-<cluster>`, so
+//! clusters on one host may share addresses (a fork and its parent). The
+//! namespace reaches the host through a veth, the uplink `kmu<pid>u<n>`,
+//! on a /30 of `100.64.0.0/10`; pod egress is masqueraded to the uplink's
+//! cluster end inside the namespace, and the /30 out of the host by the
+//! host's table `kubemu-<pid>-<n>`. NodePorts listen on the host.
+//!
+//! Host objects carry this process's PID (`kubemu_net::links`). The sweep
+//! removes only those whose owner is this PID or no longer a running
+//! kubemu process, so concurrent `kubemu up`s on one host leave each
+//! other alone. The zygote removes this process's objects when it exits
+//! (`worker::close`).
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+use std::os::fd::AsFd;
+use std::path::Path;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use kubemu_controllers::network::Dataplane;
 use kubemu_env::Env;
 use kubemu_env_real::fs;
+use kubemu_env_real::linux::{self, NetNs};
+use kubemu_env_real::net::Dialer;
 use kubemu_env_real::netlink::{self, Rtnl};
 use kubemu_net::dns::{self, Answer};
 use kubemu_net::proxy::{Listener, Plan, Route};
-use kubemu_net::{ClusterNetwork, links};
+use kubemu_net::{Cidr, ClusterNetwork, links};
 use serde_json::Value;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 
-/// One cluster's network on this host.
+/// One cluster's network.
 #[derive(Clone, Debug)]
 pub struct Network {
-    pub bridge: String,
+    /// The cluster's network namespace: the bridge, Service addresses and
+    /// every pod-facing socket are in it.
+    pub ns: Arc<NetNs>,
+    /// The bridge's index, in `ns`.
     pub bridge_index: u32,
     /// The bridge's address: the pods' default gateway and nameserver.
     pub gateway: Ipv4Addr,
@@ -43,31 +58,41 @@ pub struct Network {
     pub host_resolv: String,
 }
 
-/// Removes the links and nftables tables of `pid`.
+/// Where cluster network namespaces are pinned.
+pub const NETNS_DIR: &str = "/run/kubemu/netns";
+
+/// Removes the network namespaces, links and nftables tables of `pid`.
 pub fn remove_owned(pid: u32) -> io::Result<()> {
-    let mut rtnl = Rtnl::open()?;
-    for l in rtnl.links()? {
-        if links::link_owner(&l.name) == Some(pid) {
-            rtnl.delete_link(l.index)?;
-        }
-    }
-    netlink::delete_nft_table(&links::nft_table(pid))
+    remove_where(|p| p == pid).map(drop)
 }
 
-/// Removes kubemu links and tables whose owner is `own` (a reused PID) or
-/// is not a running kubemu process. Returns what it removed.
+/// Removes kubemu namespaces, links and tables whose owner is `own` (a
+/// reused PID) or is not a running kubemu process. Returns what it
+/// removed.
 pub fn sweep(own: u32) -> io::Result<Vec<String>> {
-    let stale = |pid: u32| pid == own || !netlink::is_kubemu_process(pid);
-    let mut rtnl = Rtnl::open()?;
+    remove_where(|pid| pid == own || !netlink::is_kubemu_process(pid))
+}
+
+fn remove_where(stale: impl Fn(u32) -> bool) -> io::Result<Vec<String>> {
     let mut removed = Vec::new();
+    // Unpinning a namespace removes its bridge, pod veths and uplink.
+    let dir = Path::new(NETNS_DIR);
+    for n in fs::read_dir_names(dir).unwrap_or_default() {
+        let n = n.to_string_lossy();
+        if links::netns_owner(&n).is_some_and(&stale) {
+            linux::remove_pinned_netns(&dir.join(&*n));
+            removed.push(format!("network namespace {n}"));
+        }
+    }
+    let mut rtnl = Rtnl::open()?;
     for l in rtnl.links()? {
-        if links::link_owner(&l.name).is_some_and(stale) {
+        if links::link_owner(&l.name).is_some_and(&stale) {
             rtnl.delete_link(l.index)?;
             removed.push(l.name);
         }
     }
     for t in netlink::nft_tables()? {
-        if links::nft_table_owner(&t).is_some_and(stale) {
+        if links::nft_table_owner(&t).is_some_and(&stale) {
             netlink::delete_nft_table(&t)?;
             removed.push(format!("nftables table {t}"));
         }
@@ -75,82 +100,98 @@ pub fn sweep(own: u32) -> io::Result<Vec<String>> {
     Ok(removed)
 }
 
-/// Serializes picking CIDRs and creating bridges across the host's
-/// kubemus. Not under `--state-dir`: kubemus with different state
-/// directories share the host's addresses.
+/// Serializes picking uplink addresses across the host's kubemus. Not
+/// under `--state-dir`: kubemus with different state directories share
+/// the host's addresses.
 const LOCK: &str = "/run/kubemu/network.lock";
 
-/// Sweeps leftovers, then creates this process's bridge for the first of
-/// `candidates` (in order of preference) with no address on the host
-/// inside its CIDRs, and its egress masquerade. Two bridges on one subnet
-/// break routing, so the bridge's address is what marks a pair as taken;
-/// a host-wide lock held until the bridge is addressed keeps concurrent
-/// kubemus from taking the same pair. Fails when every candidate is in
-/// use.
-pub fn setup(candidates: &[ClusterNetwork], domain: &str) -> Result<Network, String> {
+/// This process's one cluster (forks will number theirs).
+const CLUSTER_INDEX: u64 = 0;
+
+/// Sweeps leftovers, then creates cluster `name`'s network namespace with
+/// its bridge for `cluster`, the uplink to the host on the first /30 of
+/// the transit range with no address on the host, and both masquerades.
+/// A host-wide lock held until the uplink is addressed keeps concurrent
+/// kubemus from taking the same /30.
+pub fn setup(cluster: ClusterNetwork, name: &str, domain: &str) -> Result<Network, String> {
     let pid = std::process::id();
     fn e(what: &'static str) -> impl Fn(io::Error) -> String {
         move |err| format!("pod networking: {what}: {err}")
     }
-    let _lock = fs::lock(std::path::Path::new(LOCK)).map_err(e(LOCK))?;
-    let removed = sweep(pid).map_err(e("removing leftover links"))?;
+    let _lock = fs::lock(Path::new(LOCK)).map_err(e(LOCK))?;
+    let removed = sweep(pid).map_err(e("removing leftovers"))?;
     if !removed.is_empty() {
         eprintln!(
             "kubemu: removed leftovers of exited kubemu processes: {}",
             removed.join(", ")
         );
     }
-    let mut rtnl = Rtnl::open().map_err(e("netlink"))?;
-    let names: BTreeMap<u32, String> = rtnl
-        .links()
-        .map_err(e("listing links"))?
+    let mut host = Rtnl::open().map_err(e("netlink"))?;
+    let used: Vec<Cidr> = host
+        .addrs()
+        .map_err(e("listing addresses"))?
         .into_iter()
-        .map(|l| (l.index, l.name))
+        .map(|(_, ip, prefix)| Cidr::containing(ip, prefix))
         .collect();
-    let addrs = rtnl.addrs().map_err(e("listing addresses"))?;
-    let in_use = |c: &ClusterNetwork| {
-        addrs.iter().find_map(|&(idx, ip, prefix)| {
-            let cidr = [c.pod_cidr, c.service_cidr]
-                .into_iter()
-                .find(|cidr| cidr.contains(ip))?;
-            let link = names.get(&idx).map_or("?", String::as_str);
-            Some(format!(
-                "{cidr} is in use on this host ({ip}/{prefix} on {link}, perhaps another kubemu up)"
-            ))
-        })
-    };
-    let Some(&cluster) = candidates.iter().find(|c| in_use(c).is_none()) else {
-        let first = candidates.first().and_then(in_use).unwrap_or_default();
-        let all = match candidates.len() {
-            1 => String::new(),
-            n => format!(", and so are the other {} default pairs", n - 1),
-        };
-        return Err(format!(
-            "{first}{all}; pass --pod-cidr and --service-cidr ranges of their own"
-        ));
-    };
-    let bridge = links::bridge(pid);
+    let transit = kubemu_net::uplink_subnet(&used).ok_or_else(|| {
+        format!(
+            "pod networking: no /30 of {} is free on this host for the cluster's uplink",
+            kubemu_net::TRANSIT
+        )
+    })?;
+    let path = Path::new(NETNS_DIR).join(links::netns(pid, name));
+    let ns = Arc::new(NetNs::create(&path).map_err(e("creating the network namespace"))?);
+    let uplink = links::uplink(pid, CLUSTER_INDEX);
+    let (host_end, cluster_end) = (transit.first_host(), transit.last_host());
+    host.add_veth(&uplink, links::UPLINK_PEER, ns.as_fd())
+        .map_err(e("creating the uplink"))?;
+    let up = host
+        .link_index(&uplink)
+        .map_err(e("listing links"))?
+        .ok_or_else(|| format!("pod networking: the uplink {uplink} vanished"))?;
+    host.add_addr(up, host_end, transit.prefix())
+        .and_then(|()| host.set_up(up, None))
+        .map_err(e("addressing the uplink"))?;
     let gateway = cluster.pod_cidr.first_host();
-    let bridge_index = rtnl
-        .add_bridge(&bridge, links::bridge_mac(cluster.pod_cidr))
-        .map_err(e("creating the bridge"))?;
-    rtnl.add_addr(bridge_index, gateway, cluster.pod_cidr.prefix())
-        .map_err(e("addressing the bridge"))?;
-    rtnl.set_up(bridge_index, None)
-        .map_err(e("bringing the bridge up"))?;
+    let bridge_index = ns
+        .run(move || -> io::Result<u32> {
+            let mut r = Rtnl::open()?;
+            let b = r.add_bridge(links::BRIDGE, links::bridge_mac(cluster.pod_cidr))?;
+            r.add_addr(b, gateway, cluster.pod_cidr.prefix())?;
+            r.set_up(b, None)?;
+            let u = r
+                .link_index(links::UPLINK_PEER)?
+                .ok_or_else(|| io::Error::other("the uplink's cluster end vanished"))?;
+            r.add_addr(u, cluster_end, transit.prefix())?;
+            r.set_up(u, None)?;
+            r.add_default_route(host_end)?;
+            netlink::enable_ip_forward()?;
+            Ok(b)
+        })
+        .and_then(|r| r)
+        .map_err(e("the cluster's bridge and uplink"))?;
     netlink::enable_ip_forward().map_err(e("enabling IP forwarding"))?;
     let pod = (cluster.pod_cidr.network(), cluster.pod_cidr.prefix());
-    if let Err(err) = netlink::add_masquerade(&links::nft_table(pid), pod, &bridge) {
+    let egress = ns
+        .run(move || netlink::add_masquerade("kubemu", pod, links::BRIDGE))
+        .and_then(|r| r)
+        .and_then(|()| {
+            netlink::add_masquerade(
+                &links::nft_table(pid, CLUSTER_INDEX),
+                (transit.network(), transit.prefix()),
+                &uplink,
+            )
+        });
+    if let Err(err) = egress {
         eprintln!(
             "kubemu: WARNING: no egress masquerade, pods cannot reach outside the host: {err}"
         );
     }
-    let host_resolv = String::from_utf8_lossy(
-        &fs::read(std::path::Path::new("/etc/resolv.conf")).unwrap_or_default(),
-    )
-    .into_owned();
+    let host_resolv =
+        String::from_utf8_lossy(&fs::read(Path::new("/etc/resolv.conf")).unwrap_or_default())
+            .into_owned();
     Ok(Network {
-        bridge,
+        ns,
         bridge_index,
         gateway,
         cluster,
@@ -184,14 +225,21 @@ impl Dataplane for Proxy {
     }
 }
 
-/// Starts cluster DNS on `gateway:53` and the proxy task on `rt`.
+/// Starts cluster DNS on `gateway:53` and the proxy task on `rt`, both in
+/// the cluster's namespace.
 pub fn start(env: Env, net: &Network, rt: &Handle) -> Result<Proxy, String> {
     let _g = rt.enter();
     let dns_addr = SocketAddr::from((net.gateway, 53));
-    let sock = kubemu_env_real::net::bind_udp(dns_addr)
+    let sock = net
+        .ns
+        .bind_udp(dns_addr)
         .and_then(tokio::net::UdpSocket::from_std)
         .map_err(|e| format!("cluster DNS on {dns_addr}: {e}"))?;
-    let rtnl = Rtnl::open().map_err(|e| format!("netlink: {e}"))?;
+    let rtnl = net
+        .ns
+        .run(Rtnl::open)
+        .and_then(|r| r)
+        .map_err(|e| format!("netlink: {e}"))?;
     let (tx, rx) = watch::channel(Arc::new(Snapshot::default()));
     let upstreams = dns::nameservers(&net.host_resolv);
     rt.spawn(serve_dns(
@@ -200,13 +248,25 @@ pub fn start(env: Env, net: &Network, rt: &Handle) -> Result<Proxy, String> {
         net.domain.clone(),
         upstreams,
     ));
-    rt.spawn(run_proxy(env, rtnl, net.bridge_index, rx));
+    rt.spawn(run_proxy(
+        env,
+        Arc::clone(&net.ns),
+        rtnl,
+        net.bridge_index,
+        rx,
+    ));
     Ok(Proxy { tx })
 }
 
 type Backends = Arc<RwLock<Route>>;
 
-async fn run_proxy(env: Env, mut rtnl: Rtnl, bridge: u32, mut rx: watch::Receiver<Arc<Snapshot>>) {
+async fn run_proxy(
+    env: Env,
+    ns: Arc<NetNs>,
+    mut rtnl: Rtnl,
+    bridge: u32,
+    mut rx: watch::Receiver<Arc<Snapshot>>,
+) {
     let mut addrs: BTreeSet<Ipv4Addr> = BTreeSet::new();
     let mut listeners: BTreeMap<Listener, (Backends, tokio::task::JoinHandle<()>)> =
         BTreeMap::new();
@@ -238,13 +298,22 @@ async fn run_proxy(env: Env, mut rtnl: Rtnl, bridge: u32, mut rx: watch::Receive
                 *b.write().expect("routes poisoned") = route.clone();
                 continue;
             }
+            // Cluster IPs in the cluster's namespace, NodePorts on the host.
             let addr = SocketAddr::from((l.ip.unwrap_or(Ipv4Addr::UNSPECIFIED), l.port));
-            let bound = kubemu_env_real::net::bind_tcp(&addr.to_string())
-                .and_then(|s| tokio::net::TcpListener::from_std(s.into_std()));
+            let bound = match l.ip {
+                Some(_) => ns.bind_tcp(addr),
+                None => kubemu_env_real::net::bind_tcp(&addr.to_string()),
+            }
+            .and_then(|s| tokio::net::TcpListener::from_std(s.into_std()));
             match bound {
                 Ok(sock) => {
                     let b = Arc::new(RwLock::new(route.clone()));
-                    let task = tokio::spawn(serve_tcp(sock, Arc::clone(&b), env.clone()));
+                    let task = tokio::spawn(serve_tcp(
+                        sock,
+                        Arc::clone(&b),
+                        env.clone(),
+                        Arc::clone(&ns),
+                    ));
                     listeners.insert(*l, (b, task));
                 }
                 // Retried on the next change.
@@ -256,7 +325,7 @@ async fn run_proxy(env: Env, mut rtnl: Rtnl, bridge: u32, mut rx: watch::Receive
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
-async fn serve_tcp(sock: tokio::net::TcpListener, route: Backends, env: Env) {
+async fn serve_tcp(sock: tokio::net::TcpListener, route: Backends, env: Env, ns: Arc<NetNs>) {
     loop {
         let Ok((mut client, _)) = sock.accept().await else {
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -268,9 +337,10 @@ async fn serve_tcp(sock: tokio::net::TcpListener, route: Backends, env: Env) {
         };
         // No ready endpoint: the connection is closed, as kube-proxy rejects it.
         let Some(backend) = backend else { continue };
+        let ns = Arc::clone(&ns);
         tokio::spawn(async move {
             let up = tokio::task::spawn_blocking(move || {
-                kubemu_env_real::net::connect_tcp_timeout(backend.into(), CONNECT_TIMEOUT)
+                ns.connect_tcp_timeout(backend.into(), CONNECT_TIMEOUT)
             })
             .await;
             let Ok(Ok(up)) = up else { return };
@@ -322,7 +392,8 @@ async fn serve_dns(
     }
 }
 
-/// Sends `query` to `upstream` and waits for its reply.
+/// Sends `query` to `upstream` from the host, whose resolvers (such as
+/// `127.0.0.53`) may answer only there, and waits for its reply.
 async fn forward(query: &[u8], upstream: SocketAddrV4) -> io::Result<Option<Vec<u8>>> {
     let s = kubemu_env_real::net::bind_udp(SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)))
         .and_then(tokio::net::UdpSocket::from_std)?;

@@ -14,7 +14,8 @@
 //! routed response carries `X-Kubemu-Ingress: <namespace>/<name>` and,
 //! for a Service backend, `X-Kubemu-Backend: <namespace>/<service>:<port>`.
 //!
-//! Under the sim executor (`dial: false`) routing is unchanged, but pods
+//! Backends are dialled from the cluster's network namespace (ADR 0032).
+//! Under the sim executor (no dialer) routing is unchanged, but pods
 //! have no interfaces: a matched route answers 503 naming the endpoint it
 //! would have used, so tests can still check routing.
 
@@ -32,6 +33,7 @@ use hyper::{Request, Response, StatusCode, Uri};
 use hyper_util::rt::TokioIo;
 use kubemu_controllers::ingress::IngressDataplane;
 use kubemu_env::Env;
+use kubemu_env_real::net::Dialer;
 use kubemu_ingress::{Backend, Certificate, Table, Target, normalize_host};
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
@@ -127,15 +129,16 @@ impl ResolvesServerCert for Resolver {
 struct Ctx {
     state: Shared,
     env: Env,
-    dial: bool,
+    dialer: Option<Arc<dyn Dialer>>,
 }
 
-/// Serves the ingress on `listener` from `rt`. `dial` is false under the
-/// sim executor: routes are matched but nothing is connected to.
+/// Serves the ingress on `listener` from `rt`, connecting to backends
+/// through `dialer`. `None` under the sim executor: routes are matched but
+/// nothing is connected to.
 pub fn start(
     env: Env,
     listener: kubemu_env_real::net::Listener,
-    dial: bool,
+    dialer: Option<Arc<dyn Dialer>>,
     rt: &Handle,
 ) -> Result<IngressProxy, String> {
     let _g = rt.enter();
@@ -153,7 +156,7 @@ pub fn start(
     let ctx = Ctx {
         state: Arc::clone(&state),
         env,
-        dial,
+        dialer,
     };
     rt.spawn(accept(sock, tls, ctx));
     Ok(IngressProxy {
@@ -254,13 +257,13 @@ async fn handle(
         let svc = backend.service().unwrap_or("");
         return unavailable(format!("kubemu ingress: {svc} has no ready endpoints\n"));
     };
-    if !ctx.dial {
+    let Some(dialer) = ctx.dialer.clone() else {
         let svc = backend.service().unwrap_or("");
         return unavailable(format!(
             "kubemu ingress: pods are simulated; would proxy to {svc} at {ep}\n"
         ));
-    }
-    Ok(match forward(req, ep, peer, tls).await {
+    };
+    Ok(match forward(dialer, req, ep, peer, tls).await {
         Ok(mut r) => {
             tag(&mut r, &backend);
             r
@@ -274,6 +277,7 @@ type Failure = (StatusCode, String);
 /// Sends `req` to `ep` and returns its response; a 101 joins the two
 /// upgraded connections.
 async fn forward(
+    dialer: Arc<dyn Dialer>,
     mut req: Request<Incoming>,
     ep: SocketAddrV4,
     peer: SocketAddr,
@@ -285,11 +289,10 @@ async fn forward(
             format!("kubemu ingress: backend {ep}: {e}\n"),
         )
     };
-    let up = tokio::task::spawn_blocking(move || {
-        kubemu_env_real::net::connect_tcp_timeout(ep.into(), CONNECT_TIMEOUT)
-    })
-    .await
-    .map_err(|e| bad(&e))?;
+    let up =
+        tokio::task::spawn_blocking(move || dialer.connect_tcp_timeout(ep.into(), CONNECT_TIMEOUT))
+            .await
+            .map_err(|e| bad(&e))?;
     let stream = match up {
         Ok(s) => tokio::net::TcpStream::from_std(s).map_err(|e| bad(&e))?,
         Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {

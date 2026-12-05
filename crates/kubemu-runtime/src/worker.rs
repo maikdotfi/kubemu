@@ -126,9 +126,16 @@ fn sandbox(r: &Value) -> Reply {
         fs::create_dir_all(&d).map_err(|e| err("volume directory", e))?;
         linux::mount_tmpfs(&d, 0o755).map_err(|e| err("volume tmpfs", e))?;
     }
-    // Opened before unsharing, so it keeps working on the host's links.
+    // Opened in the cluster's netns before unsharing, so it keeps working
+    // on the bridge's side (ADR 0032).
     let host = match r["network"].is_object() {
-        true => Some(Rtnl::open().map_err(|e| err("netlink", e))?),
+        true => {
+            if r["network"]["netns"].is_string() {
+                linux::enter_netns(&path(&r["network"]["netns"]))
+                    .map_err(|e| err("cluster netns", e))?;
+            }
+            Some(Rtnl::open().map_err(|e| err("netlink", e))?)
+        }
         false => None,
     };
     linux::create_pod_namespaces(&dir.join("ns"), hostname)
@@ -139,8 +146,8 @@ fn sandbox(r: &Value) -> Reply {
     Ok((Value::Null, Vec::new()))
 }
 
-/// From inside the new pod netns: a veth with its host end on the
-/// bridge and `eth0` here, with the pod IP and a default route.
+/// From inside the new pod netns: a veth with one end on the bridge, in
+/// the cluster's netns (`host`), and `eth0` here, with the pod IP and a default route.
 fn pod_link(mut host: Rtnl, n: &Value, ip: &str) -> std::io::Result<()> {
     let bad = |what: &str| std::io::Error::other(format!("bad {what}"));
     let s = |k: &str| n[k].as_str().unwrap_or("");
@@ -405,7 +412,8 @@ fn dial(r: &Value) -> Reply {
     Ok((Value::Null, vec![OwnedFd::from(s)]))
 }
 
-/// A `tcpSocket` or `httpGet` handler from inside the pod's netns.
+/// A `tcpSocket` or `httpGet` handler from inside `netns`: the cluster's
+/// for the pod IP, or the pod's own.
 fn probe(r: &Value) -> Reply {
     if r["netns"].is_string() {
         linux::enter_netns(&path(&r["netns"])).map_err(|e| err("netns", e))?;
@@ -503,7 +511,8 @@ fn close(r: &Value) {
         &path(&r["cgroup"]),
     );
     let _ = fs::remove_dir_all(&containers);
-    // The bridge, any veth left and the nftables table (ADR 0003).
+    // The cluster netns with its bridge and veths, the uplink and the
+    // nftables table (ADR 0003, 0032).
     if let Some(pid) = r["pid"].as_u64() {
         let _ = crate::network::remove_owned(pid as u32);
     }

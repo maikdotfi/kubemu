@@ -40,24 +40,35 @@ pub struct Shared {
     cluster: String,
     /// Pod logs, exec, attach and port-forward (ADR 0021).
     streams: Arc<dyn PodStreams>,
+    /// Where admission webhook calls connect from: the cluster's network
+    /// namespace (ADR 0032).
+    dialer: Arc<dyn kubemu_env_real::net::Dialer>,
 }
 
 impl Shared {
-    /// A listener whose pod streams are the sim executor's.
+    /// A listener whose pod streams are the sim executor's, calling
+    /// webhooks from the host.
     pub fn new(api: Api, cluster: impl Into<String>) -> Arc<Self> {
-        Self::with_streams(api, cluster, Arc::new(SimStreams))
+        Self::with_streams(
+            api,
+            cluster,
+            Arc::new(SimStreams),
+            Arc::new(kubemu_env_real::net::Host),
+        )
     }
 
     pub fn with_streams(
         api: Api,
         cluster: impl Into<String>,
         streams: Arc<dyn PodStreams>,
+        dialer: Arc<dyn kubemu_env_real::net::Dialer>,
     ) -> Arc<Self> {
         Arc::new(Self {
             api: Mutex::new(api),
             changed: Notify::new(),
             cluster: cluster.into(),
             streams,
+            dialer,
         })
     }
 
@@ -181,7 +192,7 @@ pub async fn run_controllers(
         while !suspended.is_empty() {
             let mut answers = Vec::new();
             for w in &suspended {
-                answers.push(webhook::call_all(&w.pending.calls).await);
+                answers.push(webhook::call_all(&s.dialer, &w.pending.calls).await);
             }
             let mut api = s.api.lock().expect("api lock poisoned");
             for (w, a) in suspended.into_iter().zip(answers) {
@@ -267,7 +278,7 @@ async fn handle(State(s): State<Arc<Shared>>, mut req: Request) -> Response {
     // Webhook calls happen without the lock; the core resumes the write
     // after each round of them (ADR 0028).
     while let Reply::Admission(p) = reply {
-        let answers = webhook::call_all(&p.calls).await;
+        let answers = webhook::call_all(&s.dialer, &p.calls).await;
         reply = s.api.lock().expect("api lock poisoned").resume(p, answers);
     }
     if method != Method::GET {

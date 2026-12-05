@@ -366,10 +366,14 @@ async fn webhooks_deny_through_the_shell_over_https() {
     assert_eq!(s, 201, "{v}");
 }
 
+fn host() -> std::sync::Arc<dyn kubemu_env_real::net::Dialer> {
+    std::sync::Arc::new(kubemu_env_real::net::Host)
+}
+
 #[tokio::test]
 async fn webhook_calls_fail_on_a_wrong_ca_and_time_out() {
     let (hook, ca, leaf) = webhook_server(3, |_| json!({"allowed": true}), false).await;
-    let ok = webhook::call(&webhook_call(hook, &ca, Duration::from_secs(5))).await;
+    let ok = webhook::call(&host(), &webhook_call(hook, &ca, Duration::from_secs(5))).await;
     let kubemu_api::CallResult::Response(body) = ok else {
         panic!("{ok:?}")
     };
@@ -377,7 +381,11 @@ async fn webhook_calls_fail_on_a_wrong_ca_and_time_out() {
     assert_eq!(v["response"]["uid"], "u1");
 
     let (_, other_ca, other_leaf) = webhook_server(4, |_| json!({"allowed": true}), false).await;
-    let wrong = webhook::call(&webhook_call(hook, &other_ca, Duration::from_secs(5))).await;
+    let wrong = webhook::call(
+        &host(),
+        &webhook_call(hook, &other_ca, Duration::from_secs(5)),
+    )
+    .await;
     let kubemu_api::CallResult::Failed(why) = wrong else {
         panic!("{wrong:?}")
     };
@@ -390,13 +398,17 @@ async fn webhook_calls_fail_on_a_wrong_ca_and_time_out() {
 
     // Go's rule: the served leaf itself in caBundle is trusted (CloudNativePG
     // injects its serving certificate, not its CA; ADR 0031)...
-    let own = webhook::call(&webhook_call(hook, &leaf, Duration::from_secs(5))).await;
+    let own = webhook::call(&host(), &webhook_call(hook, &leaf, Duration::from_secs(5))).await;
     assert!(
         matches!(own, kubemu_api::CallResult::Response(_)),
         "{own:?}"
     );
     // ...but only that exact certificate, and still for its names only.
-    let other = webhook::call(&webhook_call(hook, &other_leaf, Duration::from_secs(5))).await;
+    let other = webhook::call(
+        &host(),
+        &webhook_call(hook, &other_leaf, Duration::from_secs(5)),
+    )
+    .await;
     assert_eq!(
         other,
         kubemu_api::CallResult::Failed(format!(
@@ -405,7 +417,7 @@ async fn webhook_calls_fail_on_a_wrong_ca_and_time_out() {
     );
     let mut renamed = webhook_call(hook, &leaf, Duration::from_secs(5));
     renamed.server_name = "w.example.com".into();
-    let renamed = webhook::call(&renamed).await;
+    let renamed = webhook::call(&host(), &renamed).await;
     assert_eq!(
         renamed,
         kubemu_api::CallResult::Failed(format!(
@@ -417,7 +429,10 @@ async fn webhook_calls_fail_on_a_wrong_ca_and_time_out() {
     // The call's own 1 s deadline ends it, well before this bound.
     let slow = tokio::time::timeout(
         Duration::from_secs(3),
-        webhook::call(&webhook_call(hung, &hung_ca, Duration::from_secs(1))),
+        webhook::call(
+            &host(),
+            &webhook_call(hung, &hung_ca, Duration::from_secs(1)),
+        ),
     )
     .await
     .expect("the call times out by itself");

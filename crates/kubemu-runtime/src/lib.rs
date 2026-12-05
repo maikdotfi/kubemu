@@ -13,8 +13,9 @@
 //!   gateway, by `dnsPolicy`); `emptyDir` and `DirectoryOrCreate` hostPath
 //!   directories; a tmpfs per Secret, ConfigMap, downward API and
 //!   projected volume, whose files (resolved by the kubelet core, ADR 0020)
-//!   [`atomic`] writes and swaps in on updates; `eth0` with the pod IP, one end of a veth whose host end
-//!   is on the cluster bridge ([`network`]), default route via the gateway.
+//!   [`atomic`] writes and swaps in on updates; `eth0` with the pod IP, one end of a veth whose other end
+//!   is on the cluster bridge in the cluster's network namespace
+//!   ([`network`]), default route via the gateway.
 //! - **Containers**: image from [`kubemu_image`] (anonymous pulls), an
 //!   overlay rootfs, a config from [`spec`], run by libcontainer as a child
 //!   of the zygote, which reports its exit. Stops are SIGTERM, then
@@ -22,7 +23,8 @@
 //! - **Logs**: stdout and stderr in the kubelet's CRI format under
 //!   `<state>/clusters/<cluster>/logs/<ns>_<pod>_<uid>/<container>/<restartCount>.log`.
 //! - **Handlers**: `exec` in the container; `httpGet` and `tcpSocket` from
-//!   the host to the pod IP unless a host is given, as the kubelet does;
+//!   the cluster's network namespace (the node's, ADR 0032) to the pod IP
+//!   unless a host is given, as the kubelet does;
 //!   `grpc` fails as unsupported.
 //! - **Services and DNS**: [`network`] (ADR 0003).
 //! - **Volume directories**: [`volumes`] removes those no PersistentVolume
@@ -698,8 +700,9 @@ impl Inner {
             let Some(p) = s.pods.get(&uid) else {
                 return HandlerOutcome::Failure("no sandbox".into());
             };
-            // Probes go from the host to the pod IP, as the kubelet's; a
-            // pod without one on the bridge is probed inside its netns.
+            // Probes go from the node, the cluster's netns, to the pod IP,
+            // as the kubelet's; a pod without one on the bridge is probed
+            // inside its own netns.
             let pod_ip = p.veth.as_ref().map(|_| p.ip.clone());
             let Some(c) = p
                 .containers
@@ -718,7 +721,7 @@ impl Inner {
         };
         let ms = timeout.as_millis().max(1) as u64;
         let (netns, default_host) = match pod_ip {
-            Some(ip) => (Value::Null, ip),
+            Some(ip) => (json!(self.net.ns.path()), ip),
             None => (
                 json!(self.cfg.pods_dir().join(&uid).join("ns").join("net")),
                 "127.0.0.1".to_owned(),
@@ -1019,8 +1022,8 @@ impl WorkloadExecutor for RealExecutor {
         let resolv =
             kubemu_net::dns::pod_resolv_conf(pod, net.gateway, &net.domain, &net.host_resolv);
         let link = veth.map(|v| {
-            json!({"bridge": net.bridge, "veth": v, "gateway": net.gateway.to_string(),
-                   "prefix": net.cluster.pod_cidr.prefix()})
+            json!({"netns": net.ns.path(), "bridge": kubemu_net::links::BRIDGE, "veth": v,
+                   "gateway": net.gateway.to_string(), "prefix": net.cluster.pod_cidr.prefix()})
         });
         let req = json!({"op": "sandbox", "dir": dir, "hostname": spec::hostname(pod), "ip": ip,
                          "dirs": dirs, "emptyDirs": empty_dirs, "provisioned": provisioned,
@@ -1191,12 +1194,15 @@ impl WorkloadExecutor for RealExecutor {
             // The veth goes with the pod's netns; this is for a netns some
             // process still holds.
             if let Some(v) = p.veth {
+                let ns = Arc::clone(&inner.net.ns);
                 let _ = tokio::task::spawn_blocking(move || {
-                    let mut rtnl = kubemu_env_real::netlink::Rtnl::open()?;
-                    match rtnl.link_index(&v)? {
-                        Some(i) => rtnl.delete_link(i),
-                        None => Ok(()),
-                    }
+                    ns.run(move || {
+                        let mut rtnl = kubemu_env_real::netlink::Rtnl::open()?;
+                        match rtnl.link_index(&v)? {
+                            Some(i) => rtnl.delete_link(i),
+                            None => Ok(()),
+                        }
+                    })
                 })
                 .await;
             }

@@ -259,3 +259,176 @@ pub fn kill_cgroup_tree(dir: &Path, timeout: Duration) -> bool {
 pub fn remove_dir(path: &Path) -> io::Result<()> {
     std::fs::remove_dir(path)
 }
+
+/// A network namespace held open by fd, with one long-lived thread inside
+/// it that creates sockets on request (ADR 0032). A socket stays in the
+/// namespace it was created in, so callers bind or connect what the thread
+/// hands back from any thread, and the namespace of every other thread is
+/// left alone.
+#[derive(Debug)]
+pub struct NetNs {
+    fd: OwnedFd,
+    path: Option<PathBuf>,
+    jobs: std::sync::mpsc::Sender<Job>,
+}
+
+type Job = Box<dyn FnOnce() + Send>;
+
+impl NetNs {
+    /// Creates a namespace, brings its `lo` up and pins it by bind-mounting
+    /// it at `path` (created, with its parents), so `nsenter --net=<path>`
+    /// and zygote workers ([`enter_netns`]) reach it. Dropping the `NetNs`
+    /// unmounts and removes `path`.
+    pub fn create(path: &Path) -> io::Result<Self> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)?;
+        let p = path.to_owned();
+        Self::start(Some(path.to_owned()), move || {
+            // SAFETY: only the network namespace, of this thread alone.
+            unsafe { rustix::thread::unshare_unsafe(rustix::thread::UnshareFlags::NEWNET)? };
+            loopback_up()?;
+            rustix::mount::mount_bind("/proc/thread-self/ns/net", &p)?;
+            Ok(())
+        })
+        .inspect_err(|_| remove_pinned_netns(path))
+    }
+
+    /// The calling thread's namespace, such as the host's, behind the same
+    /// interface.
+    pub fn current() -> io::Result<Self> {
+        Self::start(None, || Ok(()))
+    }
+
+    /// Starts the thread, which runs `enter` and then serves jobs. A new
+    /// thread starts in its creator's namespace.
+    fn start(
+        path: Option<PathBuf>,
+        enter: impl FnOnce() -> io::Result<()> + Send + 'static,
+    ) -> io::Result<Self> {
+        let (jobs, rx) = std::sync::mpsc::channel::<Job>();
+        let (ready_tx, ready) = std::sync::mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name("kubemu-netns".into())
+            .spawn(move || {
+                let fd = enter().and_then(|()| {
+                    Ok(OwnedFd::from(std::fs::File::open(
+                        "/proc/thread-self/ns/net",
+                    )?))
+                });
+                let ok = fd.is_ok();
+                let _ = ready_tx.send(fd);
+                if ok {
+                    for job in rx {
+                        job();
+                    }
+                }
+            })?;
+        let fd = ready
+            .recv()
+            .map_err(|_| io::Error::other("the network namespace thread died"))??;
+        Ok(Self { fd, path, jobs })
+    }
+
+    /// Where the namespace is pinned, if it was created here.
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
+    /// Runs `f` on the namespace's thread and returns its result: what it
+    /// creates there (sockets, netlink and nftables sockets, `/proc/sys/net`
+    /// files) belongs to the namespace. `f` must be short: every caller of
+    /// this namespace waits behind it.
+    pub fn run<T: Send + 'static>(&self, f: impl FnOnce() -> T + Send + 'static) -> io::Result<T> {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        self.jobs
+            .send(Box::new(move || {
+                let _ = tx.send(f());
+            }))
+            .map_err(|_| io::Error::other("the network namespace thread is gone"))?;
+        rx.recv()
+            .map_err(|_| io::Error::other("the network namespace thread is gone"))
+    }
+
+    /// A bound, non-blocking TCP listener in this namespace.
+    pub fn bind_tcp(&self, addr: std::net::SocketAddr) -> io::Result<crate::net::Listener> {
+        self.run(move || crate::net::bind_tcp(&addr.to_string()))?
+    }
+
+    /// A bound, non-blocking UDP socket in this namespace.
+    pub fn bind_udp(&self, addr: std::net::SocketAddr) -> io::Result<std::net::UdpSocket> {
+        self.run(move || crate::net::bind_udp(addr))?
+    }
+}
+
+/// Connections from this namespace: the socket is made on its thread, the
+/// connect waits on the caller's.
+impl crate::net::Dialer for NetNs {
+    fn connect_tcp_timeout(
+        &self,
+        addr: std::net::SocketAddr,
+        timeout: Duration,
+    ) -> io::Result<std::net::TcpStream> {
+        use rustix::net::{AddressFamily, SocketFlags, SocketType};
+        let family = match addr {
+            std::net::SocketAddr::V4(_) => AddressFamily::INET,
+            std::net::SocketAddr::V6(_) => AddressFamily::INET6,
+        };
+        let fd = self.run(move || {
+            rustix::net::socket_with(
+                family,
+                SocketType::STREAM,
+                SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+                None,
+            )
+        })??;
+        match rustix::net::connect(&fd, &addr) {
+            Ok(()) => {}
+            Err(rustix::io::Errno::INPROGRESS) => {
+                let ts = rustix::event::Timespec {
+                    tv_sec: timeout.as_secs() as i64,
+                    tv_nsec: i64::from(timeout.subsec_nanos()),
+                };
+                let mut fds = [rustix::event::PollFd::new(
+                    &fd,
+                    rustix::event::PollFlags::OUT,
+                )];
+                if rustix::event::poll(&mut fds, Some(&ts))? == 0 {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "connection timed out",
+                    ));
+                }
+                rustix::net::sockopt::socket_error(&fd)??;
+            }
+            Err(e) => return Err(e.into()),
+        }
+        Ok(std::net::TcpStream::from(fd))
+    }
+}
+
+impl AsFd for NetNs {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.fd.as_fd()
+    }
+}
+
+impl Drop for NetNs {
+    fn drop(&mut self) {
+        if let Some(p) = &self.path {
+            remove_pinned_netns(p);
+        }
+    }
+}
+
+/// Unpins a network namespace pinned at `path` and removes the file; the
+/// namespace, and every link in it, goes once nothing else holds it.
+pub fn remove_pinned_netns(path: &Path) {
+    let _ = unmount(path);
+    let _ = std::fs::remove_file(path);
+}

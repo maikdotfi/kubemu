@@ -103,8 +103,6 @@ pub struct Api {
     /// Where each served cluster's API server is reached from pods, set by
     /// the shell serving it (ADR 0027); forks do not inherit it.
     advertised: BTreeMap<String, std::net::SocketAddr>,
-    /// Clusters created with default CIDRs so far.
-    defaulted: usize,
     /// The write being handled suspended for webhook calls (ADR 0028).
     suspended: Option<webhook::Pending>,
     /// The suspended write being resumed.
@@ -229,7 +227,6 @@ impl Api {
             pkis: BTreeMap::new(),
             domain: "cluster.local".to_owned(),
             advertised: BTreeMap::new(),
-            defaulted: 0,
             suspended: None,
             resuming: None,
         }
@@ -247,22 +244,11 @@ impl Api {
         &self.store
     }
 
-    /// Creates an empty cluster with the default CIDRs for the next
-    /// cluster of this process ([`ClusterNetwork::default_for`]). Returns
-    /// `false` if it already exists.
-    ///
-    /// # Panics
-    ///
-    /// Past 64 clusters with default CIDRs; give them CIDRs with
-    /// [`Api::add_cluster_with`].
+    /// Creates an empty cluster with the default CIDRs, which every
+    /// cluster shares: each has an address space of its own (ADR 0032).
+    /// Returns `false` if it already exists.
     pub fn add_cluster(&mut self, name: &str) -> bool {
-        if self.store.cluster(name).is_ok() {
-            return false;
-        }
-        let net = ClusterNetwork::default_for(self.defaulted)
-            .expect("more than 64 clusters need explicit CIDRs");
-        self.defaulted += 1;
-        self.add_cluster_with(name, net)
+        self.add_cluster_with(name, ClusterNetwork::default())
     }
 
     /// Creates an empty cluster with the namespaces and the `kubernetes`

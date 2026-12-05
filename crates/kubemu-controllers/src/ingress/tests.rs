@@ -33,7 +33,7 @@ fn routes_owned_ingresses_and_stands_aside_for_others() {
     let env = sim.env.clone();
     let mut api = Api::new(env.clone());
     api.add_cluster("c");
-    let net = kubemu_net::ClusterNetwork::default_for(0).unwrap();
+    let net = kubemu_net::ClusterNetwork::default();
     let tables = Arc::new(Mutex::new(Vec::new()));
     let mut ctrls = standard(&env, "c", net, "/kubemu-test/volumes/c");
     ctrls.push(Box::new(IngressController::new(
