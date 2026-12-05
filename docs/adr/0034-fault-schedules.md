@@ -1,6 +1,6 @@
 # 0034: Fault schedules: a control-API object per cluster, decisions seeded per injection point and target, faults logged as data
 
-- Status: Proposed
+- Status: Accepted (signed off by the project owner, 2026-12-05)
 - Date: 2026-12-05
 - Builds on: [0001](0001-sim-executor.md) (deterministic core, effects in the shell), [0003](0003-pod-networking.md) (userspace Service proxy and DNS), [0022](0022-ingress-proxy-and-tls.md) (ingress proxy), [0033](0033-snapshots-and-forks.md) (forks, the control endpoint, cgroup freeze)
 
