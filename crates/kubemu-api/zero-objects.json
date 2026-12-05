@@ -1,0 +1,267 @@
+{
+  "admissionregistration.k8s.io/v1/MutatingWebhookConfiguration": {
+    "metadata": {}
+  },
+  "admissionregistration.k8s.io/v1/ValidatingWebhookConfiguration": {
+    "metadata": {}
+  },
+  "apiregistration.k8s.io/v1/APIService": {
+    "metadata": {},
+    "spec": {
+      "groupPriorityMinimum": 0,
+      "versionPriority": 0
+    },
+    "status": {}
+  },
+  "apps/v1/ControllerRevision": {
+    "metadata": {},
+    "revision": 0
+  },
+  "apps/v1/DaemonSet": {
+    "metadata": {},
+    "spec": {
+      "template": {
+        "metadata": {},
+        "spec": {}
+      },
+      "updateStrategy": {}
+    },
+    "status": {
+      "currentNumberScheduled": 0,
+      "desiredNumberScheduled": 0,
+      "numberMisscheduled": 0,
+      "numberReady": 0
+    }
+  },
+  "apps/v1/Deployment": {
+    "metadata": {},
+    "spec": {
+      "strategy": {},
+      "template": {
+        "metadata": {},
+        "spec": {}
+      }
+    },
+    "status": {}
+  },
+  "apps/v1/ReplicaSet": {
+    "metadata": {},
+    "spec": {
+      "template": {
+        "metadata": {},
+        "spec": {}
+      }
+    },
+    "status": {
+      "replicas": 0
+    }
+  },
+  "apps/v1/StatefulSet": {
+    "metadata": {},
+    "spec": {
+      "serviceName": "",
+      "template": {
+        "metadata": {},
+        "spec": {}
+      },
+      "updateStrategy": {}
+    },
+    "status": {
+      "availableReplicas": 0,
+      "replicas": 0
+    }
+  },
+  "authentication.k8s.io/v1/SelfSubjectReview": {
+    "metadata": {},
+    "status": {
+      "userInfo": {}
+    }
+  },
+  "authentication.k8s.io/v1/TokenReview": {
+    "metadata": {},
+    "spec": {},
+    "status": {
+      "user": {}
+    }
+  },
+  "authorization.k8s.io/v1/LocalSubjectAccessReview": {
+    "metadata": {},
+    "spec": {},
+    "status": {
+      "allowed": false
+    }
+  },
+  "authorization.k8s.io/v1/SelfSubjectAccessReview": {
+    "metadata": {},
+    "spec": {},
+    "status": {
+      "allowed": false
+    }
+  },
+  "authorization.k8s.io/v1/SelfSubjectRulesReview": {
+    "metadata": {},
+    "spec": {},
+    "status": {
+      "incomplete": false
+    }
+  },
+  "authorization.k8s.io/v1/SubjectAccessReview": {
+    "metadata": {},
+    "spec": {},
+    "status": {
+      "allowed": false
+    }
+  },
+  "batch/v1/CronJob": {
+    "metadata": {},
+    "spec": {
+      "jobTemplate": {
+        "metadata": {},
+        "spec": {
+          "template": {
+            "metadata": {},
+            "spec": {}
+          }
+        }
+      },
+      "schedule": ""
+    },
+    "status": {}
+  },
+  "batch/v1/Job": {
+    "metadata": {},
+    "spec": {
+      "template": {
+        "metadata": {},
+        "spec": {}
+      }
+    },
+    "status": {}
+  },
+  "coordination.k8s.io/v1/Lease": {
+    "metadata": {},
+    "spec": {}
+  },
+  "discovery.k8s.io/v1/EndpointSlice": {
+    "addressType": "",
+    "metadata": {}
+  },
+  "networking.k8s.io/v1/Ingress": {
+    "metadata": {},
+    "spec": {},
+    "status": {
+      "loadBalancer": {}
+    }
+  },
+  "networking.k8s.io/v1/IngressClass": {
+    "metadata": {},
+    "spec": {}
+  },
+  "policy/v1/PodDisruptionBudget": {
+    "metadata": {},
+    "spec": {},
+    "status": {
+      "currentHealthy": 0,
+      "desiredHealthy": 0,
+      "disruptionsAllowed": 0,
+      "expectedPods": 0
+    }
+  },
+  "rbac.authorization.k8s.io/v1/ClusterRole": {
+    "metadata": {}
+  },
+  "rbac.authorization.k8s.io/v1/ClusterRoleBinding": {
+    "metadata": {},
+    "roleRef": {
+      "apiGroup": "",
+      "kind": "",
+      "name": ""
+    }
+  },
+  "rbac.authorization.k8s.io/v1/Role": {
+    "metadata": {}
+  },
+  "rbac.authorization.k8s.io/v1/RoleBinding": {
+    "metadata": {},
+    "roleRef": {
+      "apiGroup": "",
+      "kind": "",
+      "name": ""
+    }
+  },
+  "storage.k8s.io/v1/StorageClass": {
+    "metadata": {},
+    "provisioner": ""
+  },
+  "v1/ConfigMap": {
+    "metadata": {}
+  },
+  "v1/Endpoints": {
+    "metadata": {}
+  },
+  "v1/Event": {
+    "involvedObject": {},
+    "metadata": {},
+    "reportingComponent": "",
+    "reportingInstance": "",
+    "source": {}
+  },
+  "v1/Namespace": {
+    "metadata": {},
+    "spec": {},
+    "status": {}
+  },
+  "v1/Node": {
+    "metadata": {},
+    "spec": {},
+    "status": {
+      "daemonEndpoints": {
+        "kubeletEndpoint": {
+          "Port": 0
+        }
+      },
+      "nodeInfo": {
+        "architecture": "",
+        "bootID": "",
+        "containerRuntimeVersion": "",
+        "kernelVersion": "",
+        "kubeProxyVersion": "",
+        "kubeletVersion": "",
+        "machineID": "",
+        "operatingSystem": "",
+        "osImage": "",
+        "systemUUID": ""
+      }
+    }
+  },
+  "v1/PersistentVolume": {
+    "metadata": {},
+    "spec": {},
+    "status": {}
+  },
+  "v1/PersistentVolumeClaim": {
+    "metadata": {},
+    "spec": {
+      "resources": {}
+    },
+    "status": {}
+  },
+  "v1/Pod": {
+    "metadata": {},
+    "spec": {},
+    "status": {}
+  },
+  "v1/Secret": {
+    "metadata": {}
+  },
+  "v1/Service": {
+    "metadata": {},
+    "spec": {},
+    "status": {
+      "loadBalancer": {}
+    }
+  },
+  "v1/ServiceAccount": {
+    "metadata": {}
+  }
+}

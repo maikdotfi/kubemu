@@ -355,16 +355,18 @@ pub fn custom_reset_fields(has_status: bool, sub: Option<&str>) -> Option<Set> {
 /// against: Go's zero value of the kind, as the scheme's `New` makes it.
 /// Its non-pointer structs exist, such as a Deployment's `spec.template`
 /// with its `metadata` and `spec`, so nobody owns them as added; nil
-/// fields are left out. Kinds without a Go type get `spec` and `status`.
+/// fields are left out. They come from `zero-objects.json`, generated
+/// from the protobuf wire table (test `zero_objects_match_the_wire_table`)
+/// so that startup does not parse the whole table. Kinds without a Go
+/// type get `spec` and `status`.
 pub fn zero_object(ty: &SchemaType, api_version: &str, kind: &str) -> Value {
     use kubemu_ssa::Type;
-    if let Ok(mut z) = kubemu_proto::decode(b"k8s\0", api_version, kind) {
-        drop_nulls(&mut z);
-        if let Value::Object(m) = &mut z {
-            m.remove("apiVersion");
-            m.remove("kind");
-        }
-        return z;
+    static ZEROS: std::sync::OnceLock<BTreeMap<String, Value>> = std::sync::OnceLock::new();
+    let zeros = ZEROS.get_or_init(|| {
+        serde_json::from_str(include_str!("../zero-objects.json")).expect("zero-objects.json")
+    });
+    if let Some(z) = zeros.get(&format!("{api_version}/{kind}")) {
+        return z.clone();
     }
     let mut z = json!({});
     for f in ["spec", "status"] {
@@ -373,13 +375,6 @@ pub fn zero_object(ty: &SchemaType, api_version: &str, kind: &str) -> Value {
         }
     }
     z
-}
-
-fn drop_nulls(v: &mut Value) {
-    if let Value::Object(m) = v {
-        m.retain(|_, c| !c.is_null());
-        m.values_mut().for_each(drop_nulls);
-    }
 }
 
 /// What Go's JSON round-trip of the typed object does to an apply's
@@ -1008,4 +1003,50 @@ pub fn field_manager_steps(
         out.push(r);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Go's zero value of every served kind, decoded from an empty
+    /// protobuf message with nils dropped: what `zero-objects.json` holds.
+    fn from_wire_table() -> BTreeMap<String, Value> {
+        fn drop_nulls(v: &mut Value) {
+            if let Value::Object(m) = v {
+                m.retain(|_, c| !c.is_null());
+                m.values_mut().for_each(drop_nulls);
+            }
+        }
+        let mut out = BTreeMap::new();
+        for r in kubemu_api_types::RESOURCES {
+            let av = if r.group.is_empty() {
+                r.version.to_owned()
+            } else {
+                format!("{}/{}", r.group, r.version)
+            };
+            let Ok(mut z) = kubemu_proto::decode(b"k8s\0", &av, r.kind) else {
+                continue;
+            };
+            drop_nulls(&mut z);
+            if let Value::Object(m) = &mut z {
+                m.remove("apiVersion");
+                m.remove("kind");
+            }
+            out.insert(format!("{av}/{}", r.kind), z);
+        }
+        out
+    }
+
+    #[test]
+    fn zero_objects_match_the_wire_table() {
+        let stored: BTreeMap<String, Value> =
+            serde_json::from_str(include_str!("../zero-objects.json")).expect("valid");
+        let want = from_wire_table();
+        assert!(
+            stored == want,
+            "zero-objects.json is stale; replace it with:\n{}",
+            serde_json::to_string_pretty(&want).expect("serializes")
+        );
+    }
 }
