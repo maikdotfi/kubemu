@@ -10,9 +10,11 @@
 //!   ServiceAccount answering 200 over HTTP (the cluster settles its
 //!   controllers before serving);
 //! - idle RSS of `kubemu up`, a few seconds after ready;
-//! - fork: `Api::fork_cluster` of a settled empty cluster and of one with
-//!   10k ConfigMaps, in process. Until M4 a fork is the store fork alone
-//!   (ADR 0002); databases and volumes join it then.
+//! - scenario fork (ADR 0033): `kubemu snapshot fork` of a snapshot of a
+//!   cluster with about 10k objects, through the control endpoint, until
+//!   the fork serves ([`snapshot_fork_times`]);
+//! - store fork: `Api::fork_cluster` of a settled empty cluster and of one
+//!   with 10k ConfigMaps, in process.
 //!
 //! With `--reference`, as root, those of the reference app ([`reference`]);
 //! with `--corpus`, those of an operator corpus case ([`corpus`]).
@@ -44,6 +46,13 @@ const BASELINE: &str = include_str!("../baseline.json");
 const IDLE: Duration = Duration::from_secs(2);
 const MAX_RSS_GROWTH: f64 = 1.25;
 const FORKS: usize = 50;
+/// The snapshot `snapshot_fork_ms` forks, shaped like the reference app
+/// that ADR 0033's BDD suites fork (an app and its database, one pod
+/// each, with Services), plus ConfigMaps: about 10k objects in all.
+const SCENARIO_DEPLOYMENTS: [&str; 2] = ["app", "db"];
+const SCENARIO_CONFIGMAPS: usize = 10_000;
+/// Forks timed end to end; the median counts.
+const SCENARIO_FORKS: usize = 11;
 const MIB: f64 = 1024.0 * 1024.0;
 
 #[derive(Debug)]
@@ -172,9 +181,11 @@ fn empty_cluster(env: &Env, kubemu: &Path, runs: usize) -> Result<Vec<Metric>, S
         let times = fork_times(objects);
         median(times.into_iter().map(|d| d.as_secs_f64() * 1e6).collect())
     };
+    let fork = snapshot_fork_times(env, kubemu)?;
     Ok(vec![
         Metric::new("idle_rss_mib", "MiB", Some(20.0), median(rss)),
         Metric::new("empty_cluster_ready_ms", "ms", Some(100.0), median(ready)),
+        Metric::new("snapshot_fork_ms", "ms", Some(50.0), median(fork)),
         Metric::new("fork_empty_us", "us", Some(50_000.0), fork_us(0)),
         Metric::new("fork_10k_objects_us", "us", Some(50_000.0), fork_us(10_000)),
     ])
@@ -247,6 +258,137 @@ fn wait_ready(stderr: Option<&mut BufReader<ChildStderr>>) -> Result<SocketAddr,
         }
     }
     Err("kubemu up never became ready".into())
+}
+
+/// `snapshot_fork_ms`, end to end through the control endpoint (ADR 0033):
+/// one `kubemu up --executor sim` holding the [`SCENARIO_DEPLOYMENTS`]
+/// with their Services and [`SCENARIO_CONFIGMAPS`] ConfigMaps, saved as a
+/// snapshot once its pods are Ready; then [`SCENARIO_FORKS`] forks of it, each timed
+/// from sending `POST /kubemu/v1alpha1/clusters` (what `kubemu snapshot
+/// fork` sends) until the fork's API answers its first request, and each
+/// stopped again before the next. Milliseconds per fork.
+fn snapshot_fork_times(env: &Env, kubemu: &Path) -> Result<Vec<f64>, String> {
+    let mut child = process::spawn_stderr_piped(
+        kubemu,
+        &[
+            "up",
+            "--executor",
+            "sim",
+            "--port",
+            "0",
+            "--cluster",
+            "bench",
+        ],
+    )
+    .map_err(|e| format!("cannot start {}: {e}", kubemu.display()))?;
+    let mut stderr = child.stderr.take().map(BufReader::new);
+    let result = wait_ready(stderr.as_mut()).and_then(|addr| fork_scenarios(env, addr));
+    let _ = child.kill();
+    let _ = child.wait();
+    drop(stderr);
+    result
+}
+
+fn fork_scenarios(env: &Env, addr: SocketAddr) -> Result<Vec<f64>, String> {
+    let at = addr.to_string();
+    let call = |method: &str, path: &str, body: Value| -> Result<Value, String> {
+        let b = body.to_string();
+        let (status, reply) =
+            net::http_request(&at, method, path, (!body.is_null()).then_some(b.as_bytes()))
+                .map_err(|e| format!("{method} {path}: {e}"))?;
+        if !(200..300).contains(&status) {
+            return Err(format!(
+                "{method} {path}: {status} {}",
+                String::from_utf8_lossy(&reply)
+            ));
+        }
+        Ok(serde_json::from_slice(&reply).unwrap_or_default())
+    };
+    for name in SCENARIO_DEPLOYMENTS {
+        let labels = json!({"app": name});
+        call(
+            "POST",
+            "/apis/apps/v1/namespaces/default/deployments",
+            json!({"apiVersion": "apps/v1", "kind": "Deployment",
+                "metadata": {"name": name},
+                "spec": {"replicas": 1, "selector": {"matchLabels": labels},
+                    "template": {"metadata": {"labels": labels},
+                        "spec": {"containers": [{"name": "app", "image": "app:1",
+                            "ports": [{"containerPort": 8080}]}]}}}}),
+        )?;
+        call(
+            "POST",
+            "/api/v1/namespaces/default/services",
+            json!({"apiVersion": "v1", "kind": "Service",
+                "metadata": {"name": name},
+                "spec": {"selector": labels, "ports": [{"port": 80, "targetPort": 8080}]}}),
+        )?;
+    }
+    for i in 0..SCENARIO_CONFIGMAPS {
+        call(
+            "POST",
+            "/api/v1/namespaces/default/configmaps",
+            json!({"apiVersion": "v1", "kind": "ConfigMap",
+                "metadata": {"name": format!("cm-{i}")}, "data": {"k": "v"}}),
+        )?;
+    }
+    // The base is saved once its pods are Ready, as a BDD suite's would be.
+    let want = SCENARIO_DEPLOYMENTS.len();
+    let start = env.clock.now();
+    loop {
+        let pods = call("GET", "/api/v1/namespaces/default/pods", Value::Null)?;
+        let ready = pods["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|p| {
+                p["status"]["conditions"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|c| c["type"] == "Ready" && c["status"] == "True")
+            })
+            .count();
+        if ready >= want {
+            break;
+        }
+        if env.clock.now().saturating_since(start) > Duration::from_secs(60) {
+            return Err(format!("only {ready} of {want} pods Ready after 60 s"));
+        }
+        process::sleep(Duration::from_millis(50));
+    }
+    call(
+        "POST",
+        "/kubemu/v1alpha1/snapshots",
+        json!({"name": "base", "cluster": "bench"}),
+    )?;
+    let mut times = Vec::new();
+    for i in 0..SCENARIO_FORKS {
+        let name = format!("s{i}");
+        let t = env.clock.now();
+        let v = call(
+            "POST",
+            "/kubemu/v1alpha1/clusters",
+            json!({"name": name, "snapshot": "base"}),
+        )?;
+        let server: SocketAddr = v["server"]
+            .as_str()
+            .and_then(|s| s.trim_start_matches("https://").parse().ok())
+            .ok_or_else(|| format!("no server in the fork's reply {v}"))?;
+        let path = "/api/v1/namespaces/default/serviceaccounts/default";
+        while net::http_get_status(server, path).ok() != Some(200) {
+            if env.clock.now().saturating_since(t) > Duration::from_secs(10) {
+                return Err(format!("fork {name} not serving after 10 s"));
+            }
+        }
+        times.push(env.clock.now().saturating_since(t).as_secs_f64() * 1e3);
+        call(
+            "DELETE",
+            &format!("/kubemu/v1alpha1/clusters/{name}"),
+            Value::Null,
+        )?;
+    }
+    Ok(times)
 }
 
 /// Times [`FORKS`] forks of a settled cluster holding `objects` extra

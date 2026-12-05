@@ -6,7 +6,8 @@ Benchmarks for the resource and latency budgets in README §4.4 (`kubemu-bench`)
 |---|---|---|---|
 | `idle_rss_mib` | RSS of `kubemu up` 2 s after ready (`/proc/PID/status`) | < 20 MiB | budget, and > 25% over the baseline |
 | `empty_cluster_ready_ms` | spawn of `kubemu up` until the default ServiceAccount answers 200 over HTTP | < 100 ms | budget |
-| `fork_empty_us` | `Api::fork_cluster` of a settled empty cluster | < 50 ms | budget |
+| `snapshot_fork_ms` | a scenario fork, end to end (ADR 0033): `kubemu up --executor sim` shaped like the reference app (two Deployments of one Ready pod each, their Services) plus 10k ConfigMaps is saved as a snapshot; each fork is timed from `POST /kubemu/v1alpha1/clusters` (what `kubemu snapshot fork` sends) until the fork's API answers its first request, which is after its controllers' first settle; median of 11 forks, each stopped before the next | < 50 ms | budget |
+| `fork_empty_us` | `Api::fork_cluster` of a settled empty cluster, the store fork alone | < 50 ms | budget |
 | `fork_10k_objects_us` | the same with 10k ConfigMaps | < 50 ms | budget |
 | `ref_install_ready_ms` | `helm install` of [`testing/corpus/reference-app`](../corpus/reference-app) under `kubemu up --executor real` until `GET /info` through the ingress answers 200 (PostgREST answers only once it read Postgres), images cached | < 10 s | budget |
 | `ref_kubemu_rss_mib` | RSS of that `kubemu up` with the app running | - | tracked |
@@ -24,9 +25,9 @@ Benchmarks for the resource and latency budgets in README §4.4 (`kubemu-bench`)
 
 The ten-cluster run also fails when any app stops answering by the end or the kernel OOM-kills anything (`oom_kill` in `/proc/vmstat`). Memory and CPU are host-wide: pods' cgroups have no controllers enabled on every host (not in Amp orbs), and "fits a 4 vCPU / 8 GB runner" is a host question.
 
-Each is the median of 5 runs (forks: of 50; `--runs` changes it). The corpus cases' first run pulls the images and is not counted. Times are gated only by budget: shared CI runners are too noisy to compare with a baseline from another machine. Until M4 a fork is the store fork alone (ADR 0002); databases and volumes join it then.
+Each is the median of 5 runs (store forks: of 50, scenario forks: of 11; `--runs` changes only the 5). The corpus cases' first run pulls the images and is not counted. Times are gated only by budget: shared CI runners are too noisy to compare with a baseline from another machine. `snapshot_fork_ms` runs in sim mode, so without root: real mode adds the fork's network namespace and volume overlays, which the reference-app fork test (#35) will cover.
 
-`baseline.json` is the recorded baseline (`mise run bench-record`), from a 2-vCPU orb on 2026-11-28, release build: 4.1 MiB idle RSS, 4.1 ms to ready, under 1 µs per fork, empty or with 10k objects.
+`baseline.json` is the recorded baseline (`mise run bench-record`), from a 2-vCPU orb on 2026-11-28, release build: 4.1 MiB idle RSS, 4.1 ms to ready, under 1 µs per fork, empty or with 10k objects. `snapshot_fork_ms` was added on 2026-12-05 from a 2-vCPU orb, release build: 32 ms.
 
 Reference app, measured on a 2-vCPU, 7.5 GiB orb on 2026-11-30 (release build): 5.8 s from `helm install` to serving, of which Postgres's `initdb` and init script take 3.8 s and the readiness probe period up to 1 s; `kubemu up` at 31 MiB RSS with the app running; ten clusters with the app serving after 31 s, using 649 MiB of host memory and 0.46 cores once settled, with no OOM kill. Rerun on 2026-12-04 with Helm 4's defaults (server-side apply; before, the bench passed `--server-side=false`), medians of 3, on an orb that had just run the corpus benches: 7.6 s to serving, 40 MiB RSS; ten clusters serving after 55 s, using 1660 MiB and 1.5 cores, no OOM kill. These are within budget; the difference from the earlier run is not yet explained.
 
