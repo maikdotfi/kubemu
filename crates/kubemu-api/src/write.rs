@@ -706,7 +706,7 @@ impl Api {
         if fields == Fields::Track {
             ctx.validate_options("CreateOptions", false)?;
             let fm = self.field_manager(ctx);
-            let live = managed::zero_object(&fm.ty);
+            let live = managed::zero_object(&fm.ty, &fm.api_version, fm.kind);
             fm.update(&live, &mut obj, &ctx.manager());
         }
         let name = o::name(&obj).to_owned();
@@ -1033,7 +1033,7 @@ impl Api {
         let live = match &current {
             Some(c) => c.clone(),
             None if ctx.custom.is_some() => json!({}),
-            None => managed::zero_object(&fm.ty),
+            None => managed::zero_object(&fm.ty, &fm.api_version, fm.kind),
         };
         let mut obj = fm.apply(&live, &patch, manager, force)?;
         if ctx.custom.is_none() {

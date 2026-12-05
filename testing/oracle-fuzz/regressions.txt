@@ -31,3 +31,10 @@ admission 100  # an update from a webhook with no admissionReviewVersions skippe
 webhook-match 501  # a DELETE's missing object matched a DoesNotExist objectSelector (upstream: never matches)
 webhook-match 1070  # requests to a namespace had no request.namespace (upstream: the namespace's own name)
 webhook-match 75  # the same, under failurePolicy Ignore
+ssa 20792101856  # before-first-apply diffed against a zero object without spec.template's metadata and spec, so it owned them as added ('.')
+ssa 20792314679  # the same, and its entry sorted after the apply's
+ssa 20792501364  # the same
+ssa 20792551640  # the same
+ssa 20792634012  # the same
+ssa 20792691043  # the same
+ssa 20792942586  # the same

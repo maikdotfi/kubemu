@@ -351,10 +351,21 @@ pub fn custom_reset_fields(has_status: bool, sub: Option<&str>) -> Option<Set> {
     Some(s)
 }
 
-/// The empty object a create starts from: what Go's zero value of the
-/// kind looks like where it matters (a non-pointer `spec` struct).
-pub fn zero_object(ty: &SchemaType) -> Value {
+/// The empty object a create starts from and before-first-apply diffs
+/// against: Go's zero value of the kind, as the scheme's `New` makes it.
+/// Its non-pointer structs exist, such as a Deployment's `spec.template`
+/// with its `metadata` and `spec`, so nobody owns them as added; nil
+/// fields are left out. Kinds without a Go type get `spec` and `status`.
+pub fn zero_object(ty: &SchemaType, api_version: &str, kind: &str) -> Value {
     use kubemu_ssa::Type;
+    if let Ok(mut z) = kubemu_proto::decode(b"k8s\0", api_version, kind) {
+        drop_nulls(&mut z);
+        if let Value::Object(m) = &mut z {
+            m.remove("apiVersion");
+            m.remove("kind");
+        }
+        return z;
+    }
     let mut z = json!({});
     for f in ["spec", "status"] {
         if ty.field(f).is_some() {
@@ -362,6 +373,13 @@ pub fn zero_object(ty: &SchemaType) -> Value {
         }
     }
     z
+}
+
+fn drop_nulls(v: &mut Value) {
+    if let Value::Object(m) = v {
+        m.retain(|_, c| !c.is_null());
+        m.values_mut().for_each(drop_nulls);
+    }
 }
 
 /// What Go's JSON round-trip of the typed object does to an apply's
@@ -597,7 +615,7 @@ impl FieldManager<'_> {
         if managed.fields.is_empty() {
             let mut cur = live.clone();
             take_managed(&mut cur);
-            let empty = zero_object(&self.ty);
+            let empty = zero_object(&self.ty, &self.api_version, self.kind);
             managed = self
                 .update_inner(&empty, &cur, managed, "before-first-apply")
                 .map_err(|e| {
