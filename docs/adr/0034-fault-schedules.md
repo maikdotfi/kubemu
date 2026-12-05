@@ -95,13 +95,14 @@ A snapshot captures its cluster's schedule and counters. A fork starts with them
 
 - **Disk full:** needs a size limit per volume (a loop device or a quota per overlay upper) and is left to Turso (M5), where §3.2 lists database disk errors.
 - **Clock skew:** containers share the host's clock; a time namespace per pod is possible but no target workload needs it yet.
-- **Packet-level loss** with `tc`: later, if a workload needs it. Pod-to-pod TCP is no longer deferred (see the amendment below). Partitions between clusters wait for multi-cluster routing (M6).
+- **Packet-level loss** with `tc`: later, if a workload needs it. Partitions between clusters wait for multi-cluster routing (M6).
+- **Pod-to-pod TCP** (a client reaching a pod through a headless Service, or by pod IP): not faulted; see amendment 1.
 - **UDP and SCTP Service ports**, which the proxy does not serve yet (#43).
 - **A CRD view** of schedules, once the control API serves objects.
 
 ## Amendment 1: pod-to-pod TCP through a transparent proxy (2026-12-05)
 
-- Status: Accepted (signed off by the project owner, 2026-12-05)
+- Status: Withdrawn (project owner, 2026-12-05): traffic through headless Services and to pod IPs is not faulted. Headless Services themselves are supported as before; only fault injection skips them. See *Outcome* below.
 
 **Context.** The first implementation (a3cff20) showed the gap the decision left: the reference app reaches Postgres through a headless Service, so DNS answers with pod IPs and the connection goes pod to pod over the bridge, past every proxy. CloudNativePG's replication and most StatefulSet clients behave the same. A fault schedule that cannot touch a workload's database traffic misses the failures worth finding.
 
@@ -118,16 +119,20 @@ A snapshot captures its cluster's schedule and counters. A fork starts with them
 
 **Consequences.** The chaos test can fault the reference app's Postgres traffic directly instead of a Service in front of the app. The privileged CI job gains a check that a redirected connection keeps the client's source address. The shell gains TPROXY or original-destination handling, which needs root, as the real executor already does (ADR 0004).
 
+**Outcome.** A prototype in a scratch namespace laid out like a cluster's (a bridge, two pod namespaces on veths, a proxy in the bridge's namespace) showed that neither mechanism named above works as written on the bridge. With the original destination from `SO_ORIGINAL_DST` and the upstream socket bound to the client's address (`IP_TRANSPARENT`), the connect times out: the server answers the client's address and the bridge delivers the SYN-ACK straight to the client pod, never to the proxy. TPROXY has the same return-path problem and also needs bridge-level diversion and policy routing. What worked: a bridge-family rule sends only the targeted pod and port traffic (both directions) up to the IP stack, so br_netfilter is not needed; a prerouting `dnat` sends it to the proxy; the proxy reads `SO_ORIGINAL_DST`, sets the client's IPv4 address as its upstream socket's `SO_MARK`, and a postrouting rule `snat`s to the mark (encoded over netlink; the `nft` CLI rejects `snat to meta mark` on type grounds). The server then saw the client's real address and the client the server's, but the server sees the proxy's source port, not the client's.
+
+The owner weighed that against its cost (a new injection point, two sets of rules in the kernel, the proxy, a privileged check, and NAT and conntrack to debug) and chose not to fault headless traffic. The chaos test keeps faulting the reference app's Service, DNS for the database's name and the database pod. If a workload needs it later (CloudNativePG replication is the likely one), start from the dnat and SNAT-by-mark design above.
+
 ## Amendment 2: ingress faults per HTTP request (2026-12-05)
 
 - Status: Accepted (signed off by the project owner, 2026-12-05)
 
-The decision above says the ingress proxy decides faults per connection. The implementation (a3cff20) decides them per HTTP request, keyed by the request's host, and the owner kept that. With keep-alive, the client's connection pooling decides which requests share a connection, so per-connection decisions would change with the client's pool rather than with what the workload asks for. Per request, the n-th request to a host gets the same decision in every run. An ingress `connection-reset` therefore closes the connection without a response instead of after a number of bytes. The Service proxy and the `pod-connection` point (amendment 1) still decide per connection, because they see only TCP.
+The decision above says the ingress proxy decides faults per connection. The implementation (a3cff20) decides them per HTTP request, keyed by the request's host, and the owner kept that. With keep-alive, the client's connection pooling decides which requests share a connection, so per-connection decisions would change with the client's pool rather than with what the workload asks for. Per request, the n-th request to a host gets the same decision in every run. An ingress `connection-reset` therefore closes the connection without a response instead of after a number of bytes. The Service proxy still decides per connection, because it sees only TCP.
 
 ## Consequences
 
 - A BDD scenario can say "with 5% connection resets to the database" in one step and assert in the next, on a fork of a shared base, and the failing run's log tells which connection was reset.
 - Replay is exact under the sim executor and per request under real workloads. That is weaker than the README's "replay identical across runs" for whole real runs, and the exit criterion is read as: the same schedule gives the same decisions for the same requests, checked by a privileged CI test that runs the reference app twice and diffs the fault logs per point.
-- Pod-to-pod TCP, such as a client reaching Postgres through a headless Service, is faultable through the transparent proxy of the amendment below. UDP between pods is not.
+- Pod-to-pod traffic, such as a client reaching Postgres through a headless Service, is not faulted (amendment 1, withdrawn); pod kills and pauses still reach those pods.
 - The API error point sits on every request, so its cost is one counter lookup when no generator matches; the benchmarks gate it.
 - `kubemu-faults` grows from 160 lines into the engine; `kubemu-runtime`, `kubemu-apiserver` and `kubemu-cli` gain the calls and the `faults` commands. The work order: engine and API errors (testable under DST), then the proxies and DNS, then pod and node faults, then replay and the reference-app chaos test.
