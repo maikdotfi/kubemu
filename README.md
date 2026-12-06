@@ -83,7 +83,7 @@ Design decisions go in [`docs/adr/`](docs/adr/).
 | **Controllers** | Deployment, ReplicaSet, StatefulSet, DaemonSet, Job, CronJob, EndpointSlice, GC, Namespace lifecycle, ServiceAccount/token |
 | **Scheduler** | Trivial placement: node selectors, affinity/taints at a basic level, no capacity |
 | **Pod runtime** | Image fetch, rootfs assembly, namespaces, process lifecycle, probes, restart policy, logs |
-| **Network** | Pod IPs, Service VIPs, userspace service proxy, cluster DNS, NetworkPolicy (later) |
+| **Network** | Pod IPs, Service VIPs, userspace service proxy, cluster DNS, NetworkPolicy (Services and DNS; pod-to-pod by IP next) |
 | **Ingress** | Built-in Ingress controller and proxy (Gateway API later) |
 | **Fault engine** | Seeded fault schedules applied across API, network, process, clock and DNS |
 | **Snapshot engine** | Snapshot and fork of store state, databases and volumes |
@@ -270,7 +270,7 @@ M0 (skeleton), M1 (API core, T0), M2 (real workloads, T1), M3 (operators, T2; AD
 
 | Milestone | Scope | Exit criteria |
 |---|---|---|
-| **M5: T3** | RBAC enforcement (done), NetworkPolicy (Services and DNS enforced; the kernel path for pod-to-pod is next), StorageClass/PV dynamic provisioning, HPA, Gateway API (§5; may ship through a dependency or be dropped) | RBAC conformance subset: `[sig-auth]` conformance passes in CI, minus `certificates.k8s.io` (`mise run conformance-auth`) |
+| **M5: T3** | RBAC enforcement (done). NetworkPolicy ([ADR 0037](docs/adr/0037-network-policy.md)), in progress: served and validated (done), the evaluator fuzzed against kind's enforcer (done), enforced on Service connections and DNS (done); next the NFQUEUE path for pod-to-pod and egress, a DST invariant, the upstream e2e job. StorageClass/PV dynamic provisioning, HPA, Gateway API (§5; may ship through a dependency or be dropped) | RBAC conformance subset: `[sig-auth]` conformance passes in CI, minus `certificates.k8s.io` (`mise run conformance-auth`; met). NetworkPolicy: upstream's NetworkPolicy e2e tests pass in CI minus a skip list (`mise run conformance-netpol`, ADR 0037; not yet) |
 | **M6: Multi-cluster** | Cross-cluster networking, per-cluster CIDRs and DNS domains, partitions between clusters as faults (§6) | Multi-cluster failover example |
 | **M7: Public alpha** | Docs, GitHub Action, helpers, published compatibility dashboard | External users run it in CI |
 | **Research tracks** | L2 workload determinism, lazy pulling, object-storage-backed snapshots and volumes | Spikes with ADRs |
@@ -294,7 +294,7 @@ Deliberate deferrals and emulation gaps are tracked as GitHub issues labelled [`
 ---
 
 ## 14. Open ADRs
-ADRs live in [`docs/adr/`](docs/adr/); the accepted ones there cover M0–M4. These aren't written yet and need sign-off before their milestone starts.
+ADRs live in [`docs/adr/`](docs/adr/); the accepted ones there cover M0–M4 and M5's RBAC and NetworkPolicy. These aren't written yet and need sign-off before their milestone starts.
 
 | # | Decision | Status | Needed by |
 |---|---|---|---|
