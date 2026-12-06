@@ -831,9 +831,10 @@ fn service_account_tokens_authenticate() {
     );
 }
 
-/// Access reviews validate as upstream and always allow (ADR 0027).
+/// Access reviews validate as upstream (ADR 0027) and answer RBAC's
+/// decision (ADR 0036).
 #[test]
-fn access_reviews_allow_but_validate() {
+fn access_reviews_validate() {
     let mut t = T::new();
     let sar = "/apis/authorization.k8s.io/v1/subjectaccessreviews";
     let attrs = json!({"verb": "get", "resource": "pods", "namespace": "a"});
@@ -841,8 +842,8 @@ fn access_reviews_allow_but_validate() {
         sar,
         json!({"spec": {"user": "u", "resourceAttributes": attrs}}),
     );
-    assert_eq!((s, &v["status"]["allowed"]), (201, &json!(true)), "{v}");
-    assert_eq!(v["status"]["reason"], crate::reviews::ALLOW_ALL);
+    assert_eq!(v["status"], json!({"allowed": false}), "{v}");
+    assert_eq!(s, 201);
     let (s, v) = t.post(sar, json!({"spec": {"resourceAttributes": attrs}}));
     assert_eq!(s, 422, "{v}");
     assert!(
@@ -871,6 +872,363 @@ fn access_reviews_allow_but_validate() {
         json!({"spec": {"user": "u", "resourceAttributes": attrs_b}}),
     );
     assert_eq!(s, 201);
+}
+
+/// RBAC is enforced (ADR 0036): a ServiceAccount gets upstream's 403
+/// until a binding grants the request; `resourceNames` cover a list
+/// narrowed by `metadata.name`; access and rules reviews say the same;
+/// `--authorization allow-all` turns it off.
+#[test]
+fn rbac_is_enforced() {
+    let mut t = T::new();
+    let ns = "/api/v1/namespaces/default";
+    assert_eq!(
+        t.post(
+            &format!("{ns}/serviceaccounts"),
+            json!({"metadata": {"name": "sa"}})
+        )
+        .0,
+        201
+    );
+    let (_, v) = t.post(
+        &format!("{ns}/serviceaccounts/sa/token"),
+        json!({"spec": {}}),
+    );
+    let auth = format!("Bearer {}", v["status"]["token"].as_str().unwrap());
+    let as_sa = |t: &mut T, method: &str, path: &str| {
+        let mut r = HttpRequest::new(method, path).with_authorization(&auth);
+        if method == "POST" {
+            r = r.json(&json!({"metadata": {"name": "cm"}}));
+        }
+        t.req(r)
+    };
+    let sa = "system:serviceaccount:default:sa";
+
+    let (s, v) = as_sa(&mut t, "GET", &format!("{ns}/configmaps"));
+    assert_eq!(s, 403, "{v}");
+    assert_eq!(
+        v["message"],
+        format!(
+            "configmaps is forbidden: User \"{sa}\" cannot list resource \"configmaps\" in API group \"\" in the namespace \"default\""
+        )
+    );
+    assert_eq!(v["details"], json!({"kind": "configmaps"}));
+    let (s, v) = as_sa(&mut t, "GET", "/apis/apps/v1/deployments");
+    assert_eq!(s, 403);
+    assert_eq!(
+        v["message"],
+        format!(
+            "deployments.apps is forbidden: User \"{sa}\" cannot list resource \"deployments\" in API group \"apps\" at the cluster scope"
+        )
+    );
+    let (s, v) = as_sa(&mut t, "GET", &format!("{ns}/pods/p/log"));
+    assert_eq!(s, 403);
+    assert_eq!(
+        v["message"],
+        format!(
+            "pods \"p\" is forbidden: User \"{sa}\" cannot get resource \"pods/log\" in API group \"\" in the namespace \"default\""
+        )
+    );
+    // Discovery and /version through the bootstrap roles; other paths not.
+    assert_eq!(as_sa(&mut t, "GET", "/apis").0, 200);
+    assert_eq!(as_sa(&mut t, "GET", "/version").0, 200);
+    let (s, v) = as_sa(&mut t, "GET", "/metrics");
+    assert_eq!(s, 403);
+    assert_eq!(
+        v["message"],
+        format!("forbidden: User \"{sa}\" cannot get path \"/metrics\"")
+    );
+
+    // A Role naming one ConfigMap, bound to the ServiceAccount by a
+    // RoleBinding that leaves the subject's namespace out.
+    let rbac = "/apis/rbac.authorization.k8s.io/v1/namespaces/default";
+    let (s, v) = t.post(
+        &format!("{rbac}/roles"),
+        json!({"metadata": {"name": "r"}, "rules": [
+            {"apiGroups": [""], "resources": ["configmaps"], "verbs": ["get", "list", "watch"], "resourceNames": ["cm"]},
+            {"apiGroups": [""], "resources": ["configmaps"], "verbs": ["create"]}]}),
+    );
+    assert_eq!(s, 201, "{v}");
+    let (s, v) = t.post(
+        &format!("{rbac}/rolebindings"),
+        json!({"metadata": {"name": "b"}, "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "r"},
+               "subjects": [{"kind": "ServiceAccount", "name": "sa"}]}),
+    );
+    assert_eq!(s, 201, "{v}");
+    assert_eq!(as_sa(&mut t, "POST", &format!("{ns}/configmaps")).0, 201);
+    assert_eq!(as_sa(&mut t, "GET", &format!("{ns}/configmaps/cm")).0, 200);
+    assert_eq!(
+        as_sa(&mut t, "GET", &format!("{ns}/configmaps/other")).0,
+        403
+    );
+    assert_eq!(as_sa(&mut t, "GET", &format!("{ns}/configmaps")).0, 403);
+    assert_eq!(
+        as_sa(
+            &mut t,
+            "GET",
+            &format!("{ns}/configmaps?fieldSelector=metadata.name%3Dcm")
+        )
+        .0,
+        200
+    );
+    assert_eq!(
+        as_sa(&mut t, "DELETE", &format!("{ns}/configmaps/cm")).0,
+        403
+    );
+    assert_eq!(
+        as_sa(&mut t, "GET", "/api/v1/namespaces/other/configmaps/cm").0,
+        403
+    );
+
+    // Reviews: the admin asks about the ServiceAccount; it asks about itself.
+    let attrs = |verb: &str, name: &str| json!({"verb": verb, "resource": "configmaps", "namespace": "default", "name": name});
+    let sar = "/apis/authorization.k8s.io/v1/subjectaccessreviews";
+    let (_, v) = t.post(
+        sar,
+        json!({"spec": {"user": sa, "resourceAttributes": attrs("get", "cm")}}),
+    );
+    assert_eq!(
+        v["status"],
+        json!({"allowed": true, "reason": "RBAC: allowed by RoleBinding \"b/default\" of Role \"r\" to ServiceAccount \"sa/default\""})
+    );
+    let (_, v) = t.post(
+        sar,
+        json!({"spec": {"user": sa, "resourceAttributes": attrs("get", "x")}}),
+    );
+    assert_eq!(v["status"], json!({"allowed": false}));
+    let ssar = "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews";
+    let (s, v) = t.req(
+        HttpRequest::new("POST", ssar)
+            .json(&json!({"spec": {"resourceAttributes": attrs("delete", "cm")}}))
+            .with_authorization(&auth),
+    );
+    assert_eq!((s, &v["status"]["allowed"]), (201, &json!(false)), "{v}");
+    let (s, v) = t.req(
+        HttpRequest::new(
+            "POST",
+            "/apis/authorization.k8s.io/v1/selfsubjectrulesreviews",
+        )
+        .json(&json!({"spec": {"namespace": "default"}}))
+        .with_authorization(&auth),
+    );
+    assert_eq!(s, 201, "{v}");
+    let rules = v["status"]["resourceRules"].as_array().unwrap();
+    assert!(rules.contains(&json!({"verbs": ["get", "list", "watch"], "apiGroups": [""], "resources": ["configmaps"], "resourceNames": ["cm"]})), "{v}");
+    assert!(!rules.iter().any(|r| r["resources"] == json!(["*"])), "{v}");
+
+    // A binding to a missing role is skipped and named in the reason.
+    let (s, _) = t.post(
+        &format!("{rbac}/rolebindings"),
+        json!({"metadata": {"name": "missing"}, "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "nope"},
+               "subjects": [{"kind": "ServiceAccount", "name": "sa", "namespace": "default"}]}),
+    );
+    assert_eq!(s, 201);
+    let (s, v) = as_sa(&mut t, "DELETE", &format!("{ns}/configmaps/cm"));
+    assert_eq!(s, 403);
+    assert!(
+        v["message"]
+            .as_str()
+            .unwrap()
+            .ends_with(": rbac: RBAC: clusterrole.rbac.authorization.k8s.io \"nope\" not found"),
+        "{v}"
+    );
+
+    // Connecting to exec by GET also needs `create` (upstream's
+    // AuthorizePodWebsocketUpgradeCreatePermission).
+    let (s, _) = t.post(
+        &format!("{rbac}/roles"),
+        json!({"metadata": {"name": "exec"}, "rules": [{"apiGroups": [""], "resources": ["pods/exec"], "verbs": ["get"]}]}),
+    );
+    assert_eq!(s, 201);
+    let (s, _) = t.post(
+        &format!("{rbac}/rolebindings"),
+        json!({"metadata": {"name": "exec"}, "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "exec"},
+               "subjects": [{"kind": "ServiceAccount", "name": "sa"}]}),
+    );
+    assert_eq!(s, 201);
+    let (s, v) = as_sa(&mut t, "GET", &format!("{ns}/pods/p/exec?command=true"));
+    assert_eq!(s, 403, "{v}");
+    // `get` passed; the `create` check's error is the bare reason (here
+    // the dangling binding's).
+    assert_eq!(
+        v["message"],
+        "pods \"p\" is forbidden: rbac: RBAC: clusterrole.rbac.authorization.k8s.io \"nope\" not found"
+    );
+
+    // Impersonation is refused loudly until it is served.
+    let mut r = HttpRequest::new("GET", &format!("{ns}/configmaps"));
+    r.impersonate = vec![("impersonate-user".into(), sa.into())];
+    assert_eq!(t.req(r).0, 501);
+
+    t.api.set_authorization(crate::authz::Mode::AllowAll);
+    assert_eq!(
+        as_sa(&mut t, "DELETE", &format!("{ns}/configmaps/cm")).0,
+        200
+    );
+}
+
+/// RBAC's escalation checks (ADR 0036): a ServiceAccount allowed to write
+/// Roles and bindings may grant only what it holds, unless it may
+/// `escalate` or `bind`.
+#[test]
+fn rbac_escalation_checks() {
+    let mut t = T::new();
+    let ns = "/api/v1/namespaces/default";
+    assert_eq!(
+        t.post(
+            &format!("{ns}/serviceaccounts"),
+            json!({"metadata": {"name": "sa"}})
+        )
+        .0,
+        201
+    );
+    let (_, v) = t.post(
+        &format!("{ns}/serviceaccounts/sa/token"),
+        json!({"spec": {}}),
+    );
+    let auth = format!("Bearer {}", v["status"]["token"].as_str().unwrap());
+    let rbac = "/apis/rbac.authorization.k8s.io/v1/namespaces/default";
+    let role = |name: &str, rules: Value| json!({"metadata": {"name": name}, "rules": rules});
+    let binding = |name: &str, kind: &str, role: &str| {
+        json!({"metadata": {"name": name},
+               "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": kind, "name": role},
+               "subjects": [{"kind": "ServiceAccount", "name": "sa", "namespace": "default"}]})
+    };
+    let writer = role(
+        "writer",
+        json!([
+        {"apiGroups": ["rbac.authorization.k8s.io"], "resources": ["roles", "rolebindings"], "verbs": ["create", "update"]},
+        {"apiGroups": [""], "resources": ["configmaps"], "verbs": ["get"]}]),
+    );
+    assert_eq!(t.post(&format!("{rbac}/roles"), writer).0, 201);
+    assert_eq!(
+        t.post(
+            &format!("{rbac}/rolebindings"),
+            binding("w", "Role", "writer")
+        )
+        .0,
+        201
+    );
+    let as_sa = |t: &mut T, method: &str, path: &str, body: Value| {
+        t.req(
+            HttpRequest::new(method, path)
+                .json(&body)
+                .with_authorization(&auth),
+        )
+    };
+
+    // Held: created. Not held: upstream's message, compacted per resource.
+    let (s, v) = as_sa(
+        &mut t,
+        "POST",
+        &format!("{rbac}/roles"),
+        role(
+            "ok",
+            json!([{"apiGroups": [""], "resources": ["configmaps"], "verbs": ["get"]}]),
+        ),
+    );
+    assert_eq!(s, 201, "{v}");
+    let (s, v) = as_sa(
+        &mut t,
+        "POST",
+        &format!("{rbac}/roles"),
+        role(
+            "esc",
+            json!([{"apiGroups": [""], "resources": ["configmaps", "secrets"], "verbs": ["get", "list"]}]),
+        ),
+    );
+    assert_eq!(s, 403, "{v}");
+    assert_eq!(
+        v["message"],
+        "roles.rbac.authorization.k8s.io \"esc\" is forbidden: user \"system:serviceaccount:default:sa\" (groups=[\"system:serviceaccounts\" \"system:serviceaccounts:default\" \"system:authenticated\"]) is attempting to grant RBAC permissions not currently held:\n{APIGroups:[\"\"], Resources:[\"configmaps\"], Verbs:[\"list\"]}\n{APIGroups:[\"\"], Resources:[\"secrets\"], Verbs:[\"get\" \"list\"]}"
+    );
+    // Updating a held role to more than is held is checked too.
+    let (s, _) = as_sa(
+        &mut t,
+        "PUT",
+        &format!("{rbac}/roles/ok"),
+        role(
+            "ok",
+            json!([{"apiGroups": ["*"], "resources": ["*"], "verbs": ["*"]}]),
+        ),
+    );
+    assert_eq!(s, 403);
+
+    // Bindings: to a role whose rules are held, yes; to `big`, no; to a
+    // missing role, 404; to `big` once `bind` on it is granted, yes.
+    let big = json!({"metadata": {"name": "big"}, "rules": [{"apiGroups": [""], "resources": ["secrets"], "verbs": ["get", "list"]}]});
+    assert_eq!(
+        t.post("/apis/rbac.authorization.k8s.io/v1/clusterroles", big)
+            .0,
+        201
+    );
+    assert_eq!(
+        as_sa(
+            &mut t,
+            "POST",
+            &format!("{rbac}/rolebindings"),
+            binding("b1", "Role", "ok")
+        )
+        .0,
+        201
+    );
+    let (s, v) = as_sa(
+        &mut t,
+        "POST",
+        &format!("{rbac}/rolebindings"),
+        binding("b2", "ClusterRole", "big"),
+    );
+    assert_eq!(s, 403, "{v}");
+    assert!(
+        v["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("rolebindings.rbac.authorization.k8s.io \"b2\" is forbidden: user")
+    );
+    let (s, v) = as_sa(
+        &mut t,
+        "POST",
+        &format!("{rbac}/rolebindings"),
+        binding("b3", "Role", "nope"),
+    );
+    assert_eq!(
+        (s, v["message"].as_str().unwrap()),
+        (404, "role.rbac.authorization.k8s.io \"nope\" not found")
+    );
+    let binder = role(
+        "binder",
+        json!([{"apiGroups": ["rbac.authorization.k8s.io"], "resources": ["clusterroles"], "verbs": ["bind"], "resourceNames": ["big"]}]),
+    );
+    assert_eq!(t.post(&format!("{rbac}/roles"), binder).0, 201);
+    assert_eq!(
+        t.post(
+            &format!("{rbac}/rolebindings"),
+            binding("bb", "Role", "binder")
+        )
+        .0,
+        201
+    );
+    assert_eq!(
+        as_sa(
+            &mut t,
+            "POST",
+            &format!("{rbac}/rolebindings"),
+            binding("b2", "ClusterRole", "big")
+        )
+        .0,
+        201
+    );
+    // Now holding `big` in the namespace, the earlier role is no escalation.
+    let (s, v) = as_sa(
+        &mut t,
+        "POST",
+        &format!("{rbac}/roles"),
+        role(
+            "esc",
+            json!([{"apiGroups": [""], "resources": ["secrets"], "verbs": ["get", "list"]}]),
+        ),
+    );
+    assert_eq!(s, 201, "{v}");
 }
 
 #[test]

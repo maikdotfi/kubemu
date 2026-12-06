@@ -12,8 +12,8 @@
 - **Storage:** PersistentVolumeClaim, PersistentVolume and a default StorageClass, backed by directories.
 - **Extensions:** CRDs (structural schemas, validation including CEL, defaulting, status subresource), validating and mutating admission webhooks, APIService (stored, not aggregated).
 - **Coordination and policy:** Lease, PodDisruptionBudget.
-- **Auth:** RBAC objects are stored but not enforced; TokenReview and access reviews answer, allowing everything.
-- **Not yet:** RBAC enforcement, NetworkPolicy, HPA, Gateway API, conversion webhooks, API aggregation.
+- **Auth:** RBAC enforced on every request, with upstream's escalation checks ([ADR 0036](docs/adr/0036-rbac-enforcement.md)); requests without credentials and the kubeconfig's token are cluster-admin; TokenReview and access reviews answer for real; `kubemu up --authorization allow-all` turns RBAC off.
+- **Not yet:** impersonation (`kubectl --as` gets 501), NetworkPolicy, HPA, Gateway API, conversion webhooks, API aggregation.
 
 **Using it:** [`docs/quickstart.md`](docs/quickstart.md) goes from nothing to `curl`ing a web app through an Ingress.
 
@@ -63,7 +63,7 @@ Design decisions go in [`docs/adr/`](docs/adr/).
 3. **Faults are data.** Every fault is a typed, serializable event in a seeded schedule. The same seed and inputs produce the same fault schedule.
 4. **Compatibility is proven against oracles.** Wherever possible we compare against real Kubernetes Go code or a real apiserver instead of guessing at semantics.
 5. **Efficiency is measured on every merge.** Resource budgets are CI gates. A regression fails the build.
-6. **Fidelity is opt-out, never silently degraded.** Wherever kubemu substitutes or emulates something (ignored limits, unenforced RBAC until M5), it says so loudly in logs, events and test reports.
+6. **Fidelity is opt-out, never silently degraded.** Wherever kubemu substitutes or emulates something (ignored limits, `--authorization allow-all`), it says so loudly in logs, events and test reports.
 
 ---
 
@@ -299,7 +299,7 @@ ADRs live in [`docs/adr/`](docs/adr/); the accepted ones there cover M0–M4. Th
 | # | Decision | Status | Needed by |
 |---|---|---|---|
 | [0009](docs/adr/0009-license-and-naming.md) | License and naming (check that "kubemu" is free on crates.io and GitHub) | Proposed, not written | M7 |
-| [0036](docs/adr/0036-rbac-enforcement.md) | RBAC enforcement (T3) | Proposed, awaiting sign-off | M5 |
+| [0036](docs/adr/0036-rbac-enforcement.md) | RBAC enforcement (T3) | Accepted | M5 |
 ---
 
 ## 15. Definition of success for v1

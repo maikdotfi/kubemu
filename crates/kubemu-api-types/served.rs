@@ -144,9 +144,9 @@ pub const SERVED: &[Served] = &[
         &["token"],
     ),
     core("Service", "services", &["svc"], &["all"], &["status"]),
-    // Virtual: answered, never stored. Authorization is allow-all, so
-    // access reviews always answer "allowed" (ADR 0011, ADR 0027); token
-    // reviews check the token (ADR 0027).
+    // Virtual: answered, never stored. Access reviews answer the
+    // authorizer's decision (ADR 0036); token reviews check the token
+    // (ADR 0027).
     plain(
         "authentication.k8s.io",
         "SelfSubjectReview",
@@ -184,8 +184,8 @@ pub const SERVED: &[Served] = &[
         "subjectaccessreviews",
         &[],
     ),
-    // M3 step 3 (ADR 0027): stored and served for real, except RBAC, which
-    // is stored but not enforced.
+    // M3 step 3 (ADR 0027): stored and served for real; RBAC is enforced
+    // since ADR 0036.
     plain("coordination.k8s.io", "Lease", "leases", &[]),
     Served {
         group: "policy",

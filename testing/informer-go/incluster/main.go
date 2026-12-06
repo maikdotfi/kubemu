@@ -4,7 +4,8 @@
 // kube-root-ca.crt) to reach the API server through the `kubernetes`
 // Service over HTTPS, lists and watches pods and ConfigMaps with informers,
 // holds a leader-election Lease through a few renewals, and checks that a
-// forged token is refused with 401. It prints "incluster: ok" and exits 0,
+// forged token is refused with 401, and a request outside its Role with
+// 403. It prints "incluster: ok" and exits 0,
 // or exits 1 naming what failed.
 package main
 
@@ -155,5 +156,13 @@ func main() {
 		fail("a forged token got %v, want 401 Unauthorized", err)
 	}
 	fmt.Println("incluster: a forged token got 401")
+
+	// RBAC is enforced (ADR 0036): Secrets are outside the Role the check
+	// binds to this ServiceAccount.
+	_, err = cs.CoreV1().Secrets(namespace).List(ctx, metav1.ListOptions{})
+	if !apierrors.IsForbidden(err) {
+		fail("listing secrets got %v, want 403 Forbidden", err)
+	}
+	fmt.Println("incluster: listing secrets got 403")
 	fmt.Println("incluster: ok")
 }

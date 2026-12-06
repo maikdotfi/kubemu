@@ -219,6 +219,18 @@ expect "$(icurl "http://127.0.0.1:$iport/")" "404 " "no ingress, no route"
 compat_scenario self-subject-access-review
 expect "$(printf '%s' '{"apiVersion":"authorization.k8s.io/v1","kind":"SelfSubjectAccessReview","spec":{"resourceAttributes":{"verb":"create","resource":"pods"}}}' \
   | k create -f - -o jsonpath='{.status.allowed}')" "true" "self-subject access review"
+compat_scenario rbac-enforced
+# RBAC (ADR 0036): a ServiceAccount's token may do nothing until a binding
+# grants it; then exactly what the bound role says.
+tok=$(k -n smoke create token default)
+expect "$(k --token="$tok" -n smoke auth can-i list pods || true)" "no" "a ServiceAccount's can-i before a binding"
+out=$(k --token="$tok" -n smoke get pods 2>&1) && fail "a ServiceAccount listed pods without a binding: $out"
+grep -q 'User "system:serviceaccount:smoke:default" cannot list resource "pods" in API group "" in the namespace "smoke"' <<<"$out" ||
+  fail "RBAC denial: $out"
+k -n smoke create rolebinding smoke-view --clusterrole=view --serviceaccount=smoke:default >/dev/null
+expect "$(k --token="$tok" -n smoke auth can-i list pods)" "yes" "a ServiceAccount's can-i with view"
+expect "$(k --token="$tok" -n smoke auth can-i create pods || true)" "no" "view does not create"
+k --token="$tok" -n smoke get pods >/dev/null || fail "a ServiceAccount bound to view lists pods"
 compat_scenario server-side-apply
 # Server-side apply (ADR 0025): two managers, a conflict, --force-conflicts,
 # kubectl diff and a server dry run that change nothing.

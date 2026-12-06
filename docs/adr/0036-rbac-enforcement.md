@@ -1,6 +1,6 @@
 # 0036: RBAC enforcement: upstream's authorizer ported into the core, on by default, impersonation and escalation checks included (amends 0027)
 
-- Status: Proposed
+- Status: Accepted (signed off by the project owner, 2026-12-06)
 - Date: 2026-12-06
 - Amends: [0027](0027-in-cluster-api-access.md) (authorization stays allow-all)
 
@@ -23,7 +23,7 @@ Constraints: the decision must be in the synchronous core so DST covers it (ADR 
 
 **A. Where the authorizer lives and how it reads bindings**
 
-1. **A port of upstream's RBAC authorizer in `kubemu-api` (a new `authz` module), reading Roles and bindings from the cluster's store on every request.** Upstream's `RBACAuthorizer.Authorize` walks every ClusterRoleBinding, then the RoleBindings of the request's namespace, through informer listers, and stops at the first rule that allows. kubemu's store is the same thing as those listers, without the lag. Rule matching is upstream's `RuleAllows` (verbs, API groups, resources with `*`, `*/subresource` and `resource/*`, `resourceNames`, `nonResourceURLs` with a trailing `*`). About 300 lines and no new dependency. A clean cluster has about 70 bootstrap ClusterRoleBindings, so a request does a few hundred string comparisons, small next to JSON decoding.
+1. **A port of upstream's RBAC authorizer in `kubemu-api` (a new `authz` module), reading Roles and bindings from the cluster's store on every request.** Upstream's `RBACAuthorizer.Authorize` walks every ClusterRoleBinding, then the RoleBindings of the request's namespace, through informer listers, and stops at the first rule that allows. kubemu's store is the same thing as those listers, without the lag. Rule matching is upstream's `RuleAllows` (verbs, API groups, resources with `*` and `*/subresource`, `resourceNames`, `nonResourceURLs` with a trailing `*`). About 300 lines and no new dependency. A clean cluster has about 70 bootstrap ClusterRoleBindings, so a request does a few hundred string comparisons, small next to JSON decoding.
 2. **The same port with a per-cluster index (subject → rules) rebuilt when an RBAC object's resourceVersion changes.** Faster on clusters with thousands of bindings, but a second copy of state that forks, snapshots and DST must keep consistent. Can come later behind the same function if a bench asks for it.
 3. **A webhook authorizer to a real kube-apiserver binary or the Go oracle.** Exact fidelity, but a Go process per run, outside DST, and against README's single-binary design.
 
@@ -49,7 +49,7 @@ Constraints: the decision must be in the synchronous core so DST covers it (ADR 
 
 ## Decision
 
-**A1, B1, C1, D1, E1.** Pending sign-off; nothing below is built yet.
+**A1, B1, C1, D1, E1.**
 
 ### Authorizer (core, `kubemu-api::authz`)
 - `authorize(cluster store, user, attributes) -> Decision { allowed, reason }`, attributes as upstream's `authorizer.Attributes`: resource requests (verb, group, version, resource, subresource, namespace, name) and non-resource requests (verb as the lowercased HTTP method mapped to `get`/`post`/`put`/`patch`/`delete`, path).
@@ -79,6 +79,18 @@ Constraints: the decision must be in the synchronous core so DST covers it (ADR 
 - **Corpus:** cert-manager, CloudNativePG and the reference app (M2, M3 corpus cases) pass unchanged under enforcement. A chart rule kubemu was hiding shows up here first; if one does, it is a finding, not a reason to loosen the authorizer.
 - **Conformance subset (exit criterion):** E1 above, in a CI job with its pass count recorded in `testing/conformance`.
 - **Smoke:** `kubectl auth can-i list pods --as system:serviceaccount:default:default` answers `no`, and `kubectl get pods --as` the same ServiceAccount gets 403, against `kubemu up`.
+
+### Amendment during implementation (2026-12-06)
+
+- `kubemu.yaml` does not exist yet, so the switch is the `kubemu up --authorization rbac|allow-all` flag only.
+- Denial reasons carry kube-apiserver's union prefix: a binding to a missing role denies with `rbac: RBAC: clusterrole.rbac.authorization.k8s.io "x" not found` (`union.New` names the RBAC authorizer `rbac`).
+- `pods/exec`, `pods/attach` and `pods/portforward` by GET also need `create` (`AuthorizePodWebsocketUpgradeCreatePermission`, on by default since 1.35).
+- A list or watch narrowed by `fieldSelector=metadata.name=x` is authorized with that name, as upstream's request info, so `resourceNames` rules cover single-object informers.
+- Escalation checks run where upstream's storage runs them: after mutating admission, before validation.
+- Impersonation lands separately: v1.37 serves constrained impersonation by default (`ConstrainedImpersonation`, beta since 1.36: node, ServiceAccount and user-info modes tried before the legacy `impersonate` checks described in C1, and the first mode's error is the one returned).
+- Until it lands, `Impersonate-*` headers get 501 rather than being ignored, so `kubectl --as` never silently acts as the admin.
+- Not yet: the `create` check when an update or apply creates the object (upstream's `withAuthorization` in the update and patch handlers); the CEL `authorizer` library in CRD validation rules and admission match conditions still allows everything (`kubemu-validation`); the `[sig-auth]` conformance job (E1).
+- Checks as built: `oracle-go`'s `rbac` op (kube-apiserver's union of the privileged-group and RBAC authorizers, and `ConfirmNoEscalation`) against kubemu's SubjectAccessReview and escalation check over random worlds; the DST token client keeps a RoleBinding at random and expects 200 or 403 from it; the in-cluster client in `scripts/real-pod-check.sh` runs with a Role and gets 403 outside it; the smoke test checks a ServiceAccount token before and after a binding.
 
 ## Consequences
 

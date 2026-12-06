@@ -1,6 +1,6 @@
 # 0027: In-cluster API access: a per-cluster PKI in the core, TLS in the shell, signed tokens, allow-all authorization (amends 0011's transport and auth)
 
-- Status: Accepted (signed off by the project owner, 2026-12-03); amends 0011
+- Status: Accepted (signed off by the project owner, 2026-12-03); amends 0011; authorization amended by [0036](0036-rbac-enforcement.md) (RBAC enforced)
 - Date: 2026-12-03
 
 ## Context

@@ -3,7 +3,7 @@
 //! `aggregationRule` gets the rules of every other ClusterRole its
 //! selectors match, in name order and without duplicates, written by
 //! server-side apply as `clusterrole-aggregation-controller` with `force`.
-//! RBAC is stored, not enforced (ADR 0027).
+//! The authorizer reads the aggregated rules (ADR 0036).
 
 use kubemu_api::{HttpRequest, object};
 use kubemu_env::MonoTime;

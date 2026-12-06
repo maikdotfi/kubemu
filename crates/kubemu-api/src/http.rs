@@ -27,6 +27,9 @@ pub struct HttpRequest {
     pub user_agent: Option<String>,
     /// The `Authorization` header, checked by the core (ADR 0027).
     pub authorization: Option<String>,
+    /// `Impersonate-*` headers as lower-case name and value, in order
+    /// (ADR 0036).
+    pub impersonate: Vec<(String, String)>,
     pub body: Vec<u8>,
 }
 

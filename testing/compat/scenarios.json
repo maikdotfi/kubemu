@@ -207,8 +207,21 @@
       "verbs": ["create"],
       "executor": "sim",
       "requires": [],
-      "support": "partial",
-      "notes": "Always allowed: no RBAC (ADR 0011); kubectl needs --validate=false without CRDs",
+      "support": "supported",
+      "notes": "The admin is system:masters; answered by the authorizer (ADR 0036)",
+      "test": "scripts/kubectl-smoke.sh",
+      "run": "mise run smoke",
+      "baseline": {"type": "assertions", "ref": "expected values from upstream behaviour"}
+    },
+    {
+      "id": "rbac-enforced",
+      "title": "RBAC is enforced on a ServiceAccount's requests",
+      "kinds": ["RoleBinding", "SelfSubjectAccessReview", "Pod"],
+      "verbs": ["create", "list"],
+      "executor": "sim",
+      "requires": [],
+      "support": "supported",
+      "notes": "Upstream's RBAC authorizer and escalation checks (ADR 0036); impersonation is not served yet",
       "test": "scripts/kubectl-smoke.sh",
       "run": "mise run smoke",
       "baseline": {"type": "assertions", "ref": "expected values from upstream behaviour"}

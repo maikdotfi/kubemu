@@ -30,7 +30,7 @@ The decisions in README §14 are written here first. Copy `0000-template.md`, ta
 | [0024](0024-local-image-load.md) | Loading local images without a registry: `kubemu image load`, OCI layouts and `docker save` archives, from a path or stdin | Accepted |
 | [0025](0025-server-side-apply.md) | Server-side apply: a port of structured-merge-diff in a new core crate, schemas through a lookup, managed fields in the write path | Accepted |
 | [0026](0026-runtime-crd-schemas.md) | Runtime schemas and CEL for custom resources | Accepted |
-| [0027](0027-in-cluster-api-access.md) | In-cluster API access: per-cluster PKI in the core, TLS in the shell, signed tokens, allow-all authorization (amends 0011) | Accepted |
+| [0027](0027-in-cluster-api-access.md) | In-cluster API access: per-cluster PKI in the core, TLS in the shell, signed tokens, allow-all authorization (amends 0011) | Accepted; authorization amended by 0036 |
 | [0028](0028-admission-webhooks.md) | Admission webhooks: matching and a resumable pipeline in the core, HTTPS calls in the shell (amends 0011) | Accepted |
 | [0029](0029-runtime-default-seccomp.md) | `RuntimeDefault` seccomp is not applied, said loudly (amends 0017) | Accepted |
 | [0030](0030-apiservices-stored-not-aggregated.md) | APIService objects stored, not aggregated | Accepted |
@@ -39,4 +39,4 @@ The decisions in README §14 are written here first. Copy `0000-template.md`, ta
 | [0033](0033-snapshots-and-forks.md) | Snapshots and forks: in-process clusters, pods restart as after a node reboot, volumes as overlays on a frozen copy | Accepted |
 | [0034](0034-fault-schedules.md) | Fault schedules: a control-API object per cluster, decisions seeded per injection point and target, faults logged as data | Accepted; amended (ingress per request; pod-to-pod TCP withdrawn) |
 | [0035](0035-test-reports-and-bdd-suite.md) | Test reports and the example BDD suite: `kubemu report` joins the runner's JUnit with each fork's faults; a godog suite drives kubemu through its CLI | Accepted |
-| [0036](0036-rbac-enforcement.md) | RBAC enforcement: upstream's authorizer ported into the core, on by default, impersonation and escalation checks (amends 0027) | Proposed |
+| [0036](0036-rbac-enforcement.md) | RBAC enforcement: upstream's authorizer ported into the core, on by default, impersonation and escalation checks (amends 0027) | Accepted |

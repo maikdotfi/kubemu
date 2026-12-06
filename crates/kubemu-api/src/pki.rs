@@ -4,8 +4,8 @@
 //! Keys are scalars drawn from `Env::rng` and certificates are dated by
 //! `Env::clock.wall()`, and ECDSA signs with RFC 6979 nonces, so a seed
 //! reproduces a cluster's whole PKI. That is deliberate: kubemu is a test
-//! tool and authorization is allow-all (ADR 0027), so the keys protect
-//! nothing a seed should hide.
+//! tool and requests without credentials are cluster-admin (ADR 0027), so
+//! the keys protect nothing a seed should hide.
 
 use std::fmt;
 use std::net::IpAddr;

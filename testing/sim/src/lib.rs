@@ -1380,17 +1380,21 @@ fn auth_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
         token_should_work(sim, c, &from, &token)
     };
     if sim.rng.chance(0.5) {
+        let bound = rbac_binding(sim, c, ns, &token);
         let req = HttpRequest {
             authorization: Some(format!("Bearer {token}")),
             ..HttpRequest::new("GET", &format!("/api/v1/namespaces/{ns}/configmaps"))
         };
+        // Authenticated, the request is 200 exactly when the binding the
+        // model keeps grants it, else 403 (ADR 0036).
+        let authz = if bound { 200 } else { 403 };
         let ok: &[u16] = match want {
-            Some(true) => &[200],
+            Some(true) => &[authz],
             Some(false) => &[401],
-            None => &[200, 401],
+            None => &[authz, 401],
         };
         let (s, _) = sim.call(c, req, ok);
-        format!("request with a token from {from} (forged {forged}) -> {s}")
+        format!("request with a token from {from} (forged {forged}, bound {bound}) -> {s}")
     } else {
         let body = json!({"apiVersion": "authentication.k8s.io/v1", "kind": "TokenReview", "spec": {"token": token}});
         let req =
@@ -1405,6 +1409,61 @@ fn auth_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
         }
         format!("review a token from {from} (forged {forged}) -> {s} {got}")
     }
+}
+
+/// RBAC for [`auth_client`] (ADR 0036): a ClusterRole `sim-read` that
+/// lists ConfigMaps, and in `ns` a RoleBinding `sim-read-<sa namespace>` to
+/// the token's ServiceAccount, created or deleted at random as the admin.
+/// Returns whether that binding exists now, the reference decision.
+fn rbac_binding(sim: &mut Sim<'_>, c: &str, ns: &str, token: &str) -> bool {
+    let claims = token
+        .split('.')
+        .nth(1)
+        .and_then(kubemu_api::base64::decode_url)
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .unwrap_or_default();
+    let sub = claims["sub"].as_str().unwrap_or("");
+    let Some(sa_ns) = sub
+        .strip_prefix("system:serviceaccount:")
+        .and_then(|r| r.split_once(':'))
+        .map(|(n, _)| n.to_owned())
+    else {
+        return false;
+    };
+    let role = json!({"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole",
+        "metadata": {"name": "sim-read"},
+        "rules": [{"apiGroups": [""], "resources": ["configmaps"], "verbs": ["list"]}]});
+    sim.call(
+        c,
+        HttpRequest::new("POST", "/apis/rbac.authorization.k8s.io/v1/clusterroles").json(&role),
+        &[201, 409],
+    );
+    let coll = format!("/apis/rbac.authorization.k8s.io/v1/namespaces/{ns}/rolebindings");
+    let name = format!("sim-read-{sa_ns}");
+    if sim.rng.chance(0.3) {
+        let binding = json!({"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding",
+            "metadata": {"name": name},
+            "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "sim-read"},
+            "subjects": [{"kind": "ServiceAccount", "name": "default", "namespace": sa_ns}]});
+        let (s, _) = sim.call(
+            c,
+            HttpRequest::new("POST", &coll).json(&binding),
+            &[201, 403, 404, 409],
+        );
+        if s == 409 {
+            sim.call(
+                c,
+                HttpRequest::new("DELETE", &format!("{coll}/{name}")),
+                &[200, 404],
+            );
+        }
+    }
+    sim.call(
+        c,
+        HttpRequest::new("GET", &format!("{coll}/{name}")),
+        &[200, 404],
+    )
+    .0 == 200
 }
 
 /// Budgets over the Deployments' pods (one per Deployment, and one over

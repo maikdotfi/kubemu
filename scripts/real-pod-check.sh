@@ -631,13 +631,19 @@ compat_scenario real-in-cluster-client
 # program (testing/informer-go/incluster), loaded as a one-layer image,
 # reaches the API server through the kubernetes Service over HTTPS with its
 # ServiceAccount token and the CA from kube-root-ca.crt, lists and watches,
-# holds a leader-election Lease, and gets 401 with a forged token.
+# holds a leader-election Lease, and gets 401 with a forged token and 403
+# outside the Role bound to its ServiceAccount (ADR 0036).
 gateway=$(sed -n 's/.*gateway and cluster DNS \([0-9.]*\),.*/\1/p' "$log")
 expect "$(k get endpoints kubernetes -o jsonpath='{.subsets[0].addresses[0].ip}:{.subsets[0].ports[0].port}')" \
   "$gateway:6443" "the kubernetes Service's endpoints"
 oci_layout "$work/incluster-oci" local.test/incluster:dev "$INCLUSTER"
 tar -C "$work/incluster-oci" -c . | "$KUBEMU" image load --state-dir "$state" - >/dev/null ||
   fail "image load of the in-cluster client"
+k create role incluster --verb=get,list,watch --resource=pods >/dev/null
+k patch role incluster --type=json -p '[
+  {"op": "add", "path": "/rules/-", "value": {"apiGroups": [""], "resources": ["configmaps"], "verbs": ["get", "list", "watch", "create"]}},
+  {"op": "add", "path": "/rules/-", "value": {"apiGroups": ["coordination.k8s.io"], "resources": ["leases"], "verbs": ["get", "create", "update"]}}]' >/dev/null
+k create rolebinding incluster --role=incluster --serviceaccount=default:default >/dev/null
 k run incluster --image=local.test/incluster:dev --image-pull-policy=Never --restart=Never >/dev/null
 finished() { [[ $(jp incluster '{.status.phase}') =~ ^(Succeeded|Failed)$ ]]; }
 wait_for 120 "the in-cluster client to finish" finished

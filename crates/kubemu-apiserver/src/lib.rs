@@ -9,7 +9,7 @@
 //! HTTPS with the cluster's serving certificate and plain HTTP on the
 //! same port, told apart by the first byte (ADR 0027). The core
 //! authenticates bearer tokens; requests without credentials are
-//! cluster-admin, and authorization is allow-all. One cluster per
+//! cluster-admin, and the core authorizes with RBAC (ADR 0036). One cluster per
 //! [`Shared`], served on one or more listeners; the clusters of one
 //! process share one [`Api`] ([`Shared::sibling`], ADR 0033). Requests
 //! under `/kubemu/` go to the process's [`Control`], on the listeners
@@ -325,6 +325,11 @@ async fn handle(State(s): State<Arc<Shared>>, mut req: Request) -> Response {
         upgrade: header(header::UPGRADE),
         user_agent: header(header::USER_AGENT),
         authorization: header(header::AUTHORIZATION),
+        impersonate: headers
+            .iter()
+            .filter(|(k, _)| k.as_str().starts_with("impersonate-"))
+            .filter_map(|(k, v)| Some((k.as_str().to_owned(), v.to_str().ok()?.to_owned())))
+            .collect(),
         body: body.to_vec(),
     };
     if let Some(c) = s

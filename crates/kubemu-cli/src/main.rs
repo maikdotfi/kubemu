@@ -56,7 +56,7 @@ fn usage() {
     );
 }
 
-const UP_USAGE: &str = "usage: kubemu up [--cluster NAME] [--host HOST] [--port PORT] [--kubeconfig FILE] [--seed N] [--watch-log EVENTS] [--pod-cidr CIDR] [--service-cidr CIDR] [--executor sim|real] [--state-dir DIR] [--volume-dir DIR] [--ingress-port PORT]\n  --executor real runs pods as real containers (needs root, ADR 0004); sim only models them (no containers run). The default is real as root, else sim. State, images and logs live under --state-dir (default /var/lib/kubemu, not on overlayfs); the cluster's objects are in memory only, so a restart starts an empty cluster.\n  CIDRs default to 10.64.0.0/16 (pods) and 10.128.0.0/16 (Services), whatever else runs on the host: with --executor real each cluster has a network namespace of its own (ADR 0032), so pod and Service IPs are reached from pods, kubectl port-forward and exec, or `nsenter --net=/run/kubemu/netns/<pid>-<cluster>`, not from the host.\n  PersistentVolumes are provisioned as directories under DIR/<cluster> (default: <state-dir>/volumes with --executor real, else a fresh directory under the temp dir).\n  --ingress-port serves the built-in Ingress controller (IngressClass kubemu, the default) on HOST:PORT, HTTP and HTTPS on the one port; 0 picks a free port. Without it Ingresses are not served.";
+const UP_USAGE: &str = "usage: kubemu up [--cluster NAME] [--host HOST] [--port PORT] [--kubeconfig FILE] [--seed N] [--watch-log EVENTS] [--pod-cidr CIDR] [--service-cidr CIDR] [--executor sim|real] [--state-dir DIR] [--volume-dir DIR] [--ingress-port PORT] [--authorization rbac|allow-all]\n  --executor real runs pods as real containers (needs root, ADR 0004); sim only models them (no containers run). The default is real as root, else sim. State, images and logs live under --state-dir (default /var/lib/kubemu, not on overlayfs); the cluster's objects are in memory only, so a restart starts an empty cluster.\n  CIDRs default to 10.64.0.0/16 (pods) and 10.128.0.0/16 (Services), whatever else runs on the host: with --executor real each cluster has a network namespace of its own (ADR 0032), so pod and Service IPs are reached from pods, kubectl port-forward and exec, or `nsenter --net=/run/kubemu/netns/<pid>-<cluster>`, not from the host.\n  PersistentVolumes are provisioned as directories under DIR/<cluster> (default: <state-dir>/volumes with --executor real, else a fresh directory under the temp dir).\n  --ingress-port serves the built-in Ingress controller (IngressClass kubemu, the default) on HOST:PORT, HTTP and HTTPS on the one port; 0 picks a free port. Without it Ingresses are not served.\n  --authorization rbac (the default) enforces RBAC on every request that carries a ServiceAccount token, as kind; requests without credentials and the kubeconfig's token are cluster-admin. allow-all turns it off (ADR 0036).";
 const KUBECONFIG_USAGE: &str = "usage: kubemu kubeconfig [--cluster NAME] [--host HOST] [--port PORT]\n  Prints an https kubeconfig for the cluster `kubemu up` serves on HOST:PORT, with its CA, which it reads from the running server (each start makes a new CA).";
 const IMAGE_USAGE: &str = "usage: kubemu image load [--state-dir DIR] [--name REF] <PATH | ->...\n  Loads images into the host's image store (DIR/images, default /var/lib/kubemu) without a registry, so pods with imagePullPolicy IfNotPresent or Never find them in every cluster on the host; no restart needed. Needs root, as `kubemu up` with real containers does (ADR 0004, 0024).\n  PATH is an OCI image layout directory (docker buildx --output type=oci, skopeo copy oci:, podman save --format oci-dir) or a docker save archive, as a directory or a tar (gzip too); - reads the tar from stdin:\n    docker save myapp:dev | sudo kubemu image load -\n  Images keep the names the archive gives them (docker save's tags; io.containerd.image.name or a full org.opencontainers.image.ref.name in an OCI layout), so myapp:dev is docker.io/library/myapp:dev. --name REF names a one-image archive instead, and is needed when it has no full name (buildx writes a bare tag like latest).\n  A same-tag rebuild loads under a new digest: new containers report the new imageID, so `kubectl rollout restart` picks it up. imagePullPolicy Always still asks the registry, as on kind.";
 
@@ -185,6 +185,8 @@ struct Opts {
     volume_dir: Option<std::path::PathBuf>,
     /// The built-in ingress's host port (ADR 0022); `None`: no ingress.
     ingress_port: Option<u16>,
+    /// How requests are authorized (ADR 0036).
+    authorization: kubemu_api::authz::Mode,
 }
 
 fn parse_opts(args: &[String], allow_up: bool) -> Result<Opts, String> {
@@ -201,6 +203,7 @@ fn parse_opts(args: &[String], allow_up: bool) -> Result<Opts, String> {
         state_dir: "/var/lib/kubemu".into(),
         volume_dir: None,
         ingress_port: None,
+        authorization: kubemu_api::authz::Mode::Rbac,
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -245,6 +248,13 @@ fn parse_opts(args: &[String], allow_up: bool) -> Result<Opts, String> {
                         .parse()
                         .map_err(|_| "--ingress-port needs a number".to_owned())?,
                 )
+            }
+            "--authorization" if allow_up => {
+                o.authorization = match val()?.as_str() {
+                    "rbac" => kubemu_api::authz::Mode::Rbac,
+                    "allow-all" => kubemu_api::authz::Mode::AllowAll,
+                    v => return Err(format!("--authorization is rbac or allow-all, not {v:?}")),
+                }
             }
             other => return Err(format!("unknown argument {other:?}")),
         }
@@ -348,6 +358,7 @@ fn up(o: Opts) -> ExitCode {
     };
     let (env, seed) = kubemu_env_real::real_env(o.seed);
     let mut api = kubemu_api::Api::with_log_capacity(env.clone(), o.watch_log);
+    api.set_authorization(o.authorization);
     api.add_cluster_with(&o.cluster, net);
     let shared = kubemu_apiserver::Shared::new(api, o.cluster.clone());
     let host = host::Host::new(
@@ -406,9 +417,14 @@ fn up(o: Opts) -> ExitCode {
     eprintln!(
         "kubemu: snapshots and forks run in this process (ADR 0033): kubemu snapshot save|fork|delete and kubemu down --cluster talk to {url}/kubemu/v1alpha1/"
     );
-    eprintln!(
-        "kubemu: WARNING: authorization is allow-all and requests without credentials are cluster-admin; ServiceAccount tokens are checked, RBAC objects are stored but not enforced, and the keys derive from the seed (ADR 0027)"
-    );
+    match o.authorization {
+        kubemu_api::authz::Mode::Rbac => eprintln!(
+            "kubemu: RBAC is enforced (ADR 0036); requests without credentials and the kubeconfig's token are cluster-admin (system:masters), and the keys derive from the seed (ADR 0027)"
+        ),
+        kubemu_api::authz::Mode::AllowAll => eprintln!(
+            "kubemu: WARNING: authorization is allow-all (--authorization allow-all): RBAC objects are stored but not enforced; requests without credentials are cluster-admin, and the keys derive from the seed (ADR 0027, ADR 0036)"
+        ),
+    }
     eprintln!(
         "kubemu: APIServices are stored but not aggregated: those naming a Service report Available False and get no requests proxied (ADR 0030)"
     );

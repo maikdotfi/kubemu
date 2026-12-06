@@ -19,6 +19,7 @@
 //! 0014); responses are JSON. Server-side apply and managed fields on
 //! every write (ADR 0025). Not yet: Table output.
 
+pub mod authz;
 pub mod base64;
 mod crd;
 mod crd_openapi;
@@ -113,6 +114,8 @@ pub struct Api {
     faults: BTreeMap<String, kubemu_faults::Faults>,
     /// Where every cluster's fired faults go, with the cluster's name.
     fault_sink: Option<FaultSink>,
+    /// How requests are authorized (ADR 0036).
+    authorization: authz::Mode,
 }
 
 /// Receives each cluster's fired faults (ADR 0034): the shell appends
@@ -273,6 +276,46 @@ impl Api {
             resuming: None,
             faults: BTreeMap::new(),
             fault_sink: None,
+            authorization: authz::Mode::default(),
+        }
+    }
+
+    /// How requests are authorized (ADR 0036): RBAC unless set otherwise.
+    pub fn set_authorization(&mut self, mode: authz::Mode) {
+        self.authorization = mode;
+    }
+
+    pub fn authorization(&self) -> authz::Mode {
+        self.authorization
+    }
+
+    /// Decides `attrs` for `user` in `cluster` (ADR 0036).
+    pub fn authorize(
+        &self,
+        cluster: &str,
+        user: &token::User,
+        attrs: &authz::Attributes,
+    ) -> ApiResult<authz::Decision> {
+        Ok(authz::authorize(
+            self.authorization,
+            self.cluster(cluster)?,
+            user,
+            attrs,
+        ))
+    }
+
+    /// Fails with upstream's 403 unless `user` may do `attrs`.
+    fn require(
+        &self,
+        cluster: &str,
+        user: &token::User,
+        attrs: &authz::Attributes,
+    ) -> ApiResult<()> {
+        let d = self.authorize(cluster, user, attrs)?;
+        if d.allowed {
+            Ok(())
+        } else {
+            Err(attrs.forbidden(&user.name, &d.reason))
         }
     }
 
@@ -714,7 +757,26 @@ impl Api {
 
     fn route(&mut self, cluster: &str, req: &HttpRequest) -> ApiResult<Reply> {
         let user = self.authenticate(cluster, req)?;
-        let target = parse_path(&req.path)
+        // Said loudly rather than acting as the caller (principle 1.6).
+        if !req.impersonate.is_empty() {
+            return Err(ApiError::new(
+                501,
+                "NotImplemented",
+                "kubemu does not serve impersonation (Impersonate-* headers, kubectl --as) yet (ADR 0036)",
+            ));
+        }
+        let target = parse_path(&req.path);
+        if !matches!(target, Some(Target::Resource(_))) {
+            // Upstream authorizes before it routes (ADR 0036), so an
+            // unknown path is 403 before it is 404.
+            let attrs = authz::Attributes {
+                verb: req.method.to_ascii_lowercase(),
+                resource: None,
+                path: req.path.clone(),
+            };
+            self.require(cluster, &user, &attrs)?;
+        }
+        let target = target
             .ok_or_else(|| ApiError::not_found_path(format!("{} {}", req.method, req.path)))?;
         let p = match target {
             Target::Resource(p) => p,
@@ -728,6 +790,63 @@ impl Api {
                 return self.non_resource(cluster, other, req).map(Reply::Response);
             }
         };
+        let query = Query::parse(&req.query);
+        let verb = match (req.method.as_str(), &p.name) {
+            ("GET", _) if p.legacy_watch => "watch",
+            ("GET", Some(_)) => "get",
+            ("GET", None) if query.bool("watch")? => "watch",
+            ("GET", None) => "list",
+            ("POST", None) => "create",
+            ("POST", Some(_)) if p.subresource.is_some() => "create",
+            ("PUT", Some(_)) => "update",
+            ("PATCH", Some(_)) => "patch",
+            ("DELETE", Some(_)) => "delete",
+            ("DELETE", None) => "deletecollection",
+            _ => "",
+        };
+        // Before the resource is looked up, as upstream's filter chain
+        // authorizes before its handlers (ADR 0036).
+        if self.resuming.is_none() {
+            let mut attrs = authz::Attributes {
+                verb: verb.to_owned(),
+                resource: Some(authz::ResourceAttributes {
+                    namespace: p.namespace.clone().unwrap_or_default(),
+                    group: p.group.clone(),
+                    resource: p.resource.clone(),
+                    subresource: p.subresource.clone().unwrap_or_default(),
+                    name: p.name.clone().unwrap_or_else(|| {
+                        if matches!(verb, "list" | "watch") {
+                            name_selector(query.get("fieldSelector").unwrap_or(""))
+                        } else {
+                            String::new()
+                        }
+                    }),
+                }),
+                path: req.path.clone(),
+            };
+            self.require(cluster, &user, &attrs)?;
+            // AuthorizePodWebsocketUpgradeCreatePermission (beta, on since
+            // 1.35): connecting by GET also needs `create`.
+            if p.group.is_empty()
+                && p.resource == "pods"
+                && matches!(
+                    p.subresource.as_deref(),
+                    Some("exec" | "attach" | "portforward")
+                )
+                && verb != "create"
+            {
+                "create".clone_into(&mut attrs.verb);
+                let d = self.authorize(cluster, &user, &attrs)?;
+                if !d.allowed {
+                    return Err(authz::forbidden(
+                        "",
+                        "pods",
+                        p.name.as_deref().unwrap_or(""),
+                        &d.reason,
+                    ));
+                }
+            }
+        }
         let (transform, json_ok) = negotiate_as(req.accept.as_deref())?;
         self.cluster(cluster)?;
         let custom = self
@@ -760,23 +879,10 @@ impl Api {
             namespace: p.namespace.clone(),
             name: p.name.clone(),
             subresource: p.subresource.clone(),
-            query: Query::parse(&req.query),
+            query,
             user_agent: req.user_agent.clone(),
             user,
             webhooks: true,
-        };
-        let verb = match (req.method.as_str(), &ctx.name) {
-            ("GET", _) if p.legacy_watch => "watch",
-            ("GET", Some(_)) => "get",
-            ("GET", None) if ctx.query.bool("watch")? => "watch",
-            ("GET", None) => "list",
-            ("POST", None) => "create",
-            ("POST", Some(_)) if ctx.subresource.is_some() => "create",
-            ("PUT", Some(_)) => "update",
-            ("PATCH", Some(_)) => "patch",
-            ("DELETE", Some(_)) => "delete",
-            ("DELETE", None) => "deletecollection",
-            _ => "",
         };
         let allowed = match &ctx.subresource {
             Some(s) => r.subresource(s).is_some_and(|s| s.verbs.contains(&verb)),
@@ -1125,6 +1231,23 @@ impl Api {
 /// controller recreates it (`kubemu_controllers::bootstrap`). Its
 /// endpoints (the API server, for pods) wait for TLS.
 /// What an injected API fault answers (ADR 0034).
+/// The name a list or watch is narrowed to by `fieldSelector`, as
+/// upstream's request info (`RequiresExactMatch("metadata.name")` with a
+/// valid path segment), so `resourceNames` rules cover single-object
+/// informers (ADR 0036).
+fn name_selector(selector: &str) -> String {
+    selector
+        .split(',')
+        .find_map(|term| {
+            let v = term
+                .strip_prefix("metadata.name==")
+                .or_else(|| term.strip_prefix("metadata.name="))?;
+            let ok = !v.is_empty() && v != "." && v != ".." && !v.contains(['/', '%']);
+            ok.then(|| v.to_owned())
+        })
+        .unwrap_or_default()
+}
+
 fn fault_response(ctx: &Ctx<'_>, fault: kubemu_faults::Fault) -> HttpResponse {
     let why = format!("kubemu fault injected: {fault}");
     let e = match fault {
@@ -1188,7 +1311,7 @@ pub fn kubernetes_service(net: &ClusterNetwork) -> Value {
 /// ClusterRoles (`cluster-admin`, `admin`, `edit`, `view`, `system:*`,
 /// the controllers' roles), their bindings, and the Roles in `kube-system`
 /// and `kube-public`. Vendored from `bootstrappolicy/testdata`
-/// (`bootstrap-rbac/VERSION`); stored, not enforced.
+/// (`bootstrap-rbac/VERSION`); enforced since ADR 0036.
 fn bootstrap_rbac() -> &'static [(&'static ResourceInfo, Value)] {
     static OBJECTS: std::sync::OnceLock<Vec<(&'static ResourceInfo, Value)>> =
         std::sync::OnceLock::new();

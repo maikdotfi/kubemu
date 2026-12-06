@@ -191,6 +191,23 @@ impl Api {
     }
 
     /// NamespaceLifecycle admission for creates.
+    /// RBAC's escalation checks on Roles and bindings (ADR 0036).
+    fn check_escalation(&self, ctx: &Ctx<'_>, obj: &Value, old: Option<&Value>) -> ApiResult<()> {
+        if ctx.r.group != "rbac.authorization.k8s.io" {
+            return Ok(());
+        }
+        crate::authz::check_escalation(
+            self.authorization,
+            self.cluster(ctx.cluster)?,
+            &ctx.user,
+            ctx.r.plural,
+            ctx.ns(),
+            ctx.name.as_deref().unwrap_or(""),
+            obj,
+            old,
+        )
+    }
+
     fn admit_namespace(&self, ctx: &Ctx<'_>, name: &str) -> ApiResult<()> {
         if !ctx.r.namespaced {
             return Ok(());
@@ -629,6 +646,7 @@ impl Api {
             if let Some(calls) = self.mutate(ctx, &mut adm, &op, &mut obj, &mut warnings, a)? {
                 return Err(self.suspend(ctx, calls, cont(obj, warnings, adm)));
             }
+            self.check_escalation(ctx, &obj, None)?;
             strategy::stamp_phase_transition(r, &mut obj, None, &meta::now_rfc3339(&self.env));
             self.prepare_definition(ctx, &mut obj)?;
             if ctx.custom.is_some() {
@@ -858,6 +876,7 @@ impl Api {
             if let Some(calls) = self.mutate(ctx, &mut adm, &op, &mut obj, &mut warnings, a)? {
                 return Err(self.suspend(ctx, calls, cont(obj, warnings, adm)));
             }
+            self.check_escalation(ctx, &obj, Some(&old))?;
             if is_service(r) && sub.is_none() {
                 let (net, used) = self.service_ips(ctx)?;
                 let rng = self.env.rng.clone();

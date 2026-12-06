@@ -16,6 +16,7 @@ pub use apiservice::apiservice_case;
 pub use crd::crd_cel_case;
 mod networking;
 mod proto;
+mod rbac;
 mod service;
 mod ssa;
 mod storage;
@@ -25,6 +26,7 @@ mod workloads;
 
 pub use networking::networking_case;
 pub use proto::{openapi_v2_pb, proto_case};
+pub use rbac::rbac_case;
 pub use service::service_case;
 pub use ssa::ssa_case;
 pub use storage::storage_case;
