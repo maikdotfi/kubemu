@@ -825,11 +825,16 @@ pub fn keep_times_if_unchanged(new: &mut Value, old: &Value) {
     if nm.iter().zip(om).any(|(a, b)| untimed(a) != untimed(b)) {
         return;
     }
-    let mut a = new.clone();
-    let mut b = old.clone();
-    take_managed(&mut a);
-    take_managed(&mut b);
-    if a == b {
+    // `new == old` apart from managed fields, compared in place: cloning
+    // both objects cost more than the rest of a status write (issue #49).
+    let eq_but = |a: &Value, b: &Value, skip: &str| {
+        let (Some(a), Some(b)) = (a.as_object(), b.as_object()) else {
+            return false;
+        };
+        let len = |m: &Map<String, Value>| m.len() - usize::from(m.contains_key(skip));
+        len(a) == len(b) && a.iter().all(|(k, v)| k == skip || b.get(k) == Some(v))
+    };
+    if eq_but(new, old, "metadata") && eq_but(&new["metadata"], &old["metadata"], "managedFields") {
         crate::object::meta_mut(new).insert("managedFields".into(), Value::Array(om.clone()));
     }
 }

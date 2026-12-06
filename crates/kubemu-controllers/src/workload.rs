@@ -184,10 +184,10 @@ pub fn claim<'a>(
     let mut owned = Vec::new();
     let mut actions = Vec::new();
     for c in candidates {
-        let matches = selector_matches(selector, labels_of(c));
+        let matches = || selector_matches(selector, labels_of(c));
         match controller_of(c) {
             Some(r) if r["uid"] == uid => {
-                if matches {
+                if matches() {
                     owned.push(c);
                 } else if !deleting && !object::is_deleting(c) {
                     let refs: Vec<Value> = owner_refs(c)
@@ -200,7 +200,7 @@ pub fn claim<'a>(
             }
             Some(_) => {}
             None => {
-                if matches && !deleting && !object::is_deleting(c) {
+                if !deleting && !object::is_deleting(c) && matches() {
                     let mut refs = owner_refs(c).to_vec();
                     refs.push(controller_ref(owner, owner_r));
                     actions.push(Action::update(candidate_r, &with_owner_refs(c, refs), None));

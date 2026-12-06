@@ -61,7 +61,13 @@ impl Errors {
         self.0.extend(o.0);
     }
 
-    fn with_prefix(mut self, prefix: &str) -> Self {
+    /// Prefixes the errors' paths; `prefix` is formatted only when there
+    /// are errors, since every visited node passes one (issue #49).
+    fn with_prefix(mut self, prefix: impl fmt::Display) -> Self {
+        if self.0.is_empty() {
+            return self;
+        }
+        let prefix = prefix.to_string();
         for e in &mut self.0 {
             e.path = format!("{prefix}{}", e.path);
         }
@@ -250,7 +256,7 @@ fn validate_list<T: Type>(t: &ListType<T>, items: &[Value], dup: bool) -> Errors
             }
             seen.insert(pe.clone());
         }
-        errs.extend(validate_at(child, Some(&t.elem), dup).with_prefix(&pe.to_string()));
+        errs.extend(validate_at(child, Some(&t.elem), dup).with_prefix(&pe));
     }
     errs
 }
@@ -258,15 +264,18 @@ fn validate_list<T: Type>(t: &ListType<T>, items: &[Value], dup: bool) -> Errors
 fn validate_map<T: Type>(ty: &T, t: &MapType<T>, m: &Map<String, Value>, dup: bool) -> Errors {
     let mut errs = Errors::default();
     for (k, v) in m {
-        let pe = PathElement::Field(k.clone());
+        let pe = || PathElement::Field(k.clone());
         let Some(ft) = field_type(ty, t, k) else {
             errs.0.push(ValidationError {
-                path: pe.to_string(),
+                path: pe().to_string(),
                 message: "field not declared in schema".into(),
             });
             return errs;
         };
-        errs.extend(validate_at(v, Some(&ft), dup).with_prefix(&pe.to_string()));
+        let e = validate_at(v, Some(&ft), dup);
+        if !e.is_empty() {
+            errs.extend(e.with_prefix(pe()));
+        }
     }
     errs
 }
@@ -484,7 +493,7 @@ fn cmp_handle<T: Type>(
             for k in union_keys(l, r) {
                 let ft = field_type(ty, &t, k);
                 path.push(PathElement::Field(k.clone()));
-                let pe = path.last().cloned().expect("just pushed").to_string();
+                let pe = path.last().cloned().expect("just pushed");
                 errs.extend(
                     cmp_at(
                         c,
@@ -568,7 +577,7 @@ fn cmp_list<T: Type>(
             rc: Option<&Value>,
         ) -> Errors {
             path.push(pe.clone());
-            let e = cmp_at(c, path, Some(&t.elem), lc, rc).with_prefix(&pe.to_string());
+            let e = cmp_at(c, path, Some(&t.elem), lc, rc).with_prefix(pe);
             path.pop();
             e
         }
@@ -734,7 +743,9 @@ fn merge_handle<T: Type>(
                     l.and_then(|m| m.get(k)),
                     r.and_then(|m| m.get(k)),
                 );
-                errs.extend(e.with_prefix(&PathElement::Field(k.clone()).to_string()));
+                if !e.is_empty() {
+                    errs.extend(e.with_prefix(PathElement::Field(k.clone())));
+                }
                 if let Some(o) = o {
                     m.insert(k.clone(), o);
                 }

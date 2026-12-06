@@ -9,15 +9,17 @@
 //! round reads a consistent view taken after the last round's writes, so
 //! neither is needed: missing pods are created at once.
 
+use std::collections::BTreeMap;
+
 use kubemu_api::object;
 use kubemu_env::{Env, MonoTime};
 use serde_json::{Value, json};
 
 use crate::events::{CREATED_NAME, Event, NORMAL};
 use crate::workload::{
-    available_at, claim, controller_ref, deletion_order, earliest, is_active, is_available,
-    is_ready, labels_of, pod_from_template, pods_prefix, replicas, selector_matches, wall_secs,
-    with_status,
+    available_at, claim, controller_of, controller_ref, deletion_order, earliest, is_active,
+    is_available, is_ready, labels_of, pod_from_template, pods_prefix, replicas, selector_matches,
+    wall_secs, with_status,
 };
 use crate::{Action, Controller, View, res};
 
@@ -45,11 +47,25 @@ impl Controller for ReplicaSetController {
         let wall = wall_secs(&self.env);
         let mut actions = Vec::new();
         let mut wake = None;
+        // Pods by namespace with their controller's UID, read once per
+        // round rather than once per ReplicaSet: claim needs only a
+        // ReplicaSet's own pods and orphans (issue #49).
+        let mut pods: BTreeMap<&str, Vec<(Option<&Value>, &Value)>> = BTreeMap::new();
+        for p in view.list(pods_r, None) {
+            let by = controller_of(p).map(|r| &r["uid"]);
+            pods.entry(object::namespace(p)).or_default().push((by, p));
+        }
         for rs in view.list(rs_r, None) {
             let ns = object::namespace(rs);
             let selector = &rs["spec"]["selector"];
-            let pods = view.list(pods_r, Some(ns));
-            let claimed = claim(rs, rs_r, selector, pods.into_iter(), pods_r);
+            let uid = &rs["metadata"]["uid"];
+            let candidates = pods
+                .get(ns)
+                .into_iter()
+                .flatten()
+                .filter(|(by, _)| by.is_none_or(|u| u == uid))
+                .map(|(_, p)| *p);
+            let claimed = claim(rs, rs_r, selector, candidates, pods_r);
             actions.extend(claimed.actions);
             let mut active: Vec<&Value> = claimed
                 .owned

@@ -110,10 +110,23 @@ fn revision(rs: &Value) -> i64 {
         .unwrap_or(0)
 }
 
-/// `EqualIgnoreHash`.
+/// `EqualIgnoreHash`. Only the templates' metadata is copied to strip the
+/// hash label; the rest (the pod spec) is compared in place (issue #49).
 fn same_template(a: &Value, b: &Value) -> bool {
+    fn rest(t: &Value) -> impl Iterator<Item = (&String, &Value)> {
+        t.as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(k, _)| *k != "metadata")
+    }
+    if rest(a).count() != rest(b).count() || !rest(a).all(|(k, v)| b.get(k) == Some(v)) {
+        return false;
+    }
     let strip = |t: &Value| {
-        let mut t = t.clone();
+        let mut t = match t.get("metadata") {
+            Some(m) => json!({ "metadata": m }),
+            None => json!({}),
+        };
         if let Some(l) = t["metadata"]["labels"].as_object_mut() {
             l.remove(HASH_LABEL);
             if l.is_empty() {
@@ -130,12 +143,12 @@ fn same_template(a: &Value, b: &Value) -> bool {
     strip(a) == strip(b)
 }
 
-fn spec_replicas(rss: &[Value]) -> i64 {
-    rss.iter().map(replicas).sum()
+fn spec_replicas<'a>(rss: impl IntoIterator<Item = &'a Value>) -> i64 {
+    rss.into_iter().map(replicas).sum()
 }
 
-fn status_sum(rss: &[Value], field: &str) -> i64 {
-    rss.iter().map(|r| status_i64(r, field)).sum()
+fn status_sum<'a>(rss: impl IntoIterator<Item = &'a Value>, field: &str) -> i64 {
+    rss.into_iter().map(|r| status_i64(r, field)).sum()
 }
 
 fn ann_mut(obj: &mut Value) -> &mut Map<String, Value> {
@@ -296,15 +309,16 @@ impl Controller for DeploymentController {
         for d in view.list(d_r, None) {
             let ns = object::namespace(d);
             let rss = view.list(rs_r, Some(ns));
+            let taken: Vec<String> = rss.iter().map(|r| object::name(r).to_owned()).collect();
             let claimed = claim(d, d_r, &d["spec"]["selector"], rss.into_iter(), rs_r);
             actions.extend(claimed.actions);
-            let taken: Vec<String> = view
-                .list(rs_r, Some(ns))
-                .into_iter()
-                .map(|r| object::name(r).to_owned())
-                .collect();
             let owned: Vec<Value> = claimed.owned.into_iter().cloned().collect();
-            let pods = view.list(pods_r, Some(ns));
+            // Only Recreate reads pods; listing them for every Deployment
+            // made each round O(Deployments × pods) (issue #49).
+            let pods = match d["spec"]["strategy"]["type"] == "Recreate" {
+                true => view.list(pods_r, Some(ns)),
+                false => Vec::new(),
+            };
             let (a, w) = self.sync(d, owned, &pods, &taken, now);
             actions.extend(a);
             wake = earliest(wake, w);
@@ -374,14 +388,13 @@ impl DeploymentController {
             } else {
                 self.rolling(&mut d, &mut new_rs, &old, new_revision, &mut plan);
             }
-            let status = calculate_status(&all_of(&new_rs, &old), new_rs.as_ref(), &d, &now_s);
+            let status = calculate_status(old.iter().chain(&new_rs), new_rs.as_ref(), &d, &now_s);
             if !paused && deployment_complete(&d, &status) {
                 cleanup(&d, &old, &mut plan);
             }
         }
 
-        let all = all_of(&new_rs, &old);
-        let mut status = calculate_status(&all, new_rs.as_ref(), &d, &now_s);
+        let mut status = calculate_status(old.iter().chain(&new_rs), new_rs.as_ref(), &d, &now_s);
         let wake = self.rollout_status(orig, new_rs.as_ref(), &mut status, paused, now);
         let mut updated = d;
         updated["status"] = status;
@@ -407,25 +420,21 @@ impl DeploymentController {
         new_revision: i64,
         plan: &mut Plan,
     ) {
-        let new = match new_rs {
-            Some(rs) => rs.clone(),
-            None => {
-                let rs = self.create_new_rs(d, old, new_revision, plan);
-                *new_rs = Some(rs);
-                return;
-            }
+        let Some(new) = new_rs.as_ref() else {
+            let rs = self.create_new_rs(d, old, new_revision, plan);
+            *new_rs = Some(rs);
+            return;
         };
-        let mut all = old.to_vec();
-        all.push(new.clone());
+        let all = || old.iter().chain([new]);
         // reconcileNewReplicaSet.
         let want = replicas(d);
-        if replicas(&new) > want {
-            if plan.scale(&new, want, d, false) {
+        if replicas(new) > want {
+            if plan.scale(new, want, d, false) {
                 return;
             }
-        } else if replicas(&new) < want {
-            let to = new_rs_replicas(d, &all, &new);
-            if plan.scale(&new, to, d, false) {
+        } else if replicas(new) < want {
+            let to = new_rs_replicas(d, all(), new);
+            if plan.scale(new, to, d, false) {
                 return;
             }
         }
@@ -435,9 +444,9 @@ impl DeploymentController {
         if old_count == 0 {
             return;
         }
-        let all_count = spec_replicas(&all);
+        let all_count = spec_replicas(all());
         let min_available = want - max_unavailable(d);
-        let new_unavailable = replicas(&new) - status_i64(&new, "availableReplicas");
+        let new_unavailable = replicas(new) - status_i64(new, "availableReplicas");
         let max_scaled_down = all_count - min_available - new_unavailable;
         if max_scaled_down <= 0 {
             return;
@@ -463,7 +472,7 @@ impl DeploymentController {
             return;
         }
         // scaleDownOldReplicaSetsForRollingUpdate.
-        let available = status_sum(&all, "availableReplicas");
+        let available = status_sum(all(), "availableReplicas");
         if available <= min_available {
             return;
         }
@@ -779,12 +788,6 @@ impl DeploymentController {
     }
 }
 
-fn all_of(new_rs: &Option<Value>, old: &[Value]) -> Vec<Value> {
-    let mut all = old.to_vec();
-    all.extend(new_rs.iter().cloned());
-    all
-}
-
 fn conditions(d: &Value) -> Vec<Value> {
     d["status"]["conditions"]
         .as_array()
@@ -823,7 +826,7 @@ fn has_progress_deadline(d: &Value) -> bool {
 }
 
 /// `NewRSNewReplicas` for RollingUpdate.
-fn new_rs_replicas(d: &Value, all: &[Value], new: &Value) -> i64 {
+fn new_rs_replicas<'a>(d: &Value, all: impl IntoIterator<Item = &'a Value>, new: &Value) -> i64 {
     let surge = scaled(
         d["spec"]["strategy"]["rollingUpdate"]
             .get("maxSurge")
@@ -888,17 +891,22 @@ fn proportion(rs: &Value, d: &Value, to_add: i64, added: i64) -> i64 {
 }
 
 /// `calculateStatus`.
-fn calculate_status(all: &[Value], new_rs: Option<&Value>, d: &Value, now: &str) -> Value {
-    let available = status_sum(all, "availableReplicas");
-    let total = spec_replicas(all);
+fn calculate_status<'a>(
+    all: impl IntoIterator<Item = &'a Value> + Clone,
+    new_rs: Option<&Value>,
+    d: &Value,
+    now: &str,
+) -> Value {
+    let available = status_sum(all.clone(), "availableReplicas");
+    let total = spec_replicas(all.clone());
     let mut s = d["status"].clone();
     if !s.is_object() {
         s = json!({});
     }
     s["observedGeneration"] = d["metadata"]["generation"].clone();
-    s["replicas"] = json!(status_sum(all, "replicas"));
+    s["replicas"] = json!(status_sum(all.clone(), "replicas"));
     s["updatedReplicas"] = json!(new_rs.map_or(0, |r| status_i64(r, "replicas")));
-    s["readyReplicas"] = json!(status_sum(all, "readyReplicas"));
+    s["readyReplicas"] = json!(status_sum(all.clone(), "readyReplicas"));
     s["availableReplicas"] = json!(available);
     s["unavailableReplicas"] = json!((total - available).max(0));
     s["terminatingReplicas"] = json!(status_sum(all, "terminatingReplicas"));

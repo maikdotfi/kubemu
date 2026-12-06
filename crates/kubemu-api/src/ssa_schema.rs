@@ -172,7 +172,10 @@ fn map_rel(s: Schema) -> Relationship {
 }
 
 fn is_raw_extension(s: Schema) -> bool {
-    let raw = Schema::definition(RAW_EXTENSION).map(Schema::id);
+    // Looked up once: every typed node visit asks (issue #49).
+    static RAW: std::sync::OnceLock<Option<kubemu_api_types::SchemaId>> =
+        std::sync::OnceLock::new();
+    let raw = *RAW.get_or_init(|| Schema::definition(RAW_EXTENSION).map(Schema::id));
     let mut id = s.id();
     loop {
         if Some(id) == raw {
