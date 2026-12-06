@@ -2,7 +2,18 @@
 
 > **kubemu** (pronounced *kube emu*) is a single Rust binary that emulates enough of Kubernetes to deploy and test real workloads (app, database, ingress, operators) across multiple clusters, in CI or locally. It uses a fraction of the resources of kind/k3s, and seeded fault injection is a first-class feature.
 
-> **Status: M0–M4 are done. M4 (snapshots and faults): snapshots and forks ([ADR 0033](docs/adr/0033-snapshots-and-forks.md)) and seeded fault schedules at the API server, watches, Service proxy, ingress, DNS and pods ([ADR 0034](docs/adr/0034-fault-schedules.md)) work, and `kubemu report` joins a test runner's JUnit with each fork's faults, shown by an example godog suite with chaos in CI ([ADR 0035](docs/adr/0035-test-reports-and-bdd-suite.md)), and a fork of a reference-app-sized cluster is gated at the 50 ms budget (`testing/bench`). Fault-schedule gaps, such as headless-Service and pod-IP traffic, are tracked in #48.** The reference chart (PostgREST, Postgres with a PVC, an Ingress) installs with Helm 4's defaults under `kubemu up --executor real` and serves traffic through its Ingress in CI, within the §4.4 budgets. Operators work (M3, T2): server-side apply, CRDs with CEL rules, in-cluster API access and admission webhooks carry cert-manager and CloudNativePG through install, use and clean removal in CI, within their budgets. Turso is M5, then multi-cluster with T3 is M6. Known gaps are [GitHub issues labelled `known-gap`](https://github.com/maikdotfi/kubemu/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-gap).
+> **Status: M0–M4 are done.** Real workloads (M2), operators such as cert-manager and CloudNativePG (M3), and snapshots, forks and seeded fault injection (M4) work and are checked in CI. Turso is M5, then multi-cluster with T3 is M6. Known gaps are [GitHub issues labelled `known-gap`](https://github.com/maikdotfi/kubemu/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-gap).
+
+**Kubernetes API supported today** (Kubernetes v1 APIs; details in §5):
+- **API machinery:** discovery, OpenAPI v2/v3, CRUD, list/watch with resourceVersions, bookmarks and watch-list, label and field selectors, strategic merge / JSON merge / JSON patch, server-side apply with managed fields, finalizers, ownerReferences and garbage collection, `kubectl` table output, protobuf request bodies.
+- **Core:** Namespace, Pod (logs, exec, attach, port-forward, eviction, probes, init containers), Service (ClusterIP, NodePort, headless), Endpoints and EndpointSlice, ConfigMap, Secret, ServiceAccount (tokens and in-cluster API access), Event, Node (logical).
+- **Workloads:** Deployment, ReplicaSet, StatefulSet, DaemonSet, Job, CronJob, ControllerRevision, with `scale` subresources.
+- **Networking:** Ingress and IngressClass, served by a built-in ingress with TLS from Secrets; cluster DNS.
+- **Storage:** PersistentVolumeClaim, PersistentVolume and a default StorageClass, backed by directories.
+- **Extensions:** CRDs (structural schemas, validation including CEL, defaulting, status subresource), validating and mutating admission webhooks, APIService (stored, not aggregated).
+- **Coordination and policy:** Lease, PodDisruptionBudget.
+- **Auth:** RBAC objects are stored but not enforced; TokenReview and access reviews answer, allowing everything.
+- **Not yet:** RBAC enforcement, NetworkPolicy, HPA, Gateway API, conversion webhooks, API aggregation.
 
 **Using it:** [`docs/quickstart.md`](docs/quickstart.md) goes from nothing to `curl`ing a web app through an Ingress.
 
@@ -146,7 +157,7 @@ Design: a **synchronous deterministic core plus a tokio shell**, modelled on Tur
 |---|---|
 | Idle empty cluster, control-plane RSS | < 20 MB |
 | Empty cluster ready | < 100 ms |
-| Fork from snapshot | < 50 ms for a reference-app-sized snapshot (two pods, 10k objects): 17.8 ms in CI, 32 ms on a 2-vCPU orb (M4, `snapshot_fork_ms`). On 2026-12-05 the project owner approved gating only the reference-app size. Forks of clusters with many pods have their own target: 100 pods < 2 s, measured ~1.47 s on the orb (#49) |
+| Fork from snapshot | < 50 ms for a reference-app-sized snapshot (two pods, 10k objects); 100 pods < 2 s (#49) |
 | `helm install` reference app (app + Postgres + ingress) to Ready, warm image cache | < 10 s (raised from 3 s at M2, most of it Postgres's `initdb`) |
 | 10 clusters with the reference app on a 4 vCPU / 8 GB runner | Stable, no OOM |
 | cert-manager: `helm install` to its webhook answering, then a Certificate issued, warm image cache | < 30 s, then < 5 s (set at M3's exit, about 3× the measurement) |
@@ -267,11 +278,10 @@ Every failure found anywhere (DST, fuzzing, corpus) becomes a permanent regressi
 
 ## 12. Milestones
 
-M0 (skeleton), M1 (API core, T0), M2 (real workloads, T1) and M3 (operators, T2; ADRs 0025–0031) are done.
+M0 (skeleton), M1 (API core, T0), M2 (real workloads, T1), M3 (operators, T2; ADRs 0025–0031) and M4 (snapshots, forks and seeded fault schedules with replay and test reports, L1; ADRs 0032–0035) are done.
 
 | Milestone | Scope | Exit criteria |
 |---|---|---|
-| **M4: Snapshots + faults (L1)** | Snapshot/fork, `FaultSchedule`, all injection points, replay, reports | Scenario fork < budget; fault replay identical across runs; example BDD suite with chaos |
 | **M5: Turso** | Turso Postgres + SQLite, `Database` CRD, image substitution, its fault injection point | Reference app on Turso |
 | **M6: Multi-cluster + T3** | Cross-cluster networking/partitions, RBAC, NetworkPolicy, StorageClass | Multi-cluster failover example; RBAC conformance subset |
 | **M7: Public alpha** | Docs, GitHub Action, helpers, published compatibility dashboard | External users run it in CI |
@@ -296,7 +306,7 @@ Deliberate deferrals and emulation gaps are tracked as GitHub issues labelled [`
 ---
 
 ## 14. Open ADRs
-ADRs live in [`docs/adr/`](docs/adr/); the accepted ones there cover M0–M3. These aren't written yet and need sign-off before their milestone starts.
+ADRs live in [`docs/adr/`](docs/adr/); the accepted ones there cover M0–M4. These aren't written yet and need sign-off before their milestone starts.
 
 | # | Decision | Status | Needed by |
 |---|---|---|---|
