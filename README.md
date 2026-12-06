@@ -2,7 +2,7 @@
 
 > **kubemu** (pronounced *kube emu*) is a single Rust binary that emulates enough of Kubernetes to deploy and test real workloads (app, database, ingress, operators) across multiple clusters, in CI or locally. It uses a fraction of the resources of kind/k3s, and seeded fault injection is a first-class feature.
 
-> **Status: M0–M4 are done.** Real workloads (M2), operators such as cert-manager and CloudNativePG (M3), and snapshots, forks and seeded fault injection (M4) work and are checked in CI. T3 (§5) is M5: RBAC is enforced and passes its exit criterion, upstream's `[sig-auth]` conformance tests minus a skip list ([`testing/conformance`](testing/conformance/README.md)); NetworkPolicy ([ADR 0037](docs/adr/0037-network-policy.md)) is in progress: served and validated, not yet enforced. Dynamic provisioning and HPA come after it. Gateway API may not ship in kubemu itself: it is large, and serving it through an existing implementation run as a dependency is being weighed against building it in. Multi-cluster is M6. Turso for Postgres is postponed to the distant future ([ADR 0006](docs/adr/0006-turso-boundary.md), #51). Known gaps are [GitHub issues labelled `known-gap`](https://github.com/maikdotfi/kubemu/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-gap).
+> **Status: M0–M4 are done.** Real workloads (M2), operators such as cert-manager and CloudNativePG (M3), and snapshots, forks and seeded fault injection (M4) work and are checked in CI. T3 (§5) is M5: RBAC is enforced and passes its exit criterion, upstream's `[sig-auth]` conformance tests minus a skip list ([`testing/conformance`](testing/conformance/README.md)); NetworkPolicy ([ADR 0037](docs/adr/0037-network-policy.md)) is in progress: enforced on connections through Services and on cluster DNS, not yet on pod-to-pod connections by IP. Dynamic provisioning and HPA come after it. Gateway API may not ship in kubemu itself: it is large, and serving it through an existing implementation run as a dependency is being weighed against building it in. Multi-cluster is M6. Turso for Postgres is postponed to the distant future ([ADR 0006](docs/adr/0006-turso-boundary.md), #51). Known gaps are [GitHub issues labelled `known-gap`](https://github.com/maikdotfi/kubemu/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-gap).
 
 **Kubernetes API supported today** (Kubernetes v1 APIs; details in §5):
 - **API machinery:** discovery, OpenAPI v2/v3, CRUD, list/watch with resourceVersions, bookmarks and watch-list, label and field selectors, strategic merge / JSON merge / JSON patch, server-side apply with managed fields, finalizers, ownerReferences and garbage collection, `kubectl` table output, protobuf request bodies.
@@ -13,7 +13,7 @@
 - **Extensions:** CRDs (structural schemas, validation including CEL, defaulting, status subresource), validating and mutating admission webhooks, APIService (stored, not aggregated).
 - **Coordination and policy:** Lease, PodDisruptionBudget.
 - **Auth:** RBAC enforced on every request, with upstream's escalation checks ([ADR 0036](docs/adr/0036-rbac-enforcement.md)); impersonation (`kubectl --as`, `--as-group`) with v1.37's constrained modes; requests without credentials and the kubeconfig's token are cluster-admin; TokenReview and access reviews answer for real; ServiceAccount issuer discovery (`/.well-known/openid-configuration`, `/openid/v1/jwks`); `kubemu up --authorization allow-all` turns RBAC off.
-- **Not yet:** NetworkPolicy enforcement (policies are served and validated but let all traffic through, ADR 0037), HPA, Gateway API (undecided, see Status), `certificates.k8s.io` (CSRs, ClusterTrustBundles), conversion webhooks, API aggregation.
+- **Not yet:** NetworkPolicy on connections that bypass the Service proxy (pod to pod by IP, pod egress out of the cluster; Services and DNS are enforced, ADR 0037), HPA, Gateway API (undecided, see Status), `certificates.k8s.io` (CSRs, ClusterTrustBundles), conversion webhooks, API aggregation.
 
 **Using it:** [`docs/quickstart.md`](docs/quickstart.md) goes from nothing to `curl`ing a web app through an Ingress.
 
@@ -270,7 +270,7 @@ M0 (skeleton), M1 (API core, T0), M2 (real workloads, T1), M3 (operators, T2; AD
 
 | Milestone | Scope | Exit criteria |
 |---|---|---|
-| **M5: T3** | RBAC enforcement (done), NetworkPolicy (served; enforcement in progress), StorageClass/PV dynamic provisioning, HPA, Gateway API (§5; may ship through a dependency or be dropped) | RBAC conformance subset: `[sig-auth]` conformance passes in CI, minus `certificates.k8s.io` (`mise run conformance-auth`) |
+| **M5: T3** | RBAC enforcement (done), NetworkPolicy (Services and DNS enforced; the kernel path for pod-to-pod is next), StorageClass/PV dynamic provisioning, HPA, Gateway API (§5; may ship through a dependency or be dropped) | RBAC conformance subset: `[sig-auth]` conformance passes in CI, minus `certificates.k8s.io` (`mise run conformance-auth`) |
 | **M6: Multi-cluster** | Cross-cluster networking, per-cluster CIDRs and DNS domains, partitions between clusters as faults (§6) | Multi-cluster failover example |
 | **M7: Public alpha** | Docs, GitHub Action, helpers, published compatibility dashboard | External users run it in CI |
 | **Research tracks** | L2 workload determinism, lazy pulling, object-storage-backed snapshots and volumes | Spikes with ADRs |

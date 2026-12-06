@@ -131,6 +131,9 @@ jobs:
           (cd testing/informer-go && CGO_ENABLED=0 go build -o ../../target/incluster ./incluster)
           mkdir -p target/compat
           sudo -E COMPAT_RESULTS="$PWD/target/compat/real-pods.txt" KUBECTL="$(mise which kubectl)" scripts/real-pod-check.sh
+      # NetworkPolicy (ADR 0037) through the Service proxy and cluster DNS.
+      - name: network policies
+        run: sudo -E KUBECTL="$(mise which kubectl)" scripts/netpol-check.sh
       # M5's exit criterion (ADR 0036, E1): upstream's [sig-auth]
       # [Conformance] tests minus testing/conformance/sig-auth.skip.
       - name: sig-auth conformance

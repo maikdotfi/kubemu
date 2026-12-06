@@ -45,6 +45,8 @@ pub struct Host {
     pub seed: u64,
     /// The `Api` the clusters share, through the first cluster's handle.
     pub api: Arc<Shared>,
+    /// Whether NetworkPolicies are enforced (`--network-policy`, ADR 0037).
+    pub network_policy: bool,
     state: Mutex<State>,
     /// Each cluster's open `faults.jsonl`.
     fault_logs: Arc<Mutex<BTreeMap<String, FaultLog>>>,
@@ -171,6 +173,7 @@ impl Host {
         zygote: Option<kubemu_env_real::zygote::Zygote>,
         seed: u64,
         api: Arc<Shared>,
+        network_policy: bool,
     ) -> Arc<Self> {
         let fault_logs: Arc<Mutex<BTreeMap<String, FaultLog>>> = Arc::default();
         let (logs, dir) = (Arc::clone(&fault_logs), state_dir.clone());
@@ -210,6 +213,7 @@ impl Host {
             zygote: zygote.map(Mutex::new),
             seed,
             api,
+            network_policy,
             state: Mutex::default(),
             fault_logs,
         });
@@ -481,6 +485,7 @@ impl Host {
                 env.clone(),
                 &n,
                 s.from.is_none(),
+                self.network_policy,
                 faults.clone(),
                 rt,
             )?);

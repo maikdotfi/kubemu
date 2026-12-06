@@ -9,6 +9,14 @@
 //! accepted connection, by Service and port, and DNS once per query, by
 //! name and type, and carries the answer out here.
 //!
+//! NetworkPolicy (ADR 0037): the proxy asks `kubemu_net::policy` once per
+//! accepted connection, about the client and the backend it picked; a
+//! denied connection is held without data for the connect timeout, then
+//! closed (on kind the SYN is dropped and the client times out). DNS asks
+//! once per query, as egress to the virtual `kube-system/kube-dns` pod; a
+//! denied query gets no answer. Not yet: connections that do not cross
+//! the proxy or DNS (pod to pod by IP, pod egress out of the cluster).
+//!
 //! A cluster's bridge (`kmu0`), gateway, Service addresses, DNS, the API
 //! server's pod listener and the host ends of pod veths live in its own
 //! network namespace, pinned at `/run/kubemu/netns/<pid>-<cluster>`, so
@@ -33,7 +41,7 @@ use std::path::Path;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use kubemu_controllers::network::Dataplane;
+use kubemu_controllers::network::{Dataplane, Objects};
 use kubemu_env::Env;
 use kubemu_env_real::fs;
 use kubemu_env_real::linux::{self, NetNs};
@@ -41,6 +49,7 @@ use kubemu_env_real::net::Dialer;
 use kubemu_env_real::netlink::{self, Rtnl};
 use kubemu_faults::{Direction, Fault, Faults};
 use kubemu_net::dns::{self, Answer};
+use kubemu_net::policy::{self, Conn, Protocol, Verdict};
 use kubemu_net::proxy::{Listener, Plan, Route};
 use kubemu_net::{Cidr, ClusterNetwork, links};
 use serde_json::Value;
@@ -216,8 +225,50 @@ pub fn setup(cluster: ClusterNetwork, name: &str, n: u64, domain: &str) -> Resul
 #[derive(Debug, Default)]
 struct Snapshot {
     plan: Plan,
-    services: Vec<Value>,
-    slices: Vec<Value>,
+    objects: Objects,
+}
+
+impl Snapshot {
+    /// The NetworkPolicy decision for `decide` over this snapshot, with
+    /// the cluster's gateway as the node.
+    fn decide(
+        &self,
+        gateway: Ipv4Addr,
+        decide: impl FnOnce(&policy::View<'_>) -> Verdict,
+    ) -> Verdict {
+        let o = &self.objects;
+        fn refs(v: &[Value]) -> Vec<&Value> {
+            v.iter().collect()
+        }
+        let (pods, nss, nps) = (refs(&o.pods), refs(&o.namespaces), refs(&o.policies));
+        decide(&policy::View::new(gateway, &pods, &nss, &nps))
+    }
+}
+
+/// Whether and how NetworkPolicies are enforced, for the proxy and DNS.
+#[derive(Clone, Copy, Debug)]
+struct Policy {
+    enforce: bool,
+    gateway: Ipv4Addr,
+}
+
+impl Policy {
+    /// Whether `snap`'s policies allow what `decide` asks; logs denials.
+    fn allows(
+        &self,
+        snap: &Snapshot,
+        what: impl FnOnce() -> String,
+        decide: impl FnOnce(&policy::View<'_>) -> Verdict,
+    ) -> bool {
+        if !self.enforce {
+            return true;
+        }
+        let v = snap.decide(self.gateway, decide);
+        if !v.allowed {
+            eprintln!("kubemu: NetworkPolicy {v}: {}", what());
+        }
+        v.allowed
+    }
 }
 
 /// The [`Dataplane`] of `kubemu up --executor real`: hands each plan to
@@ -228,11 +279,10 @@ pub struct Proxy {
 }
 
 impl Dataplane for Proxy {
-    fn apply(&mut self, plan: &Plan, services: Vec<Value>, slices: Vec<Value>) {
+    fn apply(&mut self, plan: &Plan, objects: Objects) {
         self.tx.send_replace(Arc::new(Snapshot {
             plan: plan.clone(),
-            services,
-            slices,
+            objects,
         }));
     }
 }
@@ -240,10 +290,12 @@ impl Dataplane for Proxy {
 /// Starts cluster DNS on `gateway:53` and the proxy task on `rt`, both in
 /// the cluster's namespace; NodePorts on the host if `node_ports`. Both
 /// stop when the [`Proxy`] drops. `faults` are the cluster's (ADR 0034).
+/// `network_policy`: whether they enforce NetworkPolicies (ADR 0037).
 pub fn start(
     env: Env,
     net: &Network,
     node_ports: bool,
+    network_policy: bool,
     faults: Faults,
     rt: &Handle,
 ) -> Result<Proxy, String> {
@@ -261,18 +313,25 @@ pub fn start(
         .map_err(|e| format!("netlink: {e}"))?;
     let (tx, rx) = watch::channel(Arc::new(Snapshot::default()));
     let upstreams = dns::nameservers(&net.host_resolv);
+    let policy = Policy {
+        enforce: network_policy,
+        gateway: net.gateway,
+    };
     rt.spawn(serve_dns(
         Arc::new(sock),
         rx.clone(),
         net.domain.clone(),
         upstreams,
         faults.clone(),
+        policy,
     ));
     rt.spawn(run_proxy(
         Ctx {
             env,
             ns: Arc::clone(&net.ns),
             faults,
+            policy,
+            snap: rx.clone(),
         },
         rtnl,
         net.bridge_index,
@@ -290,6 +349,9 @@ struct Ctx {
     env: Env,
     ns: Arc<NetNs>,
     faults: Faults,
+    policy: Policy,
+    /// The latest objects, for NetworkPolicy decisions.
+    snap: watch::Receiver<Arc<Snapshot>>,
 }
 
 async fn run_proxy(
@@ -364,19 +426,43 @@ const STALL: Duration = Duration::from_secs(600);
 
 async fn serve_tcp(sock: tokio::net::TcpListener, route: Backends, ctx: Ctx) {
     loop {
-        let Ok((client, _)) = sock.accept().await else {
+        let Ok((client, from)) = sock.accept().await else {
             tokio::time::sleep(Duration::from_millis(100)).await;
             continue;
         };
-        let (backend, fault) = {
+        let (backend, fault, service) = {
             let r = route.read().expect("routes poisoned");
             let fault = ctx.faults.on_connection(&r.name, r.port);
             (
                 kubemu_net::proxy::pick(&r.backends, ctx.env.rng.as_ref()),
                 fault,
+                r.service.clone(),
             )
         };
-        tokio::spawn(proxy_conn(client, backend, fault, Arc::clone(&ctx.ns)));
+        // ADR 0037 B1: the backend is picked first, as kube-proxy's DNAT,
+        // then the client to that backend is decided.
+        let denied = match (backend, from) {
+            (Some(b), SocketAddr::V4(from)) => !ctx.policy.allows(
+                &ctx.snap.borrow(),
+                || format!("{from} -> {b} (Service {service})"),
+                |v| {
+                    v.decide(&Conn {
+                        src: *from.ip(),
+                        dst: *b.ip(),
+                        protocol: Protocol::Tcp,
+                        port: b.port(),
+                    })
+                },
+            ),
+            _ => false,
+        };
+        tokio::spawn(proxy_conn(
+            client,
+            backend,
+            fault,
+            denied,
+            Arc::clone(&ctx.ns),
+        ));
     }
 }
 
@@ -389,17 +475,20 @@ async fn proxy_conn(
     mut client: tokio::net::TcpStream,
     backend: Option<SocketAddrV4>,
     fault: Option<Fault>,
+    denied: bool,
     ns: Arc<NetNs>,
 ) {
+    if denied {
+        // A NetworkPolicy dropped it: no data, then closed after the
+        // time a connect to the backend would have waited.
+        let _ = tokio::time::timeout(CONNECT_TIMEOUT, discard(&mut client)).await;
+        return;
+    }
     let mut budget = None;
     match fault {
         Some(Fault::Refuse) => return reset(&client),
         Some(Fault::Stall) => {
-            let mut buf = [0u8; 4096];
-            let _ = tokio::time::timeout(STALL, async {
-                while matches!(tokio::io::AsyncReadExt::read(&mut client, &mut buf).await, Ok(n) if n > 0) {}
-            })
-            .await;
+            let _ = tokio::time::timeout(STALL, discard(&mut client)).await;
             return;
         }
         Some(Fault::Latency { delay }) => tokio::time::sleep(delay).await,
@@ -430,6 +519,12 @@ async fn proxy_conn(
             }
         }
     }
+}
+
+/// Reads and drops what `client` sends until it closes.
+async fn discard(client: &mut tokio::net::TcpStream) {
+    let mut buf = [0u8; 4096];
+    while matches!(tokio::io::AsyncReadExt::read(client, &mut buf).await, Ok(n) if n > 0) {}
 }
 
 /// Copies both ways until both sides are done, or until `after` bytes
@@ -501,6 +596,7 @@ async fn serve_dns(
     domain: String,
     upstreams: Vec<Ipv4Addr>,
     faults: Faults,
+    policy: Policy,
 ) {
     let mut buf = vec![0u8; 4096];
     let mut gone = rx.clone();
@@ -517,6 +613,17 @@ async fn serve_dns(
             },
         };
         let query = buf[..n].to_vec();
+        // ADR 0037 C1: a query the pod's egress (or kube-system's
+        // ingress) does not allow gets no answer, as a dropped packet.
+        if let SocketAddr::V4(src) = from
+            && !policy.allows(
+                &rx.borrow(),
+                || format!("DNS query from {src}"),
+                |v| v.decide_dns(*src.ip(), Protocol::Udp),
+            )
+        {
+            continue;
+        }
         let fault = dns::question(&query).and_then(|(name, t)| faults.on_dns(&name, &t));
         let mut delay = None;
         match fault {
@@ -532,8 +639,8 @@ async fn serve_dns(
         }
         let answer = {
             let snap = rx.borrow();
-            let s: Vec<&Value> = snap.services.iter().collect();
-            let sl: Vec<&Value> = snap.slices.iter().collect();
+            let s: Vec<&Value> = snap.objects.services.iter().collect();
+            let sl: Vec<&Value> = snap.objects.slices.iter().collect();
             dns::answer(&query, &domain, &s, &sl)
         };
         let sock = Arc::clone(&sock);

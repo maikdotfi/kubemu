@@ -1,7 +1,8 @@
 //! The Service data plane's controller (ADR 0003): from the stored
 //! Services and EndpointSlices it computes what the userspace proxy
 //! serves ([`kubemu_net::proxy::plan`]) and hands that, with the objects
-//! cluster DNS answers from, to a [`Dataplane`]. The shell
+//! cluster DNS answers from and those NetworkPolicy decisions are made
+//! from (ADR 0037), to a [`Dataplane`]. The shell
 //! (`kubemu-runtime`) binds the listeners and answers queries; every
 //! decision is made here or in `kubemu-net`.
 //!
@@ -14,11 +15,23 @@ use serde_json::Value;
 
 use crate::{Action, Controller, View, res};
 
+/// The objects the proxy and DNS act on.
+#[derive(Debug, Default)]
+pub struct Objects {
+    /// What the plan came from, and what DNS answers from.
+    pub services: Vec<Value>,
+    pub slices: Vec<Value>,
+    /// What NetworkPolicy decisions are made from
+    /// (`kubemu_net::policy::View`).
+    pub pods: Vec<Value>,
+    pub namespaces: Vec<Value>,
+    pub policies: Vec<Value>,
+}
+
 /// What carries the plan out.
 pub trait Dataplane: Send + std::fmt::Debug {
-    /// The new plan, with the Services and EndpointSlices it came from
-    /// (for DNS). Called only when one of them changed.
-    fn apply(&mut self, plan: &Plan, services: Vec<Value>, slices: Vec<Value>);
+    /// The new plan and the objects. Called only when one of them changed.
+    fn apply(&mut self, plan: &Plan, objects: Objects);
 }
 
 #[derive(Debug)]
@@ -67,15 +80,27 @@ impl Controller for ServiceProxyController {
     fn reconcile(&mut self, view: View<'_>, _now: MonoTime) -> Vec<Action> {
         let services = view.list(res("", "services"), None);
         let slices = view.list(res("discovery.k8s.io", "endpointslices"), None);
-        let seen: Vec<(String, String)> = versions(&services).chain(versions(&slices)).collect();
+        let pods = view.list(res("", "pods"), None);
+        let namespaces = view.list(res("", "namespaces"), None);
+        let policies = view.list(res("networking.k8s.io", "networkpolicies"), None);
+        let seen: Vec<(String, String)> = [&services, &slices, &pods, &namespaces, &policies]
+            .into_iter()
+            .flat_map(|objs| versions(objs))
+            .collect();
         if self.seen.as_ref() == Some(&seen) {
             return Vec::new();
         }
         let plan = proxy::plan(&services, &slices);
+        let owned = |objs: &[&Value]| objs.iter().copied().cloned().collect();
         self.dataplane.apply(
             &plan,
-            services.iter().copied().cloned().collect(),
-            slices.into_iter().cloned().collect(),
+            Objects {
+                services: owned(&services),
+                slices: owned(&slices),
+                pods: owned(&pods),
+                namespaces: owned(&namespaces),
+                policies: owned(&policies),
+            },
         );
         self.seen = Some(seen);
         let Some(why) = &self.no_node_ports else {
@@ -115,7 +140,7 @@ mod tests {
     #[derive(Debug, Default)]
     struct Recorder(Arc<Mutex<Vec<Plan>>>);
     impl Dataplane for Recorder {
-        fn apply(&mut self, plan: &Plan, _: Vec<Value>, _: Vec<Value>) {
+        fn apply(&mut self, plan: &Plan, _: Objects) {
             self.0.lock().unwrap().push(plan.clone());
         }
     }
