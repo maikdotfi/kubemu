@@ -1290,6 +1290,91 @@ fn impersonation() {
     );
 }
 
+/// A PUT or an apply that creates needs `create` as well as `update` or
+/// `patch` (ADR 0036, upstream's `withAuthorization`): checked after
+/// validation, by the object's group, resource and URL name.
+#[test]
+fn rbac_create_on_update_needs_create() {
+    let mut t = T::new();
+    let ns = "/api/v1/namespaces/default";
+    assert_eq!(
+        t.post(
+            &format!("{ns}/serviceaccounts"),
+            json!({"metadata": {"name": "sa"}})
+        )
+        .0,
+        201
+    );
+    let (_, v) = t.post(
+        &format!("{ns}/serviceaccounts/sa/token"),
+        json!({"spec": {}}),
+    );
+    let auth = format!("Bearer {}", v["status"]["token"].as_str().unwrap());
+    let rbac = "/apis/rbac.authorization.k8s.io/v1/namespaces/default";
+    let grant = |t: &mut T, verbs: Value| {
+        let role = json!({"metadata": {"name": "r"}, "rules": [
+            {"apiGroups": ["coordination.k8s.io"], "resources": ["leases"], "verbs": verbs.clone()},
+            {"apiGroups": [""], "resources": ["configmaps"], "verbs": verbs}]});
+        let (s, v) = t.put(&format!("{rbac}/roles/r"), role);
+        assert!(s == 200 || s == 201, "{v}");
+    };
+    grant(&mut t, json!(["get", "update", "patch"]));
+    let (s, v) = t.post(
+        &format!("{rbac}/rolebindings"),
+        json!({"metadata": {"name": "b"}, "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "r"},
+               "subjects": [{"kind": "ServiceAccount", "name": "sa"}]}),
+    );
+    assert_eq!(s, 201, "{v}");
+    let leases = "/apis/coordination.k8s.io/v1/namespaces/default/leases";
+    let lease =
+        json!({"apiVersion": "coordination.k8s.io/v1", "kind": "Lease", "metadata": {"name": "l"}});
+    let put = |t: &mut T, body: &Value| {
+        t.req(
+            HttpRequest::new("PUT", &format!("{leases}/l"))
+                .json(body)
+                .with_authorization(&auth),
+        )
+    };
+    let apply = |t: &mut T| {
+        t.req(
+            HttpRequest::new("PATCH", &format!("{ns}/configmaps/cm?fieldManager=m"))
+                .json(&json!({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "cm"}}))
+                .with_content_type("application/apply-patch+yaml")
+                .with_authorization(&auth),
+        )
+    };
+
+    // Validation answers first, as upstream checks after BeforeCreate.
+    let mut bad = lease.clone();
+    bad["spec"] = json!({"leaseDurationSeconds": -1});
+    assert_eq!(put(&mut t, &bad).0, 422);
+    let (s, v) = put(&mut t, &lease);
+    assert_eq!(s, 403, "{v}");
+    assert_eq!(
+        v["message"],
+        "leases.coordination.k8s.io \"l\" is forbidden: "
+    );
+    assert_eq!(
+        v["details"],
+        json!({"name": "l", "group": "coordination.k8s.io", "kind": "leases"})
+    );
+    let (s, v) = apply(&mut t);
+    assert_eq!(s, 403, "{v}");
+    assert_eq!(v["message"], "configmaps \"cm\" is forbidden: ");
+    assert_eq!(t.get(&format!("{leases}/l")).0, 404);
+    assert_eq!(t.get(&format!("{ns}/configmaps/cm")).0, 404);
+
+    // With `create` both create; updating what exists needs no `create`.
+    grant(&mut t, json!(["get", "update", "patch", "create"]));
+    assert_eq!(put(&mut t, &lease).0, 201);
+    assert_eq!(apply(&mut t).0, 201);
+    grant(&mut t, json!(["get", "update", "patch"]));
+    let (_, mut l) = t.get(&format!("{leases}/l"));
+    l["spec"] = json!({"holderIdentity": "me"});
+    assert_eq!(put(&mut t, &l).0, 200);
+    assert_eq!(apply(&mut t).0, 200);
+}
+
 /// RBAC's escalation checks (ADR 0036): a ServiceAccount allowed to write
 /// Roles and bindings may grant only what it holds, unless it may
 /// `escalate` or `bind`.

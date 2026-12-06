@@ -654,6 +654,30 @@ impl Api {
             }
             self.validate(ctx, &obj, None, None)?;
             strategy::canonicalize(r, &mut obj);
+            // A create with the name in its URL is a PUT or an apply that
+            // found nothing; the request was authorized for `update` or
+            // `patch`, so it needs `create` too (upstream's
+            // `withAuthorization`, ADR 0036), after validation and before
+            // validating admission.
+            if let Some(url_name) = &ctx.name {
+                let attrs = crate::authz::Attributes {
+                    verb: "create".to_owned(),
+                    resource: Some(crate::authz::ResourceAttributes {
+                        namespace: ctx.namespace.clone().unwrap_or_default(),
+                        group: r.group.to_owned(),
+                        resource: r.plural.to_owned(),
+                        subresource: String::new(),
+                        name: url_name.clone(),
+                    }),
+                    path: String::new(),
+                };
+                let d = self.authorize(ctx.cluster, &ctx.user, &attrs)?;
+                if !d.allowed {
+                    return Err(crate::authz::forbidden(
+                        r.group, r.plural, url_name, &d.reason,
+                    ));
+                }
+            }
         }
         let a = answers.take().unwrap_or_default();
         if let Some(calls) = self.validate_hooks(ctx, &mut adm, &op, &obj, &mut warnings, a)? {
