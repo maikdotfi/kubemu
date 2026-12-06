@@ -2,7 +2,7 @@
 
 > **kubemu** (pronounced *kube emu*) is a single Rust binary that emulates enough of Kubernetes to deploy and test real workloads (app, database, ingress, operators) across multiple clusters, in CI or locally. It uses a fraction of the resources of kind/k3s, and seeded fault injection is a first-class feature.
 
-> **Status: M0–M4 are done.** Real workloads (M2), operators such as cert-manager and CloudNativePG (M3), and snapshots, forks and seeded fault injection (M4) work and are checked in CI. Turso is M5, then multi-cluster with T3 is M6. Known gaps are [GitHub issues labelled `known-gap`](https://github.com/maikdotfi/kubemu/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-gap).
+> **Status: M0–M4 are done.** Real workloads (M2), operators such as cert-manager and CloudNativePG (M3), and snapshots, forks and seeded fault injection (M4) work and are checked in CI. T3 (RBAC, NetworkPolicy, StorageClass and the rest of §5) is M5, then multi-cluster is M6. Turso for Postgres is postponed to the distant future ([ADR 0006](docs/adr/0006-turso-boundary.md), #51). Known gaps are [GitHub issues labelled `known-gap`](https://github.com/maikdotfi/kubemu/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-gap).
 
 **Kubernetes API supported today** (Kubernetes v1 APIs; details in §5):
 - **API machinery:** discovery, OpenAPI v2/v3, CRUD, list/watch with resourceVersions, bookmarks and watch-list, label and field selectors, strategic merge / JSON merge / JSON patch, server-side apply with managed fields, finalizers, ownerReferences and garbage collection, `kubectl` table output, protobuf request bodies.
@@ -43,7 +43,7 @@ Design decisions go in [`docs/adr/`](docs/adr/).
 - Run real `kubectl apply` / `helm install` payloads against one or more emulated clusters, then run high-level tests (BDD or anything else) against them.
 - Use far fewer resources than kind/k3s. Many clusters per CI runner should be normal.
 - Make determinism and fault injection *possible everywhere*: fully deterministic for kubemu's own logic, seeded and replayable for faults hitting workloads.
-- Provide Postgres and SQLite out of the box via Turso, running in-process.
+- Run real databases as ordinary workloads: Postgres from its image, SQLite as a file on a PVC (§7).
 - Snapshot and fork whole clusters, so every test scenario can start from a known state in milliseconds.
 
 **Non-goals (explicit, written in the README)**
@@ -63,7 +63,7 @@ Design decisions go in [`docs/adr/`](docs/adr/).
 3. **Faults are data.** Every fault is a typed, serializable event in a seeded schedule. The same seed and inputs produce the same fault schedule.
 4. **Compatibility is proven against oracles.** Wherever possible we compare against real Kubernetes Go code or a real apiserver instead of guessing at semantics.
 5. **Efficiency is measured on every merge.** Resource budgets are CI gates. A regression fails the build.
-6. **Fidelity is opt-out, never silently degraded.** Wherever kubemu substitutes or emulates something (Turso for Postgres, ignored limits), it says so loudly in logs, events and test reports.
+6. **Fidelity is opt-out, never silently degraded.** Wherever kubemu substitutes or emulates something (ignored limits, unenforced RBAC until M5), it says so loudly in logs, events and test reports.
 
 ---
 
@@ -71,7 +71,7 @@ Design decisions go in [`docs/adr/`](docs/adr/).
 
 ### 2.1 Process model
 - **Zygote first.** At startup, before any async runtime or thread exists, the main binary forks a single-threaded zygote. Every later fork (node workers, pod init helpers) comes from the zygote, never from the multi-threaded main process.
-- **Main process.** Hosts the API server, store, controllers, scheduler, service proxy, DNS, ingress and the Turso engines.
+- **Main process.** Hosts the API server, store, controllers, scheduler, service proxy, DNS, and ingress.
 - **Pod processes.** Created through the `WorkloadExecutor` trait (see 4.1).
 - **Node workers are optional.** Start with nodes as purely logical objects. Add per-node worker processes only if fault isolation needs them (for example, "kill node" means killing a worker and its pods).
 
@@ -85,7 +85,6 @@ Design decisions go in [`docs/adr/`](docs/adr/).
 | **Pod runtime** | Image fetch, rootfs assembly, namespaces, process lifecycle, probes, restart policy, logs |
 | **Network** | Pod IPs, Service VIPs, userspace service proxy, cluster DNS, NetworkPolicy (later) |
 | **Ingress** | Built-in Ingress controller and proxy (Gateway API later) |
-| **Data** | Turso engines: Postgres wire frontend, SQLite files, snapshots |
 | **Fault engine** | Seeded fault schedules applied across API, network, process, clock and DNS |
 | **Snapshot engine** | Snapshot and fork of store state, databases and volumes |
 | **Control API** | kubemu's own API (CRDs plus CLI) for clusters, snapshots, faults and reports |
@@ -98,7 +97,7 @@ Design decisions go in [`docs/adr/`](docs/adr/).
 Design: a **synchronous deterministic core plus a tokio shell**, modelled on Turso ([ADR 0001](docs/adr/0001-sim-executor.md)).
 - **Core** crates (store, patch, controllers, scheduler, faults, snapshot) are plain synchronous state machines. They have no async runtime, take time and randomness only through `Env` (`Clock`, `Rng`), and return actions for a driver to carry out.
 - **Shell** crates (API server HTTP layer, proxies, DNS, pod runtime, images, data) run on **tokio**. They stay thin: parse, call the core, carry out its actions.
-- Narrow effect traits (files, a Turso `IO` adapter, ...) are added to `Env` only when a core crate needs them. There is no `Tasks`/executor trait.
+- Narrow effect traits (files, ...) are added to `Env` only when a core crate needs them. There is no `Tasks`/executor trait.
 - **Sim mode** is the DST harness driving the core directly: a seeded loop picks which actor steps next, which faults fire and how far virtual time moves. No simulated runtime is needed.
 - **Enforcement:**
   - `clippy.toml` `disallowed-methods`/`disallowed-types` bans `Instant::now`, `SystemTime::now`, `std::thread::spawn`, `std::net::*`, `std::fs::*`, `std::process::Command` and `HashMap` with random state outside `kubemu-env-real`. When tokio arrives, creating sockets, files and processes through tokio is banned the same way.
@@ -110,7 +109,7 @@ Design: a **synchronous deterministic core plus a tokio shell**, modelled on Tur
 | Level | What | When |
 |---|---|---|
 | **L0** | kubemu control plane fully deterministic under sim (fake pods) | From M0 |
-| **L1** | Seeded **fault schedule** against real workloads: pod/node kill, network partition, latency, packet loss, connection resets, DNS failure, watch delay/drop, API errors (409/429/500/timeouts), disk full | M4; database errors and latency with Turso (M5) |
+| **L1** | Seeded **fault schedule** against real workloads: pod/node kill, network partition, latency, packet loss, connection resets, DNS failure, watch delay/drop, API errors (409/429/500/timeouts), disk full | M4 |
 | **L2** | Controlled inputs for workloads: seeded `getrandom` and `/dev/urandom`, virtual time where feasible (LD_PRELOAD/ptrace experiments; vDSO is the known obstacle), deterministic DNS and connection ordering through the proxy | Research track |
 | **L3** | Fully deterministic execution (thread interleavings), Hermit-style | Kept *possible* via `WorkloadExecutor`; not planned |
 
@@ -123,7 +122,6 @@ Design: a **synchronous deterministic core plus a tokio shell**, modelled on Tur
   - service proxy and ingress proxy (network faults happen here, in userspace, so no eBPF is needed)
   - DNS server
   - pod runtime (signals, OOM-kill emulation, restarts)
-  - Turso wrapper (errors, latency, connection drops), with Turso in M5
   - store (watch disconnects, resourceVersion-too-old)
 
 ---
@@ -147,7 +145,6 @@ Design: a **synchronous deterministic core plus a tokio shell**, modelled on Tur
 
 ### 4.3 Snapshot and fork
 - **Store snapshot:** a copy-on-write persistent data structure, so a fork is O(1) and diverging is cheap.
-- **Database snapshot:** copy the Turso files via reflink (btrfs/XFS) or plain copy.
 - **Volume snapshot:** reflink or overlay layers.
 - **Live processes are not checkpointed.** A forked cluster restarts pods from their specs. CRIU is an explicit non-goal for now.
 - Snapshots can be exported to object storage (S3-compatible) for warm CI starts. This is the later home for SlateDB and the NBD-over-S3 ideas.
@@ -175,7 +172,7 @@ Every merge runs a benchmark suite that compares results with the previous run. 
 | **T0** | Discovery, OpenAPI v2/v3, Namespace, Pod, Service, Endpoints/EndpointSlice, ConfigMap, Secret, Event, ServiceAccount, Node (logical), list/watch with full resourceVersion semantics, SMP, JSON/merge patch, finalizers, ownerRefs + GC | M1 |
 | **T1** | Deployment, ReplicaSet, StatefulSet, DaemonSet, Job, CronJob, Ingress + IngressClass, PVC (dir-backed), logs/exec/port-forward, probes, init containers | M2 |
 | **T2** | CRDs (structural schemas, validation, defaulting, status subresource), server-side apply with managed fields, admission webhooks (validating and mutating), Leases, PodDisruptionBudget; RBAC objects stored but not enforced (operator charts ship them) | M3 |
-| **T3** | RBAC (Roles, ClusterRoles, Bindings, real authz on requests), NetworkPolicy, PV/StorageClass with dynamic provisioning, HPA (no-op or fake metrics), Gateway API | M6+ |
+| **T3** | RBAC (Roles, ClusterRoles, Bindings, real authz on requests), NetworkPolicy, PV/StorageClass with dynamic provisioning, HPA (no-op or fake metrics), Gateway API | M5 |
 
 T0–T2 are done. T2 also serves `APIService`s as stored objects with an `Available` condition, not aggregated ([ADR 0030](docs/adr/0030-apiservices-stored-not-aggregated.md)); conversion webhooks and real RBAC enforcement are not in it. What each tier leaves out is in the `known-gap` issues (§12.1).
 
@@ -192,25 +189,17 @@ Unsupported resources return clear errors and appear in a compatibility report. 
 
 ---
 
-## 7. Data: Turso for Postgres and SQLite
-- **Postgres:** Turso's experimental Postgres frontend (dialect + wire protocol) runs in-process, one logical server per database.
-- **SQLite:** Turso-backed database files provisioned into a volume and mounted into the pod. Snapshotted with the cluster.
-- **Three ways in:**
-  1. **`Database` CRD** (kubemu API group): `engine: postgres|sqlite`. Creates a Service plus a credentials Secret, or a mounted file.
-  2. **Image substitution** (opt-in per cluster or per workload): a pod or StatefulSet using `postgres:*` is satisfied by Turso instead of running the container. Readiness, the Service and Secrets behave as expected.
-  3. **Real Postgres image** always works as a normal workload. That's the fidelity escape hatch.
-- **Fidelity guardrails:**
-  - Keep a compatibility matrix of supported SQL, types, extensions, LISTEN/NOTIFY, advisory locks and so on.
-  - Log unsupported statements loudly and include them in the test report.
-  - Corpus tests run the same migrations (Laravel, Rails, Django, Prisma, sqlx) on Turso and on real Postgres, and diff the results.
-- Faults: injectable connection drops, latency, serialization failures and disk-full errors.
-- Track Turso upstream closely. Contribute fixes upstream rather than forking where possible.
+## 7. Data
+- **Postgres** runs from its real image as a normal workload (the reference app, CloudNativePG). Its data lives on a PVC, which snapshots and forks copy (ADR 0033), and its traffic crosses the fault-injectable Service proxy.
+- **SQLite** needs no support from kubemu: the app links its own SQLite and keeps the file on a PVC.
+- **Turso for Postgres is postponed to the distant future.** The plan was to let users swap their Postgres for Turso's in-process Postgres frontend with one pod annotation, at a fraction of the cost. A spike at Turso `51568be` showed the reference app's PostgREST does not start on it; [ADR 0006](docs/adr/0006-turso-boundary.md) (Deferred) keeps the design and #51 the compatibility findings, to rerun against a newer Turso.
 
 ---
 
 ## 8. Storage
 - **M2:** PVCs bound to per-cluster directories (reflink-friendly filesystem recommended). Supports access modes in metadata only.
-- **M6+:** StorageClass/PV dynamic provisioning, volume snapshots, then the object-storage-backed block/volume track (SlateDB or NBD over S3) for warm state across runs.
+- **M5:** StorageClass/PV dynamic provisioning (T3).
+- **Later:** volume snapshots, then the object-storage-backed block/volume track (SlateDB or NBD over S3) for warm state across runs.
 
 ---
 
@@ -247,7 +236,6 @@ Unsupported resources return clear errors and appear in a compatibility report. 
 | **Go codebase as a test source** | Mine `k8s.io/kubernetes` tests for cases (table-driven validation, patch and SSA fixtures) and convert them to data-driven fixtures. No direct porting of Go test code | Ongoing |
 | **Conformance** | Upstream e2e conformance with a maintained skip list. Pass rate tracked over time and published | Nightly |
 | **Corpus (golden)** | kubectl examples, top Helm charts, operators (cert-manager, CloudNativePG and others). Install, wait for Ready, assert via ingress/DB, uninstall cleanly | PR: small subset; nightly: full |
-| **Turso fidelity** | Migration and ORM suites on Turso vs real Postgres, diffed | Nightly |
 | **Fault-injection self-tests** | Reference apps with known failure behaviour. Verify faults fire and replay identically | Nightly |
 | **Benchmarks** | Resource and latency budgets from 4.4, compared with the previous run | Every merge (gating) + nightly trend |
 | **Soak** | Many clusters, hours of churn, leak detection (RSS, fds, mounts, netns, zombies) | Weekly |
@@ -269,9 +257,9 @@ Every failure found anywhere (DST, fuzzing, corpus) becomes a permanent regressi
   - artifact storage for traces and reports
 - **Pipelines:**
   - **PR:** fmt, clippy (including the determinism lints), unit/property tests, short DST sweep, determinism check, short differential fuzz, corpus subset, benchmarks (gating).
-  - **Nightly:** long DST sweeps, long fuzzing, trace differential, informer harness, conformance, full corpus, Turso fidelity, fault self-tests. Failing seeds are auto-filed as issues with replay commands.
-  - **Weekly:** soak tests, dependency updates (Turso, youki, k8s-openapi, the Go oracle's k8s version), performance trend report.
-- **Dashboard:** a static page with the conformance pass rate, the corpus matrix, Turso compatibility, resource trends and open failing seeds.
+  - **Nightly:** long DST sweeps, long fuzzing, trace differential, informer harness, conformance, full corpus, fault self-tests. Failing seeds are auto-filed as issues with replay commands.
+  - **Weekly:** soak tests, dependency updates (youki, k8s-openapi, the Go oracle's k8s version), performance trend report.
+- **Dashboard:** a static page with the conformance pass rate, the corpus matrix, resource trends and open failing seeds.
 - **Security:** the server runs untrusted chart images, so it needs network egress controls and must not hold secrets inside job sandboxes.
 
 ---
@@ -282,10 +270,11 @@ M0 (skeleton), M1 (API core, T0), M2 (real workloads, T1), M3 (operators, T2; AD
 
 | Milestone | Scope | Exit criteria |
 |---|---|---|
-| **M5: Turso** | Turso Postgres + SQLite, `Database` CRD, image substitution, its fault injection point | Reference app on Turso |
-| **M6: Multi-cluster + T3** | Cross-cluster networking/partitions, RBAC, NetworkPolicy, StorageClass | Multi-cluster failover example; RBAC conformance subset |
+| **M5: T3** | RBAC enforcement, NetworkPolicy, StorageClass/PV dynamic provisioning, HPA, Gateway API (§5) | RBAC conformance subset |
+| **M6: Multi-cluster** | Cross-cluster networking, per-cluster CIDRs and DNS domains, partitions between clusters as faults (§6) | Multi-cluster failover example |
 | **M7: Public alpha** | Docs, GitHub Action, helpers, published compatibility dashboard | External users run it in CI |
 | **Research tracks** | L2 workload determinism, lazy pulling, object-storage-backed snapshots and volumes | Spikes with ADRs |
+| **Distant future: Turso** | Turso's Postgres in place of the real image, opted into per pod ([ADR 0006](docs/adr/0006-turso-boundary.md), Deferred) | Reference app on Turso; blocked upstream (#51) |
 
 ### 12.1 Known gaps and open items
 
@@ -296,7 +285,6 @@ Deliberate deferrals and emulation gaps are tracked as GitHub issues labelled [`
 | Risk | Mitigation |
 |---|---|
 | Long tail of API semantics (SSA, watch edge cases) | Oracle-driven fuzzing and trace differential from M0; explicit tiers; compatibility report |
-| Turso Postgres immaturity | Opt-in substitution, real Postgres escape hatch, fidelity suite, upstream contributions |
 | Determinism erosion over time | Lints + determinism check on every PR; any nondeterminism counts as a bug |
 | youki/libcontainer API churn | Pin versions; keep the executor trait thin; weekly update job |
 | Runtime privilege and security on CI host | Per-job nspawn/microVM sandboxes; rootful only inside sandboxes |
@@ -310,7 +298,6 @@ ADRs live in [`docs/adr/`](docs/adr/); the accepted ones there cover M0–M4. Th
 
 | # | Decision | Status | Needed by |
 |---|---|---|---|
-| [0006](docs/adr/0006-turso-boundary.md) | Turso integration boundary: in-process API, connection model, how substitution is declared | Proposed, awaiting sign-off | M5 |
 | [0009](docs/adr/0009-license-and-naming.md) | License and naming (check that "kubemu" is free on crates.io and GitHub) | Proposed, not written | M7 |
 ---
 

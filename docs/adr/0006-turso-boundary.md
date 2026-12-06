@@ -1,8 +1,17 @@
 # 0006: Turso integration boundary: Postgres containers substituted per pod by an annotation, Turso in-process behind the pod's own address
 
-- Status: Proposed
+- Status: Deferred (project owner, 2026-12-06): Turso Postgres and SQLite are postponed to the distant future; nothing here is implemented. The proposal below is kept for when it is picked up again.
 - Date: 2026-12-06
 - Builds on: [0001](0001-sim-executor.md) (deterministic core, effects in the shell), [0011](0011-api-server-shell.md) (Turso's frontend/server split as prior art), [0015](0015-pod-lifecycle-and-executor.md) (kubelet core, `WorkloadExecutor`), [0020](0020-config-volumes-and-env.md) (env and config volumes resolved in the core), [0033](0033-snapshots-and-forks.md) (volume copies on save), [0034](0034-fault-schedules.md) (fault engine and injection points)
+
+## Outcome
+
+The spike below showed that the reference app's PostgREST does not start on Turso at `51568be`, and that getting it there is upstream work of unknown length. The project owner postponed Turso to the distant future (README §12) rather than change the exit criterion:
+- **Postgres:** users keep running the real image, which already works (M2). The findings are in [#51](https://github.com/maikdotfi/kubemu/issues/51), to rerun against a newer Turso.
+- **SQLite:** needs no support from kubemu. An app links its own SQLite and keeps its file on a PVC, which snapshots and forks already copy (ADR 0033).
+- **No `Database` CRD,** so no kind clashes with CloudNativePG's `databases.postgresql.cnpg.io`.
+
+T3 becomes M5 and multi-cluster M6.
 
 ## Context
 
@@ -101,7 +110,7 @@ A spike ran `tursopg --server` (built from `51568be`) with the reference app's i
 
 PostgREST is the hardest kind of client for an emulated Postgres: it reads the catalog to build its API. Getting it to start needs about a dozen features upstream in Turso, some small (settings, `pg_postmaster_start_time`, accepting READ COMMITTED as snapshot isolation is debatable upstream), some large (privilege functions over a role model Turso is still building, set-returning JSON functions in `FROM`). That is upstream work of unknown length, outside kubemu's control.
 
-### The exit criterion: needs the owner's decision
+### The exit criterion (as proposed; superseded by *Outcome*)
 
 Options for M5's "Reference app on Turso":
 1. **Keep PostgREST and fix Turso upstream** until it starts and serves `/info` and `/greetings`. Proves the most, but M5's end then depends on Turso's review queue and on gaps not yet visible.
