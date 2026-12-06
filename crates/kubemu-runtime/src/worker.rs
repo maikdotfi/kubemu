@@ -178,7 +178,10 @@ fn pod_link(mut host: Rtnl, n: &Value, ip: &str) -> std::io::Result<()> {
     let eth0 = pod.link_index("eth0")?.ok_or_else(|| missing("eth0"))?;
     pod.add_addr(eth0, ip, prefix)?;
     pod.set_up(eth0, None)?;
-    pod.add_default_route(gw)
+    pod.add_default_route(gw)?;
+    // The bridge may still cache the previous pod's MAC for this IP.
+    // Clear it before probes or Service traffic use the new interface.
+    host.del_neighbor(bridge, ip)
 }
 
 /// The uid, gid and groups the container runs as, from the image's

@@ -19,6 +19,7 @@ use netlink_packet_route::address::{AddressAttribute, AddressMessage};
 use netlink_packet_route::link::{
     InfoData, InfoKind, InfoVeth, LinkAttribute, LinkFlags, LinkInfo, LinkMessage,
 };
+use netlink_packet_route::neighbour::{NeighbourAddress, NeighbourAttribute, NeighbourMessage};
 use netlink_packet_route::route::{
     RouteAddress, RouteAttribute, RouteHeader, RouteMessage, RouteProtocol, RouteScope, RouteType,
 };
@@ -220,6 +221,18 @@ impl Rtnl {
         let m = Self::addr_msg(index, ip, prefix);
         match self.change(RouteNetlinkMessage::DelAddress(m), 0) {
             Err(e) if e.raw_os_error() == Some(libc::EADDRNOTAVAIL) => Ok(()),
+            r => r,
+        }
+    }
+
+    /// Removes the IPv4 neighbor entry for `ip` on this link, if present.
+    pub fn del_neighbor(&mut self, index: u32, ip: Ipv4Addr) -> io::Result<()> {
+        let mut m = NeighbourMessage::default();
+        m.header.family = AddressFamily::Inet;
+        m.header.ifindex = index;
+        m.attributes = vec![NeighbourAttribute::Destination(NeighbourAddress::Inet(ip))];
+        match self.change(RouteNetlinkMessage::DelNeighbour(m), 0) {
+            Err(e) if e.raw_os_error() == Some(libc::ENOENT) => Ok(()),
             r => r,
         }
     }

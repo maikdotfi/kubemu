@@ -21,7 +21,8 @@
 # and `kubectl create token` (ADR 0020); pod networking (ADR
 # 0003, 0032): the bridge in the cluster's network namespace and only its
 # uplink on the host, two pods reach each other by IP, a pod reaches a Service by DNS
-# name and by cluster IP, a NodePort works from the host, startup removes a
+# name and by cluster IP, a reused pod IP drops its stale ARP entry,
+# a NodePort works from the host, startup removes a
 # dead kubemu's links but not a running one's; a pod pulling from a local
 # registry that needs Basic auth waits in ImagePullBackOff while its
 # imagePullSecret is missing and runs once it exists; an image piped into
@@ -488,6 +489,43 @@ grep -q 'search default.svc.cluster.local svc.cluster.local cluster.local' <<<"$
 # The NodePort, from the host.
 body=$(curl -fsS --max-time 5 http://127.0.0.1:30480/) || fail "NodePort 30480 from the host"
 [ "$body" = echo-says-hi ] || fail "NodePort body: $body"
+
+# A /30 leaves exactly one pod IP after the gateway. Pin a stale entry
+# before reusing the IP so the test cannot pass just by waiting for ARP.
+(
+  "$KUBEMU" up --executor real --state-dir "$state" --port 0 --cluster reuse \
+    --pod-cidr 10.64.0.0/30 --kubeconfig "$work/reuse.kubeconfig" 2>"$work/reuse.log" &
+  pid_reuse=$!
+  trap 'kill -INT "$pid_reuse" 2>/dev/null || true; wait "$pid_reuse" 2>/dev/null || true' EXIT
+  wait_for 20 "IP reuse cluster ready" grep -q 'ready, serving' "$work/reuse.log"
+  export KUBECONFIG="$work/reuse.kubeconfig"
+  reuse_ready='{.status.conditions[?(@.type=="Ready")].status}'
+  reuse_netns=/run/kubemu/netns/$pid_reuse-reuse
+  create_reuse_pod() {
+    k apply -f - <<YAML
+apiVersion: v1
+kind: Pod
+metadata: {name: reuse}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+  - name: http
+    image: $IMAGE
+    command: ["sh", "-c", "exec httpd -f -p 8080 -h /"]
+    readinessProbe: {tcpSocket: {port: 8080}, periodSeconds: 1}
+YAML
+  }
+  create_reuse_pod
+  wait_for 60 "first pod Ready" is reuse "$reuse_ready" True
+  reuse_ip=$(jp reuse '{.status.podIP}')
+  reuse_uid=$(jp reuse '{.metadata.uid}')
+  k delete pod reuse --timeout=15s
+  wait_for 10 "first pod network removed" test ! -e "$state/clusters/reuse/pods/$reuse_uid/ns/net"
+  in_ns "$reuse_netns" ip neigh replace "$reuse_ip" lladdr 02:00:00:00:00:fe nud permanent dev kmu0
+  create_reuse_pod
+  wait_for 15 "replacement pod Ready despite stale neighbor entry" is reuse "$reuse_ready" True
+  expect "$(jp reuse '{.status.podIP}')" "$reuse_ip" "replacement pod IP"
+)
 
 compat_scenario real-ingress
 # The built-in ingress, from the host: by host, by path, and over TLS.
