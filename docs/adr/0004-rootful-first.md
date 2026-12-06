@@ -11,7 +11,7 @@ Forces:
 - CI is the main user, and CI jobs run on throwaway VMs. People will run kubemu as root, and kubemu exists to make tests realistic, not to protect the host from the workloads.
 - **GitHub-hosted runners give passwordless `sudo`** (`ubuntu-24.04`, kernel 7.0 azure; `ubuntu-latest` moves to 26.04 this month). Each job is a fresh VM. Ubuntu 24.04+ restricts *unprivileged* user namespaces through AppArmor (`kernel.apparmor_restrict_unprivileged_userns=1`), and GitHub keeps that restriction. Root is not affected.
 - Rootless needs a user namespace with subordinate ID ranges (`newuidmap`), and its networking has to go through slirp4netns or pasta, because it can't create veths in the host namespace. Every piece (mounts, networking, cgroups) would get a second code path.
-- The current Amp orbs can't create namespaces or mounts even as root (no `CAP_SYS_ADMIN`, seccomp filter). Future orbs will be privileged Docker containers, which can.
+- Amp orbs at the time could not create namespaces or mounts even as root (no `CAP_SYS_ADMIN`, seccomp filter). The project's orbs now can (checked 2026-12-06: passwordless `sudo`, kernel 6.12, network namespaces, mounts, nftables and NFQUEUE all work), and run the privileged checks such as `scripts/netpol-check.sh`.
 - The M1 surface (`kubemu up`, the API, DST) needs no privileges today.
 
 ## Options
@@ -35,5 +35,5 @@ Forces:
 - One code path for mounts, networking and cgroups, which keeps M2 small.
 - Running real pods locally needs `sudo kubemu up` (or a Linux VM on a Mac, per the non-goals).
 - A workload that escapes its container is root on the host. That's accepted: the host is expected to be a throwaway VM or container.
-- Until the privileged orbs arrive, agents can build and unit-test executor code but not run it; privileged integration tests run in a CI job with `sudo -E`. Most logic (pod lifecycle, IPAM, image manifests) stays in the deterministic core where it runs anywhere.
+- Agents in the project's orbs run executor code and the privileged checks with `sudo -E`, as CI's privileged jobs do. The orb kernel loads no modules (it ships none), so features built as modules there and not built in, such as erofs (ADR 0005), stay CI-only. Most logic (pod lifecycle, IPAM, image manifests) stays in the deterministic core where it runs anywhere.
 - ADR 0008 gets a note pointing here.

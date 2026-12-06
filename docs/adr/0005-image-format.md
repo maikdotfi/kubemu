@@ -10,7 +10,7 @@ See README §4.2. M2 must pull OCI images and give each container a root filesys
 Forces:
 - Overlayfs is in every kernel we target, and identical lower directories already share page cache: two containers on the same lower layer read the same inodes.
 - EROFS/composefs adds **file-level** dedup across different layers and images (identical files in unrelated images share one backing file), plus fs-verity. It needs the `erofs` kernel module, overlayfs data-only lower layers (Linux 6.5+), and building EROFS metadata images (a Rust writer or `mkfs.erofs`).
-- Whether `erofs` loads on GitHub's hosted runner kernel (7.0 azure) has not been checked yet. The orb kernel doesn't list it, but orbs can't mount anything anyway (ADR 0004).
+- Whether `erofs` loads on GitHub's hosted runner kernel (7.0 azure) has not been checked yet. The orb kernel builds it as a module but ships no modules, so orbs cannot load it, though they can mount otherwise (ADR 0004).
 - The image store is shared across runs on a host, so its on-disk layout is a compatibility surface once people cache it in CI.
 
 ## Options

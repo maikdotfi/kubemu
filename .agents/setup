@@ -13,7 +13,10 @@ step() {
   echo "<== $name ($((SECONDS - start))s)"
 }
 
-export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
+# Orb providers may move the tool homes (CARGO_HOME, MISE_INSTALL_PATH,
+# MISE_DATA_DIR under /var/cache); follow them, defaulting to the usual ones.
+TOOL_PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$(dirname "${MISE_INSTALL_PATH:-$HOME/.local/bin/mise}"):${MISE_DATA_DIR:-$HOME/.local/share/mise}/shims"
+export PATH="$TOOL_PATH:$PATH"
 export MISE_YES=1
 
 install_rustup() {
@@ -41,13 +44,12 @@ install_mise_tools() {
 
 persist_path() {
   # Non-interactive login shells (Amp, orb services) read ~/.bash_profile.
-  local marker="# kubemu toolchains (rustup, mise shims)"
-  grep -Fqx "$marker" "$HOME/.bash_profile" 2>/dev/null && return
-  cat >>"$HOME/.bash_profile" <<'EOF'
-
-# kubemu toolchains (rustup, mise shims)
-export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
-EOF
+  # Rewrites an earlier entry, which may name other tool homes.
+  local marker="# kubemu toolchains (rustup, mise shims)" profile="$HOME/.bash_profile"
+  if [[ -f $profile ]]; then
+    sed -i "/^$marker\$/,+1d" "$profile"
+  fi
+  printf '%s\nexport PATH="%s:$PATH"\n' "$marker" "$TOOL_PATH" >>"$profile"
 }
 
 # Prebuild the Go harnesses to seed the provider's cache or the snapshot.

@@ -38,4 +38,4 @@ Forces:
 - Root and `CAP_NET_ADMIN` are needed (ADR 0004), and the host gets one bridge per cluster plus one veth per pod. Cleanup must be robust: kubemu deletes its links and netns on shutdown, and on startup removes leftovers named `kmu*`.
 - Pod-to-pod traffic within a cluster goes over the bridge directly and is not fault-injectable; only Service, ingress and DNS hops are. That matches README §3.3, which puts network faults at the proxies. Direct pod-IP faults would need nftables or tc later.
 - Many clusters on one host means many bridge addresses (one per Service IP). Fine at test scale; revisit with nftables if benchmarks show a cost.
-- Orbs can't run any of this (ADR 0004); the core IPAM is tested under DST, the netlink code in privileged CI jobs.
+- The core IPAM is tested under DST, the netlink code in privileged CI jobs and in the project's orbs, which run them with `sudo` (ADR 0004).
