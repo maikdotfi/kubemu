@@ -1055,15 +1055,209 @@ fn rbac_is_enforced() {
         "pods \"p\" is forbidden: rbac: RBAC: clusterrole.rbac.authorization.k8s.io \"nope\" not found"
     );
 
-    // Impersonation is refused loudly until it is served.
-    let mut r = HttpRequest::new("GET", &format!("{ns}/configmaps"));
-    r.impersonate = vec![("impersonate-user".into(), sa.into())];
-    assert_eq!(t.req(r).0, 501);
-
     t.api.set_authorization(crate::authz::Mode::AllowAll);
     assert_eq!(
         as_sa(&mut t, "DELETE", &format!("{ns}/configmaps/cm")).0,
         200
+    );
+}
+
+/// Impersonation (ADR 0036), as kube-apiserver's constrained
+/// impersonation: the request is authorized as the impersonated user, a
+/// requestor needs `impersonate` (legacy) or both `impersonate:<mode>` and
+/// `impersonate-on:<mode>:<verb>`, and a denial is the first mode's.
+#[test]
+fn impersonation() {
+    let mut t = T::new();
+    let ns = "/api/v1/namespaces/default";
+    let cm = format!("{ns}/configmaps");
+    let ssr = "/apis/authentication.k8s.io/v1/selfsubjectreviews";
+    t.post(
+        &format!("{ns}/serviceaccounts"),
+        json!({"metadata": {"name": "sa"}}),
+    );
+    let (_, v) = t.post(
+        &format!("{ns}/serviceaccounts/sa/token"),
+        json!({"spec": {}}),
+    );
+    let auth = format!("Bearer {}", v["status"]["token"].as_str().unwrap());
+    let sa = "system:serviceaccount:default:sa";
+    let req = |method: &str, path: &str, auth: Option<&str>, headers: &[(&str, &str)]| {
+        let mut r = HttpRequest::new(method, path);
+        if method == "POST" {
+            r = r.json(
+                &json!({"apiVersion": "authentication.k8s.io/v1", "kind": "SelfSubjectReview"}),
+            );
+        }
+        if let Some(a) = auth {
+            r = r.with_authorization(a);
+        }
+        r.impersonate = headers
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        r
+    };
+
+    // The admin as the ServiceAccount is denied what it is denied.
+    let (s, v) = t.req(req("GET", &cm, None, &[("impersonate-user", sa)]));
+    assert_eq!(s, 403, "{v}");
+    assert_eq!(
+        v["message"],
+        format!(
+            "configmaps is forbidden: User \"{sa}\" cannot list resource \"configmaps\" in API group \"\" in the namespace \"default\""
+        )
+    );
+    // Who it is: groups as given, plus system:authenticated.
+    let (s, v) = t.req(req(
+        "POST",
+        ssr,
+        None,
+        &[
+            ("impersonate-user", "alice"),
+            ("impersonate-group", "devs"),
+            ("impersonate-extra-acme.io%2fteam", "x"),
+        ],
+    ));
+    assert_eq!(s, 201, "{v}");
+    assert_eq!(
+        v["status"]["userInfo"],
+        json!({"username": "alice", "groups": ["devs", "system:authenticated"], "extra": {"acme.io/team": ["x"]}})
+    );
+    let (_, v) = t.req(req("POST", ssr, None, &[("impersonate-user", sa)]));
+    assert_eq!(
+        v["status"]["userInfo"]["groups"],
+        json!([
+            "system:serviceaccounts",
+            "system:serviceaccounts:default",
+            "system:authenticated"
+        ])
+    );
+    let (s, v) = t.req(req("GET", &cm, None, &[("impersonate-group", "devs")]));
+    assert_eq!(s, 400);
+    assert_eq!(
+        v["message"],
+        "requested &user.DefaultInfo{Name:\"\", UID:\"\", Groups:[]string{\"devs\"}, Extra:map[string][]string(nil)} without impersonating a user name"
+    );
+
+    // Without permission: the user-info mode's error, the first mode
+    // that applies to alice.
+    let (s, v) = t.req(req(
+        "GET",
+        &cm,
+        Some(&auth),
+        &[("impersonate-user", "alice")],
+    ));
+    assert_eq!(s, 403);
+    assert_eq!(
+        v["message"],
+        format!(
+            "configmaps is forbidden: User \"{sa}\" cannot impersonate-on:user-info:list resource \"configmaps\" in API group \"\" in the namespace \"default\""
+        )
+    );
+
+    // Legacy: `impersonate` on users/alice in the core group.
+    let rbac = "/apis/rbac.authorization.k8s.io/v1";
+    let grant = |t: &mut T, name: &str, rules: Value| {
+        let (s, v) = t.post(
+            &format!("{rbac}/clusterroles"),
+            json!({"metadata": {"name": name}, "rules": rules}),
+        );
+        assert_eq!(s, 201, "{v}");
+        let (s, v) = t.post(
+            &format!("{rbac}/clusterrolebindings"),
+            json!({"metadata": {"name": name}, "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": name},
+                   "subjects": [{"kind": "ServiceAccount", "name": "sa", "namespace": "default"}]}),
+        );
+        assert_eq!(s, 201, "{v}");
+    };
+    grant(
+        &mut t,
+        "legacy",
+        json!([{"apiGroups": [""], "resources": ["users"], "verbs": ["impersonate"], "resourceNames": ["alice"]}]),
+    );
+    let (s, v) = t.req(req(
+        "POST",
+        ssr,
+        Some(&auth),
+        &[("impersonate-user", "alice")],
+    ));
+    assert_eq!(s, 201, "{v}");
+    assert_eq!(v["status"]["userInfo"]["username"], "alice");
+    let (s, v) = t.req(req(
+        "GET",
+        &cm,
+        Some(&auth),
+        &[("impersonate-user", "alice")],
+    ));
+    assert_eq!(s, 403);
+    assert!(
+        v["message"]
+            .as_str()
+            .unwrap()
+            .contains("User \"alice\" cannot list"),
+        "{v}"
+    );
+    // A group needs its own permission.
+    let (s, v) = t.req(req(
+        "POST",
+        ssr,
+        Some(&auth),
+        &[("impersonate-user", "alice"), ("impersonate-group", "devs")],
+    ));
+    assert_eq!(s, 403);
+    assert_eq!(
+        v["message"],
+        format!(
+            "selfsubjectreviews.authentication.k8s.io is forbidden: User \"{sa}\" cannot impersonate-on:user-info:create resource \"selfsubjectreviews\" in API group \"authentication.k8s.io\" at the cluster scope"
+        )
+    );
+
+    // Constrained: bob only while listing ConfigMaps.
+    grant(
+        &mut t,
+        "constrained",
+        json!([{"apiGroups": ["authentication.k8s.io"], "resources": ["users"], "verbs": ["impersonate:user-info"], "resourceNames": ["bob"]},
+               {"apiGroups": [""], "resources": ["configmaps"], "verbs": ["impersonate-on:user-info:list"]}]),
+    );
+    let (s, v) = t.req(req("GET", &cm, Some(&auth), &[("impersonate-user", "bob")]));
+    assert_eq!(s, 403);
+    assert!(
+        v["message"]
+            .as_str()
+            .unwrap()
+            .contains("User \"bob\" cannot list"),
+        "{v}"
+    );
+    let (s, v) = t.req(req(
+        "GET",
+        &format!("{cm}/x"),
+        Some(&auth),
+        &[("impersonate-user", "bob")],
+    ));
+    assert_eq!(s, 403);
+    assert!(
+        v["message"].as_str().unwrap().contains(&format!(
+            "User \"{sa}\" cannot impersonate-on:user-info:get"
+        )),
+        "{v}"
+    );
+    // Constrained modes never hand out system:masters.
+    let (s, v) = t.req(req(
+        "GET",
+        &cm,
+        Some(&auth),
+        &[
+            ("impersonate-user", "bob"),
+            ("impersonate-group", "system:masters"),
+        ],
+    ));
+    assert_eq!(s, 403);
+    assert_eq!(
+        v["message"],
+        format!(
+            "groups.authentication.k8s.io \"system:masters\" is forbidden: User \"{sa}\" cannot impersonate:user-info resource \"groups\" in API group \"authentication.k8s.io\" at the cluster scope: impersonating the system:masters group is not allowed"
+        )
     );
 }
 

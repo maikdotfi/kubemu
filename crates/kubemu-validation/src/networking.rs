@@ -436,7 +436,7 @@ fn ingress_class_spec(spec: &Obj, c: &mut Vec<Cause>) {
 }
 
 /// `IsDomainPrefixedPath`.
-fn domain_prefixed_path(value: &str, path: &str, c: &mut Vec<Cause>) {
+pub fn domain_prefixed_path(value: &str, path: &str, c: &mut Vec<Cause>) {
     if value.is_empty() {
         c.push(required(path, ""));
         return;

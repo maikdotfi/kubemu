@@ -12,8 +12,8 @@
 - **Storage:** PersistentVolumeClaim, PersistentVolume and a default StorageClass, backed by directories.
 - **Extensions:** CRDs (structural schemas, validation including CEL, defaulting, status subresource), validating and mutating admission webhooks, APIService (stored, not aggregated).
 - **Coordination and policy:** Lease, PodDisruptionBudget.
-- **Auth:** RBAC enforced on every request, with upstream's escalation checks ([ADR 0036](docs/adr/0036-rbac-enforcement.md)); requests without credentials and the kubeconfig's token are cluster-admin; TokenReview and access reviews answer for real; `kubemu up --authorization allow-all` turns RBAC off.
-- **Not yet:** impersonation (`kubectl --as` gets 501), NetworkPolicy, HPA, Gateway API, conversion webhooks, API aggregation.
+- **Auth:** RBAC enforced on every request, with upstream's escalation checks ([ADR 0036](docs/adr/0036-rbac-enforcement.md)); impersonation (`kubectl --as`, `--as-group`) with v1.37's constrained modes; requests without credentials and the kubeconfig's token are cluster-admin; TokenReview and access reviews answer for real; `kubemu up --authorization allow-all` turns RBAC off.
+- **Not yet:** NetworkPolicy, HPA, Gateway API, conversion webhooks, API aggregation.
 
 **Using it:** [`docs/quickstart.md`](docs/quickstart.md) goes from nothing to `curl`ing a web app through an Ingress.
 

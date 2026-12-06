@@ -28,6 +28,7 @@ mod decode;
 mod discovery;
 pub mod eviction;
 mod http;
+pub mod impersonation;
 mod managed;
 pub mod meta;
 pub mod networking;
@@ -302,6 +303,27 @@ impl Api {
             user,
             attrs,
         ))
+    }
+
+    /// Who `requestor` is for a request with `attrs`, impersonating
+    /// `wanted` if it asks to (ADR 0036).
+    fn impersonate(
+        &self,
+        cluster: &str,
+        requestor: token::User,
+        wanted: Option<&impersonation::Wanted>,
+        attrs: &authz::Attributes,
+    ) -> ApiResult<token::User> {
+        match wanted {
+            None => Ok(requestor),
+            Some(w) => impersonation::impersonate(
+                self.authorization,
+                self.cluster(cluster)?,
+                &requestor,
+                w,
+                attrs,
+            ),
+        }
     }
 
     /// Fails with upstream's 403 unless `user` may do `attrs`.
@@ -756,15 +778,8 @@ impl Api {
     }
 
     fn route(&mut self, cluster: &str, req: &HttpRequest) -> ApiResult<Reply> {
-        let user = self.authenticate(cluster, req)?;
-        // Said loudly rather than acting as the caller (principle 1.6).
-        if !req.impersonate.is_empty() {
-            return Err(ApiError::new(
-                501,
-                "NotImplemented",
-                "kubemu does not serve impersonation (Impersonate-* headers, kubectl --as) yet (ADR 0036)",
-            ));
-        }
+        let requestor = self.authenticate(cluster, req)?;
+        let wanted = impersonation::wanted(&req.impersonate)?;
         let target = parse_path(&req.path);
         if !matches!(target, Some(Target::Resource(_))) {
             // Upstream authorizes before it routes (ADR 0036), so an
@@ -774,6 +789,7 @@ impl Api {
                 resource: None,
                 path: req.path.clone(),
             };
+            let user = self.impersonate(cluster, requestor.clone(), wanted.as_ref(), &attrs)?;
             self.require(cluster, &user, &attrs)?;
         }
         let target = target
@@ -805,25 +821,28 @@ impl Api {
             _ => "",
         };
         // Before the resource is looked up, as upstream's filter chain
-        // authorizes before its handlers (ADR 0036).
-        if self.resuming.is_none() {
-            let mut attrs = authz::Attributes {
-                verb: verb.to_owned(),
-                resource: Some(authz::ResourceAttributes {
-                    namespace: p.namespace.clone().unwrap_or_default(),
-                    group: p.group.clone(),
-                    resource: p.resource.clone(),
-                    subresource: p.subresource.clone().unwrap_or_default(),
-                    name: p.name.clone().unwrap_or_else(|| {
-                        if matches!(verb, "list" | "watch") {
-                            name_selector(query.get("fieldSelector").unwrap_or(""))
-                        } else {
-                            String::new()
-                        }
-                    }),
+        // impersonates and authorizes before its handlers (ADR 0036).
+        let mut attrs = authz::Attributes {
+            verb: verb.to_owned(),
+            resource: Some(authz::ResourceAttributes {
+                namespace: p.namespace.clone().unwrap_or_default(),
+                group: p.group.clone(),
+                resource: p.resource.clone(),
+                subresource: p.subresource.clone().unwrap_or_default(),
+                name: p.name.clone().unwrap_or_else(|| {
+                    if matches!(verb, "list" | "watch") {
+                        name_selector(query.get("fieldSelector").unwrap_or(""))
+                    } else {
+                        String::new()
+                    }
                 }),
-                path: req.path.clone(),
-            };
+            }),
+            path: req.path.clone(),
+        };
+        // A resumed request is impersonated again: who it is depends on
+        // the mode that allowed it.
+        let user = self.impersonate(cluster, requestor, wanted.as_ref(), &attrs)?;
+        if self.resuming.is_none() {
             self.require(cluster, &user, &attrs)?;
             // AuthorizePodWebsocketUpgradeCreatePermission (beta, on since
             // 1.35): connecting by GET also needs `create`.

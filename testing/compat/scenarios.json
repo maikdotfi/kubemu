@@ -221,7 +221,20 @@
       "executor": "sim",
       "requires": [],
       "support": "supported",
-      "notes": "Upstream's RBAC authorizer and escalation checks (ADR 0036); impersonation is not served yet",
+      "notes": "Upstream's RBAC authorizer and escalation checks (ADR 0036)",
+      "test": "scripts/kubectl-smoke.sh",
+      "run": "mise run smoke",
+      "baseline": {"type": "assertions", "ref": "expected values from upstream behaviour"}
+    },
+    {
+      "id": "impersonation",
+      "title": "kubectl --as and --as-group: requests and access reviews as another user, refused without permission",
+      "kinds": ["SelfSubjectAccessReview", "SelfSubjectReview", "Pod"],
+      "verbs": ["create", "list"],
+      "executor": "sim",
+      "requires": [],
+      "support": "supported",
+      "notes": "Constrained impersonation as v1.37 serves it, then the legacy impersonate verb (ADR 0036)",
       "test": "scripts/kubectl-smoke.sh",
       "run": "mise run smoke",
       "baseline": {"type": "assertions", "ref": "expected values from upstream behaviour"}

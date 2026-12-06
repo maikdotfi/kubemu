@@ -231,6 +231,18 @@ k -n smoke create rolebinding smoke-view --clusterrole=view --serviceaccount=smo
 expect "$(k --token="$tok" -n smoke auth can-i list pods)" "yes" "a ServiceAccount's can-i with view"
 expect "$(k --token="$tok" -n smoke auth can-i create pods || true)" "no" "view does not create"
 k --token="$tok" -n smoke get pods >/dev/null || fail "a ServiceAccount bound to view lists pods"
+compat_scenario impersonation
+# Impersonation (ADR 0036): the admin acts as the ServiceAccount and gets
+# exactly its rights; the ServiceAccount may not act as anyone.
+sa=system:serviceaccount:smoke:default
+expect "$(k -n smoke auth can-i list pods --as "$sa")" "yes" "can-i --as a ServiceAccount bound to view"
+expect "$(k -n smoke auth can-i create pods --as "$sa" || true)" "no" "can-i --as: view does not create"
+out=$(k -n smoke create configmap as-sa --as "$sa" 2>&1) && fail "--as a ServiceAccount created a ConfigMap: $out"
+grep -q "User \"$sa\" cannot create resource \"configmaps\"" <<<"$out" || fail "--as denial: $out"
+expect "$(k auth whoami --as alice --as-group devs -o jsonpath='{.status.userInfo.username} {.status.userInfo.groups}')" \
+  'alice ["devs","system:authenticated"]' "whoami --as --as-group"
+out=$(k --token="$tok" -n smoke get pods --as alice 2>&1) && fail "a ServiceAccount impersonated alice: $out"
+grep -q "User \"$sa\" cannot impersonate-on:user-info:list resource \"pods\"" <<<"$out" || fail "impersonation denial: $out"
 compat_scenario server-side-apply
 # Server-side apply (ADR 0025): two managers, a conflict, --force-conflicts,
 # kubectl diff and a server dry run that change nothing.
