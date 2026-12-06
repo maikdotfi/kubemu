@@ -13,9 +13,14 @@
 //! node ports were fuzzed. Traffic policy, health check and load balancer
 //! fields are set only where they are valid: kubemu does not validate them.
 
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::net::Ipv4Addr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use kubemu_api::{Api, Cidr, ClusterNetwork, HttpRequest};
+use kubemu_api::{Api, Cidr, ClusterNetwork, ClusterState, HttpRequest};
+use kubemu_env::{Env, Rng};
 use serde_json::{Map, Value, json};
 
 use crate::{CaseResult, Gen, Oracle};
@@ -429,6 +434,53 @@ fn ip_fields(obj: &Value, asked: &[String], cidr: Cidr, used: &[String]) -> Resu
     }))
 }
 
+/// A new cluster `c` on `cidr`, whose rng is where `add_cluster_with` on
+/// `real_env(Some(seed))` would leave it. A new cluster costs ~20 ms (its
+/// keys, bootstrap RBAC), most of a case, so one per CIDR is built once and
+/// restored, in O(1), for each case; the draws its setup took (a fixed
+/// count) are skipped, so cluster IPs and node ports are still those of
+/// building the cluster for the case.
+fn cluster(seed: u64, cidr: Cidr) -> Api {
+    let (state, draws) = BASES.with_borrow_mut(|bases| {
+        bases
+            .entry(cidr.to_string())
+            .or_insert_with(|| {
+                let net = ClusterNetwork::new("10.64.0.0/16".parse().expect("valid"), cidr)
+                    .expect("disjoint");
+                let (env, _) = kubemu_env_real::real_env(Some(0));
+                let counted = Arc::new(Counted(env.rng, AtomicU64::new(0)));
+                let mut api = Api::new(Env::new(env.clock, counted.clone()));
+                api.add_cluster_with("c", net);
+                let state = api.capture("c").expect("added above");
+                (state, counted.1.load(Ordering::Relaxed))
+            })
+            .clone()
+    });
+    let (env, _) = kubemu_env_real::real_env(Some(seed));
+    for _ in 0..draws {
+        env.rng.next_u64();
+    }
+    let mut api = Api::new(env);
+    api.restore("c", &state, "base").expect("a new Api");
+    api
+}
+
+thread_local! {
+    /// Per CIDR, a pristine cluster and the rng draws building it took.
+    static BASES: RefCell<BTreeMap<String, (ClusterState, u64)>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+/// An rng that counts its draws.
+#[derive(Debug)]
+struct Counted(Arc<dyn Rng>, AtomicU64);
+
+impl Rng for Counted {
+    fn next_u64(&self) -> u64 {
+        self.1.fetch_add(1, Ordering::Relaxed);
+        self.0.next_u64()
+    }
+}
+
 /// One case: a create, or an update of a Service kubemu stored.
 pub fn service_case(oracle: &mut Oracle, seed: u64) -> CaseResult {
     let mut g = Gen::new(seed);
@@ -436,10 +488,7 @@ pub fn service_case(oracle: &mut Oracle, seed: u64) -> CaseResult {
     let cidr: Cidr = pick(&mut g, &["10.96.0.0/24", "10.96.0.0/28"])
         .parse()
         .expect("valid");
-    let net = ClusterNetwork::new("10.64.0.0/16".parse().expect("valid"), cidr).expect("disjoint");
-    let (env, _) = kubemu_env_real::real_env(Some(seed));
-    let mut api = Api::new(env);
-    api.add_cluster_with("c", net);
+    let mut api = cluster(seed, cidr);
     let call = |api: &mut Api, method: &str, path: &str, body: &Value| {
         let r = api
             .handle("c", &HttpRequest::new(method, path).json(body))
