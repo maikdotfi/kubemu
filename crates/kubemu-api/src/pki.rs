@@ -317,6 +317,21 @@ impl Pki {
         &self.sa_kid
     }
 
+    /// `/openid/v1/jwks`: the ServiceAccount signing key as a JWK set, as
+    /// upstream's `publicJWKSFromKeys` (`use`, `kty`, `kid`, `crv`, `alg`, `x`, `y`).
+    pub fn jwks(&self) -> serde_json::Value {
+        let p = self.sa_key.verifying_key().to_sec1_point(false);
+        serde_json::json!({"keys": [{
+            "use": "sig",
+            "kty": "EC",
+            "kid": self.sa_kid,
+            "crv": "P-256",
+            "alg": "ES256",
+            "x": encode_url(p.x().expect("uncompressed")),
+            "y": encode_url(p.y().expect("uncompressed")),
+        }]})
+    }
+
     /// Signs a JWT's `header.payload` with ES256; returns the signature,
     /// base64url (R || S, as JWS).
     pub(crate) fn sign_jwt(&self, signing_input: &str) -> String {

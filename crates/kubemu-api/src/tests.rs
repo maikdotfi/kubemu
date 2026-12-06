@@ -725,6 +725,35 @@ fn service_account_tokens_authenticate() {
                 .with_authorization(auth),
         )
     };
+    // Issuer discovery: a ServiceAccount (system:service-account-issuer-
+    // discovery) reads the issuer and a JWKS whose key verifies the token.
+    let disco = |t: &mut T, path: &str| {
+        t.raw(HttpRequest::new("GET", path).with_authorization(&format!("Bearer {tok}")))
+    };
+    let r = disco(&mut t, "/.well-known/openid-configuration");
+    let v = r.value().unwrap();
+    assert_eq!(
+        (r.status, &v["issuer"]),
+        (200, &json!(crate::token::API_AUDIENCE))
+    );
+    assert_eq!(
+        v["jwks_uri"],
+        format!("{}/openid/v1/jwks", crate::token::API_AUDIENCE)
+    );
+    let r = disco(&mut t, "/openid/v1/jwks/");
+    assert_eq!(
+        (r.status, r.content_type.as_str()),
+        (200, "application/jwk-set+json")
+    );
+    let jwk = r.value().unwrap()["keys"][0].clone();
+    assert_eq!(jwk["kid"], header["kid"]);
+    let coord = |c: &str| crate::base64::decode_url(jwk[c].as_str().unwrap()).unwrap();
+    let point = [&[4u8][..], &coord("x"), &coord("y")].concat();
+    let key = p256::ecdsa::VerifyingKey::from_sec1_bytes(&point).unwrap();
+    let (input, sig) = tok.rsplit_once('.').unwrap();
+    let sig = p256::ecdsa::Signature::from_slice(&crate::base64::decode_url(sig).unwrap()).unwrap();
+    p256::ecdsa::signature::Verifier::verify(&key, input.as_bytes(), &sig).unwrap();
+
     let (s, v) = as_(&mut t, &format!("Bearer {tok}"));
     assert_eq!(s, 201, "{v}");
     let u = &v["status"]["userInfo"];

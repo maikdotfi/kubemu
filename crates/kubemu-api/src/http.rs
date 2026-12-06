@@ -272,6 +272,10 @@ pub enum Target {
     OpenApiV2,
     /// `/openapi/v3` (`None`) or one document.
     OpenApiV3(Option<String>),
+    /// `/.well-known/openid-configuration`: ServiceAccount issuer discovery.
+    OpenIdConfiguration,
+    /// `/openid/v1/jwks`: the ServiceAccount signing keys.
+    Jwks,
     Resource(ResourcePath),
 }
 
@@ -303,6 +307,8 @@ pub fn parse_path(path: &str) -> Option<Target> {
         ["openapi", "v2"] => return Some(Target::OpenApiV2),
         ["openapi", "v3"] => return Some(Target::OpenApiV3(None)),
         ["openapi", "v3", rest @ ..] => return Some(Target::OpenApiV3(Some(rest.join("/")))),
+        [".well-known", "openid-configuration"] => return Some(Target::OpenIdConfiguration),
+        ["openid", "v1", "jwks"] => return Some(Target::Jwks),
         ["apis", g] => {
             return Some(Target::GroupDiscovery {
                 group: (*g).to_owned(),

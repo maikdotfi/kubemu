@@ -127,6 +127,11 @@ run = [
   'sudo -E KUBECACHEDIR=target/bench-corpus/kube target/release/kubemu-bench --kubemu target/release/kubemu --corpus testing/corpus/cloudnative-pg --kubectl "$(mise which kubectl)" --manifest target/bench-corpus/cnpg-$(cat testing/corpus/cloudnative-pg/VERSION).yaml --state-dir /tmp/kubemu-bench-corpus',
 ]
 
+[tasks.conformance-auth]
+description = "M5's exit criterion (ADR 0036): upstream e2e.test v1.37.3's [sig-auth] [Conformance] tests under `kubemu up --executor real`, minus testing/conformance/sig-auth.skip (needs sudo and network; CI's privileged job)"
+depends = ["build-kubemu"]
+run = ['mkdir -p target/conformance', 'sudo -E KUBECTL="$(mise which kubectl)" scripts/conformance-auth.sh']
+
 [tasks.reference-app]
 description = "The reference chart under `kubemu up --executor real`: helm install, traffic through the ingress, clean uninstall (needs sudo and network; CI's reference-app job)"
 depends = ["build-kubemu"]

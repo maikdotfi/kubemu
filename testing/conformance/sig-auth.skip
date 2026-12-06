@@ -1,0 +1,7 @@
+# [sig-auth] [Conformance] tests of e2e.test v1.37.3 that kubemu does not run
+# (ADR 0036, E1). One ginkgo regex per line, then `# #ISSUE why`; every
+# other [sig-auth] [Conformance] test must pass (scripts/conformance-auth.sh).
+\[sig-auth\] Certificates API # #36 CertificateSigningRequests are not served
+\[sig-auth\] PodCertificateRequest API # #36 certificates.k8s.io is not served
+\[sig-auth\] Projected PodCertificate # #36 PodCertificateRequests and podCertificate projections are not served
+\[FeatureGate:ClusterTrustBundle\] # #36 ClusterTrustBundles and their projections are not served

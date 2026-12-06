@@ -1094,7 +1094,12 @@ impl Api {
         if matches!(t, Target::OpenApiV2) && wants_openapi_v2_protobuf(accept) {
             return Ok(crd_openapi::v2_protobuf(catalog));
         }
-        if !matches!(t, Target::Health) {
+        // Upstream's OIDC handlers do not negotiate, and OIDC clients send
+        // no Kubernetes Accept.
+        if !matches!(
+            t,
+            Target::Health | Target::OpenIdConfiguration | Target::Jwks
+        ) {
             accepts_json(accept)?;
         }
         Ok(match t {
@@ -1122,6 +1127,29 @@ impl Api {
             },
             Target::OpenApiV2 => crd_openapi::v2(catalog),
             Target::OpenApiV3(p) => crd_openapi::v3(catalog, p.as_deref())?,
+            // ServiceAccount issuer discovery, as upstream's
+            // `serviceaccount.NewOpenIDMetadataProvider`. The JWKS is
+            // served under the issuer, which pods resolve to this server
+            // (upstream defaults to the API server's external address).
+            Target::OpenIdConfiguration => HttpResponse::json(
+                200,
+                serde_json::json!({
+                    "issuer": token::API_AUDIENCE,
+                    "jwks_uri": format!("{}/openid/v1/jwks", token::API_AUDIENCE),
+                    "response_types_supported": ["id_token"],
+                    "subject_types_supported": ["public"],
+                    "id_token_signing_alg_values_supported": ["ES256"],
+                }),
+            ),
+            Target::Jwks => {
+                let pki = self
+                    .pkis
+                    .get(cluster)
+                    .ok_or_else(|| ApiError::not_found_path(&req.path))?;
+                let mut r = HttpResponse::json(200, pki.jwks());
+                r.content_type = "application/jwk-set+json".into();
+                r
+            }
             Target::Resource(_) => unreachable!("handled by the caller"),
         })
     }
