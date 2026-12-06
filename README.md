@@ -2,7 +2,7 @@
 
 > **kubemu** (pronounced *kube emu*) is a single Rust binary that emulates enough of Kubernetes to deploy and test real workloads (app, database, ingress, operators) across multiple clusters, in CI or locally. It uses a fraction of the resources of kind/k3s, and seeded fault injection is a first-class feature.
 
-> **Status: M0–M4 are done.** Real workloads (M2), operators such as cert-manager and CloudNativePG (M3), and snapshots, forks and seeded fault injection (M4) work and are checked in CI. T3 (§5) is M5: RBAC is enforced and passes its exit criterion, upstream's `[sig-auth]` conformance tests minus a skip list ([`testing/conformance`](testing/conformance/README.md)); NetworkPolicy, dynamic provisioning and HPA are next. Gateway API may not ship in kubemu itself: it is large, and serving it through an existing implementation run as a dependency is being weighed against building it in. Multi-cluster is M6. Turso for Postgres is postponed to the distant future ([ADR 0006](docs/adr/0006-turso-boundary.md), #51). Known gaps are [GitHub issues labelled `known-gap`](https://github.com/maikdotfi/kubemu/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-gap).
+> **Status: M0–M4 are done.** Real workloads (M2), operators such as cert-manager and CloudNativePG (M3), and snapshots, forks and seeded fault injection (M4) work and are checked in CI. T3 (§5) is M5: RBAC is enforced and passes its exit criterion, upstream's `[sig-auth]` conformance tests minus a skip list ([`testing/conformance`](testing/conformance/README.md)); NetworkPolicy ([ADR 0037](docs/adr/0037-network-policy.md), Proposed), dynamic provisioning and HPA are next. Gateway API may not ship in kubemu itself: it is large, and serving it through an existing implementation run as a dependency is being weighed against building it in. Multi-cluster is M6. Turso for Postgres is postponed to the distant future ([ADR 0006](docs/adr/0006-turso-boundary.md), #51). Known gaps are [GitHub issues labelled `known-gap`](https://github.com/maikdotfi/kubemu/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-gap).
 
 **Kubernetes API supported today** (Kubernetes v1 APIs; details in §5):
 - **API machinery:** discovery, OpenAPI v2/v3, CRUD, list/watch with resourceVersions, bookmarks and watch-list, label and field selectors, strategic merge / JSON merge / JSON patch, server-side apply with managed fields, finalizers, ownerReferences and garbage collection, `kubectl` table output, protobuf request bodies.
@@ -300,6 +300,7 @@ ADRs live in [`docs/adr/`](docs/adr/); the accepted ones there cover M0–M4. Th
 |---|---|---|---|
 | [0009](docs/adr/0009-license-and-naming.md) | License and naming (check that "kubemu" is free on crates.io and GitHub) | Proposed, not written | M7 |
 | [0036](docs/adr/0036-rbac-enforcement.md) | RBAC enforcement (T3) | Accepted | M5 |
+| [0037](docs/adr/0037-network-policy.md) | NetworkPolicy: served and enforced, decided in the core per new connection (T3) | Proposed | M5 |
 ---
 
 ## 15. Definition of success for v1
