@@ -3,8 +3,9 @@
 //! engine over the same pods, namespaces and policies). Random pods in a
 //! few namespaces, some sharing an IP, finished or `hostNetwork`; random
 //! policies over a small label space; one new connection between pod IPs
-//! and outside addresses. kubemu's own rules (the node, a pod to itself,
-//! DNS) are not upstream's and are left out.
+//! and outside addresses, sometimes to the node. kubemu's own rules
+//! (connections the node opens, a pod to itself, DNS) are not upstream's
+//! and are left out.
 
 use std::net::Ipv4Addr;
 
@@ -105,7 +106,7 @@ fn peer(g: &mut Gen) -> Value {
         3 | 4 => json!({"namespaceSelector": ns_selector(g)}),
         5 => json!({"podSelector": selector(g), "namespaceSelector": ns_selector(g)}),
         _ => {
-            let mut b = json!({"cidr": *g.pick(&["10.64.0.2/32", "10.64.0.4/31", "10.64.0.0/29", "192.168.0.0/16", "0.0.0.0/0"])});
+            let mut b = json!({"cidr": *g.pick(&["10.64.0.2/32", "10.64.0.4/31", "10.64.0.0/29", "10.64.0.1/32", "192.168.0.0/16", "0.0.0.0/0"])});
             if g.chance(1, 3) {
                 b["except"] = json!([*g.pick(&[
                     "10.64.0.2/32",
@@ -206,7 +207,14 @@ pub fn netpol_case(oracle: &mut Oracle, seed: u64) -> CaseResult {
             (*g.pick(OUTSIDE)).to_owned()
         }
     };
-    let (src, dst) = (end(&mut g), end(&mut g));
+    // To the node is egress to an address with no pod, as upstream's
+    // engine sees it; from the node is always allowed (kubemu's rule).
+    let src = end(&mut g);
+    let dst = if g.chance(1, 10) {
+        NODE.to_string()
+    } else {
+        end(&mut g)
+    };
     // Mostly in the namespace of a pod at either end, so it is isolated.
     let near: Vec<&str> = pods
         .iter()

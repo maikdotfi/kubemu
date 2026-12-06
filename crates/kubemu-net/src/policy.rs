@@ -17,8 +17,10 @@
 //!   not finished; of several with one IP, the one not being deleted,
 //!   then the running one.
 //!
-//! kubemu's own rules (ADR 0037): the node, the cluster's gateway, is
-//! always allowed both ways; a pod talking to itself is allowed; DNS is a
+//! kubemu's own rules (ADR 0037): connections the node (the cluster's
+//! gateway) opens are always allowed, as kind accepts what root on the
+//! node opens; a pod's connections to the node are egress like any other,
+//! allowed by `ipBlock` only; a pod talking to itself is allowed; DNS is a
 //! virtual pod `kube-system/kube-dns` ([`View::decide_dns`]).
 
 use std::collections::BTreeMap;
@@ -195,8 +197,10 @@ impl<'a> View<'a> {
     }
 
     fn between(&self, src: End<'_>, dst: End<'_>, c: &Conn) -> Verdict {
-        // ADR 0037: the node is always allowed, both ways.
-        if matches!(src, End::Node) || matches!(dst, End::Node) {
+        // ADR 0037 (amended): what the node opens is allowed; what pods
+        // open to it goes through their egress, the node matching
+        // `ipBlock` only.
+        if matches!(src, End::Node) {
             return allow("node");
         }
         let dst_pod = match dst {
@@ -420,11 +424,28 @@ mod tests {
     }
 
     #[test]
-    fn node_and_self_are_always_allowed() {
+    fn node_and_self() {
         let p = [deny_all("app")];
         assert!(!decide(&p, tcp(WEB, DB, 5432)).allowed);
         assert_eq!(decide(&p, tcp(NODE, DB, 5432)).by, "node");
-        assert_eq!(decide(&p, tcp(DB, NODE, 6443)).by, "node");
+        // To the node (the API server) is egress: denied, unless an
+        // ipBlock holds the gateway; a selector never matches the node.
+        assert!(!decide(&p, tcp(DB, NODE, 6443)).allowed);
+        let to = |peer: Value| {
+            np(
+                "app",
+                "api",
+                json!({"podSelector": {}, "policyTypes": ["Egress"],
+                "egress": [{"to": [peer], "ports": [{"port": 6443, "protocol": "TCP"}]}]}),
+            )
+        };
+        let api = [
+            deny_all("app"),
+            to(json!({"ipBlock": {"cidr": "10.64.0.1/32"}})),
+        ];
+        assert_eq!(decide(&api, tcp(DB, NODE, 6443)).by, "egress by app/api");
+        let sel = [deny_all("app"), to(json!({"namespaceSelector": {}}))];
+        assert!(!decide(&sel, tcp(DB, NODE, 6443)).allowed);
         assert_eq!(decide(&p, tcp(DB, DB, 5432)).by, "self");
         assert_eq!(decide(&[], tcp(WEB, DB, 5432)).by, "not isolated");
     }

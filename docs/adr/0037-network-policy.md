@@ -2,6 +2,7 @@
 
 - Status: Accepted (signed off by the project owner, 2026-12-06)
 - Date: 2026-12-06
+- Amended: 2026-12-06 (signed off by the project owner): a pod's egress to the node is checked like egress to any other address, as kind's enforcer does; only connections the node opens are always allowed.
 
 ## Context
 
@@ -66,7 +67,8 @@ Constraints: decisions in the synchronous core so DST and fuzzing cover them (AD
 ### Evaluator (`kubemu-net::policy`, core)
 - `decide(view, conn) -> Verdict { allowed, by }`, where `conn` is source and destination IPv4, protocol and destination port, and `view` holds pods (by IP, from live pods' `podIPs`), namespaces' labels, and policies, built from store objects in `BTreeMap`s.
 - Rules as upstream: isolation per direction, union of rules, both sides needed; peers as above; named ports resolved on the destination pod's container ports for the connection's protocol; `endPort` inclusive.
-- Endpoints that are not pods: the gateway is the node (always allowed both ways, except DNS per C1); any other address is matched by `ipBlock` only. A pod talking to its own IP is always allowed.
+- Endpoints that are not pods: the gateway is the node. Connections the node opens to pods are always allowed (probes, webhook calls, the ingress, the proxy's backend side), as kind accepts what root on the node opens. A pod's connections to the node (the API server on `gateway:6443`, the `kubernetes` Service's endpoint) are egress like any other: an egress policy must allow the gateway by `ipBlock`, as on kind, where default-deny egress also cuts pods off the API server. Any other address is matched by `ipBlock` only. A pod talking to its own IP is always allowed.
+  - *Amended:* this read "always allowed both ways" until a reading of kube-network-policies (v1.1.3, `pkg/dataplane`) showed it queues a pod's traffic to the host through its INPUT chain and bypasses only root-owned node sockets.
 - `by` names the deciding policy or the reason (`not isolated`, `node`, `no rule allows`), for logs and the report.
 
 ### Proxy and DNS (core decides, shell acts)
@@ -83,7 +85,7 @@ Constraints: decisions in the synchronous core so DST and fuzzing cover them (AD
 - Pods are isolated from their first instant: the kubelet records the pod IP before containers start, and the evaluator reads pods from the store at decision time.
 
 ### Checks
-- **Differential fuzz:** a `netpol` op in `oracle-go` runs kube-network-policies' `PolicyEngine` with its standard NetworkPolicy evaluator and informer pod lookup (v1.1.3, a test-only dependency) over random pods, namespaces, policies and connections; kubemu's `decide` must agree. kubemu's own rules (the node, a pod to itself, DNS) are not upstream's and have unit tests instead.
+- **Differential fuzz:** a `netpol` op in `oracle-go` runs kube-network-policies' `PolicyEngine` with its standard NetworkPolicy evaluator and informer pod lookup (v1.1.3, a test-only dependency) over random pods, namespaces, policies and connections; kubemu's `decide` must agree. kubemu's own rules (connections the node opens, a pod to itself, DNS) are not upstream's and have unit tests instead.
 - **DST:** simulated clients connect through the proxy and query DNS under random policies; the invariant is that a connection is served exactly when the evaluator over the store at that moment allows it.
 - **Corpus:** cert-manager, CloudNativePG and the reference app pass with their charts' NetworkPolicies enabled where the charts offer them; a default-deny-egress case shows DNS failing until a DNS allowance is added.
 - **E1** as above, in CI.
@@ -91,7 +93,7 @@ Constraints: decisions in the synchronous core so DST and fuzzing cover them (AD
 ## Consequences
 
 - Charts with NetworkPolicies install, and suites can test them: a policy that blocks the app, or a missing DNS allowance, fails on kubemu as on kind.
-- Traffic from the node is always allowed, so kubemu's built-in ingress reaches pods whatever their ingress policies say. On kind with ingress-nginx in its own namespace, a policy must allow that namespace. This is the docs' node rule applied to an ingress that runs on the node, as with a `hostNetwork` controller; users who deploy their own ingress controller as pods get it enforced.
+- Traffic from the node is always allowed (traffic to it is not), so kubemu's built-in ingress reaches pods whatever their ingress policies say. On kind with ingress-nginx in its own namespace, a policy must allow that namespace. This is the docs' node rule applied to an ingress that runs on the node, as with a `hostNetwork` controller; users who deploy their own ingress controller as pods get it enforced.
 - A denied Service connection is a stall after a successful connect, not a connect timeout. Clients with connect timeouts but no read timeouts see a different failure than on kind.
 - One more kernel requirement (NFQUEUE) for `--executor real`; hosts without it need `--network-policy off`, said at startup. Orbs cannot run the kernel path (ADR 0004); the evaluator, proxy and DNS decisions run under DST and fuzzing, the kernel path in privileged CI.
 - Per new connection, a userspace round trip in the cluster's process. Fine at test scale; the isolated-pods set is the first optimisation if benches show a cost.
