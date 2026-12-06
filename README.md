@@ -310,7 +310,7 @@ ADRs live in [`docs/adr/`](docs/adr/); the accepted ones there cover M0–M4. Th
 
 | # | Decision | Status | Needed by |
 |---|---|---|---|
-| [0006](docs/adr/0006-turso-boundary.md) | Turso integration boundary: in-process API, connection model, how substitution is declared | Proposed, not written | M5 |
+| [0006](docs/adr/0006-turso-boundary.md) | Turso integration boundary: in-process API, connection model, how substitution is declared | Proposed, awaiting sign-off | M5 |
 | [0009](docs/adr/0009-license-and-naming.md) | License and naming (check that "kubemu" is free on crates.io and GitHub) | Proposed, not written | M7 |
 ---
 

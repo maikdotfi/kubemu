@@ -9,7 +9,7 @@ The decisions in README §14 are written here first. Copy `0000-template.md`, ta
 | [0003](0003-pod-networking.md) | Pod networking default: netns+veth, per-cluster bridge | Accepted |
 | [0004](0004-rootful-first.md) | Rootful privilege model | Accepted |
 | [0005](0005-image-format.md) | Image format: plain overlay for v1 | Accepted |
-| [0006](0006-turso-boundary.md) | Turso integration boundary | Accepted |
+| [0006](0006-turso-boundary.md) | Turso integration boundary: Postgres substituted per pod by an annotation, Turso in-process on the pod's address, no `Database` CRD or SQLite in M5 | Proposed |
 | [0007](0007-k8s-version-policy.md) | Kubernetes version policy | Accepted |
 | [0008](0008-ci-forge.md) | Forge choice for CI | Accepted; root trigger amended by 0004 |
 | [0009](0009-license-and-naming.md) | License and naming | Accepted |
