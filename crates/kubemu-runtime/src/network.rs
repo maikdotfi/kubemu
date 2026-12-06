@@ -14,8 +14,12 @@
 //! denied connection is held without data for the connect timeout, then
 //! closed (on kind the SYN is dropped and the client times out). DNS asks
 //! once per query, as egress to the virtual `kube-system/kube-dns` pod; a
-//! denied query gets no answer. Not yet: connections that do not cross
-//! the proxy or DNS (pod to pod by IP, pod egress out of the cluster).
+//! denied query gets no answer. Connections that do not cross the proxy
+//! or DNS (pod to pod by IP, pod to the node, pod egress out of the
+//! cluster) reach the core through NFQUEUE: the table `kubemu-netpol`
+//! queues the first packet of each new connection from a pod, the
+//! verdict drops or accepts it, and conntrack keeps that verdict for the
+//! connection's later packets.
 //!
 //! A cluster's bridge (`kmu0`), gateway, Service addresses, DNS, the API
 //! server's pod listener and the host ends of pod veths live in its own
@@ -46,13 +50,14 @@ use kubemu_env::Env;
 use kubemu_env_real::fs;
 use kubemu_env_real::linux::{self, NetNs};
 use kubemu_env_real::net::Dialer;
-use kubemu_env_real::netlink::{self, Rtnl};
+use kubemu_env_real::netlink::{self, NfQueue, Rtnl};
 use kubemu_faults::{Direction, Fault, Faults};
 use kubemu_net::dns::{self, Answer};
 use kubemu_net::policy::{self, Conn, Protocol, Verdict};
 use kubemu_net::proxy::{Listener, Plan, Route};
 use kubemu_net::{Cidr, ClusterNetwork, links};
 use serde_json::Value;
+use tokio::io::unix::AsyncFd;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 
@@ -317,6 +322,33 @@ pub fn start(
         enforce: network_policy,
         gateway: net.gateway,
     };
+    if network_policy {
+        // The reader first: the rules drop what no reader takes.
+        let gateway = net.gateway;
+        let queue = net
+            .ns
+            .run(move || -> io::Result<NfQueue> {
+                let q = NfQueue::open(QUEUE)
+                    .map_err(|e| io::Error::other(format!("NFQUEUE (nfnetlink_queue): {e}")))?;
+                netlink::add_netpol_queue(gateway, links::BRIDGE, QUEUE).map_err(|e| {
+                    io::Error::other(format!(
+                        "nftables queue and bridge conntrack (nft_queue, nf_conntrack_bridge): {e}"
+                    ))
+                })?;
+                Ok(q)
+            })
+            .and_then(|r| r)
+            // SAFETY: the NfQueue owns its socket until the AsyncFd drops
+            // it, so its raw fd stays valid and the same.
+            .and_then(|q| Ok(unsafe { AsyncFd::register(q) }?))
+            .map_err(|e| {
+                format!(
+                    "NetworkPolicy enforcement needs kernel support this host lacks: {e}; \
+                     run with --network-policy off to store NetworkPolicies without enforcing them (ADR 0037)"
+                )
+            })?;
+        rt.spawn(serve_queue(queue, rx.clone(), policy));
+    }
     rt.spawn(serve_dns(
         Arc::new(sock),
         rx.clone(),
@@ -586,6 +618,47 @@ async fn copy_until(
         }
     }
     false
+}
+
+/// The NFQUEUE queue of a cluster's namespace (queues are per namespace).
+const QUEUE: u16 = 100;
+
+/// ADR 0037's kernel path: decides each new connection a pod opens that
+/// does not go through the proxy or DNS (pod to pod by IP, to the node,
+/// out of the cluster), from the latest objects.
+async fn serve_queue(mut q: AsyncFd<NfQueue>, rx: watch::Receiver<Arc<Snapshot>>, policy: Policy) {
+    let mut gone = rx.clone();
+    loop {
+        tokio::select! {
+            r = q.readable_mut() => {
+                let Ok(mut ready) = r else { return };
+                let packets = match ready.try_io(|q| q.get_mut().recv()) {
+                    Ok(Ok(p)) => p,
+                    Ok(Err(e)) => {
+                        eprintln!("kubemu: NetworkPolicy queue: {e}");
+                        continue;
+                    }
+                    Err(_would_block) => continue,
+                };
+                let snap = Arc::clone(&rx.borrow());
+                for p in packets {
+                    let accept = match Conn::of_packet(&p.packet) {
+                        Some(c) => policy.allows(
+                            &snap,
+                            || format!("{} -> {}:{}/{}", c.src, c.dst, c.port, c.protocol.as_str()),
+                            |v| v.decide_from_pod(&c),
+                        ),
+                        None => true,
+                    };
+                    if let Err(e) = q.get_mut().verdict(p.id, accept) {
+                        eprintln!("kubemu: NetworkPolicy verdict: {e}");
+                    }
+                }
+            }
+            // The cluster is gone (`kubemu down`).
+            r = gone.changed() => if r.is_err() { return },
+        }
+    }
 }
 
 const UPSTREAM_TIMEOUT: Duration = Duration::from_secs(5);

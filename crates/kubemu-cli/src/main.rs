@@ -442,7 +442,7 @@ fn up(o: Opts) -> ExitCode {
         );
     } else if o.network_policy {
         eprintln!(
-            "kubemu: NetworkPolicies are enforced on connections through Services and on cluster DNS queries; not yet on pod-to-pod connections by IP or pod egress out of the cluster (ADR 0037)"
+            "kubemu: NetworkPolicies are enforced on connections through Services, on cluster DNS queries, and through NFQUEUE on every other connection a pod opens: to pods by IP, to the node and out of the cluster (ADR 0037)"
         );
     } else {
         eprintln!(

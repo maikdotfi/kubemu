@@ -57,6 +57,36 @@ pub struct Conn {
     pub port: u16,
 }
 
+impl Conn {
+    /// The connection an IPv4 packet opens, as the NFQUEUE reader gets it
+    /// (from the IP header on): `None` for other protocols (ICMP and the
+    /// rest, which kubemu lets through), fragments after the first, and
+    /// packets too short to hold the destination port.
+    pub fn of_packet(p: &[u8]) -> Option<Conn> {
+        if p.len() < 20 || p[0] >> 4 != 4 {
+            return None;
+        }
+        let ihl = usize::from(p[0] & 0x0f) * 4;
+        let frag_offset = u16::from_be_bytes([p[6], p[7]]) & 0x1fff;
+        let protocol = match p[9] {
+            6 => Protocol::Tcp,
+            17 => Protocol::Udp,
+            132 => Protocol::Sctp,
+            _ => return None,
+        };
+        if ihl < 20 || frag_offset != 0 {
+            return None;
+        }
+        let port = p.get(ihl + 2..ihl + 4)?;
+        Some(Conn {
+            src: Ipv4Addr::new(p[12], p[13], p[14], p[15]),
+            dst: Ipv4Addr::new(p[16], p[17], p[18], p[19]),
+            protocol,
+            port: u16::from_be_bytes([port[0], port[1]]),
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Verdict {
     pub allowed: bool,
@@ -180,6 +210,25 @@ impl<'a> View<'a> {
             return allow("self");
         }
         self.between(self.end(c.src), self.end(c.dst), c)
+    }
+
+    /// Whether a connection whose first packet came in from a pod's side
+    /// of the bridge may be opened (the NFQUEUE path). Its source is a
+    /// pod whatever address it claims: one claiming the node's is
+    /// dropped, so a pod with `CAP_NET_RAW` cannot pass as the node.
+    /// Queries to cluster DNS pass, since DNS decides per query
+    /// ([`View::decide_dns`]).
+    pub fn decide_from_pod(&self, c: &Conn) -> Verdict {
+        if c.src == self.node {
+            return Verdict {
+                allowed: false,
+                by: "a pod claimed the node's address".to_owned(),
+            };
+        }
+        if c.dst == self.node && c.protocol == Protocol::Udp && c.port == 53 {
+            return allow("DNS decides per query");
+        }
+        self.decide(c)
     }
 
     /// Whether `src` may query cluster DNS over `protocol`: egress to the
@@ -448,6 +497,53 @@ mod tests {
         assert!(!decide(&sel, tcp(DB, NODE, 6443)).allowed);
         assert_eq!(decide(&p, tcp(DB, DB, 5432)).by, "self");
         assert_eq!(decide(&[], tcp(WEB, DB, 5432)).by, "not isolated");
+    }
+
+    #[test]
+    fn packets_from_pods() {
+        // A TCP SYN from WEB:40000 to DB:5432 with a 24-byte IP header
+        // (one option word), as NFQUEUE hands it over.
+        let mut syn = vec![0x46, 0, 0, 44, 0, 1, 0x40, 0, 64, 6, 0, 0];
+        syn.extend(WEB.octets());
+        syn.extend(DB.octets());
+        syn.extend([1, 0, 0, 0]); // the option word
+        syn.extend([0x9c, 0x40, 0x15, 0x38]); // ports 40000 -> 5432
+        syn.extend([0; 16]);
+        let c = Conn::of_packet(&syn).unwrap();
+        assert_eq!(c, tcp(WEB, DB, 5432));
+        // A later fragment, ICMP and a truncated header open nothing.
+        let mut later = syn.clone();
+        later[7] = 1;
+        assert_eq!(Conn::of_packet(&later), None);
+        let mut icmp = syn.clone();
+        icmp[9] = 1;
+        assert_eq!(Conn::of_packet(&icmp), None);
+        assert_eq!(Conn::of_packet(&syn[..27]), None);
+
+        let pods = [pod("app", "web", "web", WEB), pod("app", "db", "db", DB)];
+        let nss = [ns("app")];
+        let nps = [deny_all("app")];
+        let (p, n, np): (Vec<&Value>, Vec<&Value>, Vec<&Value>) = (
+            pods.iter().collect(),
+            nss.iter().collect(),
+            nps.iter().collect(),
+        );
+        let v = View::new(NODE, &p, &n, &np);
+        assert!(!v.decide_from_pod(&c).allowed);
+        // Claiming the node's address does not get a pod through, even
+        // where nothing is isolated.
+        let empty = View::new(NODE, &p, &n, &[]);
+        assert!(!empty.decide_from_pod(&tcp(NODE, DB, 5432)).allowed);
+        assert!(empty.decide_from_pod(&tcp(WEB, DB, 5432)).allowed);
+        // DNS on the node passes to the DNS server; other ports on the
+        // node are egress.
+        let dns = Conn {
+            protocol: Protocol::Udp,
+            ..tcp(WEB, NODE, 53)
+        };
+        assert!(v.decide_from_pod(&dns).allowed);
+        assert!(!v.decide_from_pod(&tcp(WEB, NODE, 53)).allowed);
+        assert!(!v.decide_from_pod(&tcp(WEB, NODE, 6443)).allowed);
     }
 
     #[test]

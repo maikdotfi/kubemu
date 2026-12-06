@@ -1,6 +1,7 @@
 //! Pod networking primitives (ADR 0003): blocking rtnetlink for the
-//! cluster bridge, pod veths, addresses and routes, and nftables for the
-//! egress masquerade. Names and decisions come from `kubemu-net`; this
+//! cluster bridge, pod veths, addresses and routes, nftables for the
+//! egress masquerade and NetworkPolicy's queue, and the NFQUEUE reader
+//! (ADR 0037). Names and decisions come from `kubemu-net`; this
 //! module only talks to the kernel. Needs `CAP_NET_ADMIN` (ADR 0004).
 //!
 //! A [`Rtnl`] socket stays bound to the network namespace it was opened
@@ -283,13 +284,14 @@ mod nft {
     pub const NEW_RULE: u16 = SUBSYS | 6;
     const BATCH_BEGIN: u16 = 16;
     const BATCH_END: u16 = 17;
-    const NFPROTO_IPV4: u8 = 2;
+    pub const NFPROTO_IPV4: u8 = 2;
+    pub const NFPROTO_BRIDGE: u8 = 7;
     const NESTED: u16 = 0x8000;
     const NLMSG_ERROR: u16 = 2;
     const NLMSG_DONE: u16 = 3;
 
     /// Netlink attributes, appended in order.
-    #[derive(Debug, Default)]
+    #[derive(Clone, Debug, Default)]
     pub struct Attrs(pub Vec<u8>);
 
     impl Attrs {
@@ -309,6 +311,9 @@ mod nft {
         pub fn u32(self, ty: u16, v: u32) -> Self {
             self.raw(ty, &v.to_be_bytes())
         }
+        pub fn u16(self, ty: u16, v: u16) -> Self {
+            self.raw(ty, &v.to_be_bytes())
+        }
         pub fn bytes(self, ty: u16, v: &[u8]) -> Self {
             self.raw(ty, v)
         }
@@ -317,7 +322,7 @@ mod nft {
         }
     }
 
-    fn msg(ty: u16, flags: u16, seq: u32, family: u8, res_id: u16, attrs: &[u8]) -> Vec<u8> {
+    pub fn msg(ty: u16, flags: u16, seq: u32, family: u8, res_id: u16, attrs: &[u8]) -> Vec<u8> {
         let len = 16 + 4 + attrs.len();
         let mut b = Vec::with_capacity(len);
         b.extend_from_slice(&(len as u32).to_ne_bytes());
@@ -331,7 +336,7 @@ mod nft {
         b
     }
 
-    fn socket() -> io::Result<Socket> {
+    pub fn socket() -> io::Result<Socket> {
         let mut s = Socket::new(netlink_sys::protocols::NETLINK_NETFILTER)?;
         s.bind_auto()?;
         s.connect(&SocketAddr::new(0, 0))?;
@@ -339,7 +344,7 @@ mod nft {
     }
 
     /// Splits a datagram into (type, seq, payload after nlmsghdr).
-    fn parts(data: &[u8]) -> Vec<(u16, u32, &[u8])> {
+    pub fn parts(data: &[u8]) -> Vec<(u16, u32, &[u8])> {
         let mut out = Vec::new();
         let mut off = 0;
         while off + 16 <= data.len() {
@@ -355,26 +360,24 @@ mod nft {
         out
     }
 
-    fn errno(payload: &[u8]) -> i32 {
+    pub fn errno(payload: &[u8]) -> i32 {
         payload
             .get(..4)
             .map_or(0, |b| i32::from_ne_bytes(b.try_into().expect("4 bytes")))
     }
 
-    /// Sends `msgs` (type, flags, attrs) as one transaction; waits for each
-    /// one's ACK, returning the first error.
+    /// Sends `msgs` (type, flags, attrs) as one transaction on `ip`-family
+    /// tables; waits for each one's ACK, returning the first error.
     pub fn batch(msgs: &[(u16, u16, Attrs)]) -> io::Result<()> {
+        batch_in(NFPROTO_IPV4, msgs)
+    }
+
+    /// [`batch`] on tables of `family`.
+    pub fn batch_in(family: u8, msgs: &[(u16, u16, Attrs)]) -> io::Result<()> {
         let s = socket()?;
         let mut buf = msg(BATCH_BEGIN, 0, 0, 0, 10, &[]);
         for (i, (ty, flags, a)) in msgs.iter().enumerate() {
-            buf.extend(msg(
-                *ty,
-                flags | NLM_F_ACK,
-                i as u32 + 1,
-                NFPROTO_IPV4,
-                0,
-                &a.0,
-            ));
+            buf.extend(msg(*ty, flags | NLM_F_ACK, i as u32 + 1, family, 0, &a.0));
         }
         buf.extend(msg(BATCH_END, 0, msgs.len() as u32 + 1, 0, 10, &[]));
         s.send(&buf, 0)?;
@@ -406,26 +409,33 @@ mod nft {
                         return Err(io::Error::from_raw_os_error(-errno(p)));
                     }
                     NEW_TABLE => {
-                        // nfgenmsg, then attributes; NFTA_TABLE_NAME is 1.
-                        let mut a = p.get(4..).unwrap_or_default();
-                        while a.len() >= 4 {
-                            let len = u16::from_ne_bytes([a[0], a[1]]) as usize;
-                            let ty = u16::from_ne_bytes([a[2], a[3]]) & !NESTED;
-                            if len < 4 || len > a.len() {
-                                break;
-                            }
-                            if ty == 1 {
-                                let v = &a[4..len];
-                                let v = v.split(|&b| b == 0).next().unwrap_or_default();
-                                names.push(String::from_utf8_lossy(v).into_owned());
-                            }
-                            a = &a[len.next_multiple_of(4).min(a.len())..];
+                        // NFTA_TABLE_NAME is 1.
+                        if let Some((_, v)) = attrs(p).into_iter().find(|(ty, _)| *ty == 1) {
+                            let v = v.split(|&b| b == 0).next().unwrap_or_default();
+                            names.push(String::from_utf8_lossy(v).into_owned());
                         }
                     }
                     _ => {}
                 }
             }
         }
+    }
+
+    /// The attributes (type, value) of a message's payload, after its
+    /// `nfgenmsg`.
+    pub fn attrs(p: &[u8]) -> Vec<(u16, &[u8])> {
+        let mut out = Vec::new();
+        let mut a = p.get(4..).unwrap_or_default();
+        while a.len() >= 4 {
+            let len = u16::from_ne_bytes([a[0], a[1]]) as usize;
+            let ty = u16::from_ne_bytes([a[2], a[3]]) & !NESTED;
+            if len < 4 || len > a.len() {
+                break;
+            }
+            out.push((ty, &a[4..len]));
+            a = &a[len.next_multiple_of(4).min(a.len())..];
+        }
+        out
     }
 }
 
@@ -474,21 +484,25 @@ fn accept() -> nft::Attrs {
     )
 }
 
-/// The egress masquerade (ADR 0003's one nftables use), in its own table
-/// `table` (family `ip`): pod traffic from `pod_cidr` leaving through any
-/// link but `bridge` is masqueraded, and a forward chain accepts traffic
-/// to and from the bridge. Replaces an existing table of that name.
+/// A base chain `name` of `table` of type `kind` on `hook` at `prio`.
+fn base_chain(table: &str, name: &str, kind: &str, hook: u32, prio: i32) -> (u16, u16, nft::Attrs) {
+    let h = nft::Attrs::default().u32(1, hook).u32(2, prio as u32);
+    let a = nft::Attrs::default()
+        .str(1, table)
+        .str(3, name)
+        .nest(4, h)
+        .str(7, kind);
+    (nft::NEW_CHAIN, NLM_F_CREATE, a)
+}
+
+/// The egress masquerade, in its own table `table` (family `ip`): pod
+/// traffic from `pod_cidr` leaving through any link but `bridge` is
+/// masqueraded, and a forward chain accepts traffic to and from the
+/// bridge. Replaces an existing table of that name.
 pub fn add_masquerade(table: &str, pod_cidr: (Ipv4Addr, u8), bridge: &str) -> io::Result<()> {
     delete_nft_table(table)?;
-    let chain = |name: &str, kind: &str, hook: u32, prio: i32| {
-        let h = nft::Attrs::default().u32(1, hook).u32(2, prio as u32);
-        let a = nft::Attrs::default()
-            .str(1, table)
-            .str(3, name)
-            .nest(4, h)
-            .str(7, kind);
-        (nft::NEW_CHAIN, NLM_F_CREATE, a)
-    };
+    let chain =
+        |name: &str, kind: &str, hook: u32, prio: i32| base_chain(table, name, kind, hook, prio);
     let (net, prefix) = pod_cidr;
     let mask = (u32::MAX.checked_shl(32 - u32::from(prefix)).unwrap_or(0)).to_be_bytes();
     let mut masq = vec![
@@ -545,9 +559,216 @@ pub fn nft_tables() -> io::Result<Vec<String>> {
 
 /// Deletes the `ip`-family table `name`; absent is not an error.
 pub fn delete_nft_table(name: &str) -> io::Result<()> {
-    match nft::batch(&[(nft::DEL_TABLE, 0, nft::Attrs::default().str(1, name))]) {
+    delete_table_in(nft::NFPROTO_IPV4, name)
+}
+
+fn delete_table_in(family: u8, name: &str) -> io::Result<()> {
+    match nft::batch_in(
+        family,
+        &[(nft::DEL_TABLE, 0, nft::Attrs::default().str(1, name))],
+    ) {
         Err(e) if e.raw_os_error() == Some(libc::ENOENT) => Ok(()),
         r => r,
+    }
+}
+
+/// `ct state new`: conntrack has not seen a packet of this connection.
+fn ct_new() -> [nft::Attrs; 3] {
+    let new = 1u32 << 3; // NF_CT_STATE_BIT(IP_CT_NEW), in host order
+    [
+        expr("ct", nft::Attrs::default().u32(1, 1).u32(2, 0)), // dreg 1, key state
+        expr(
+            "bitwise",
+            nft::Attrs::default()
+                .u32(1, 1)
+                .u32(2, 1)
+                .u32(3, 4)
+                .nest(4, data_value(&new.to_ne_bytes()))
+                .nest(5, data_value(&[0; 4])),
+        ),
+        expr(
+            "cmp",
+            nft::Attrs::default()
+                .u32(1, 1)
+                .u32(2, 1) // neq
+                .nest(3, data_value(&[0; 4])),
+        ),
+    ]
+}
+
+/// `queue num <num>`, without `bypass`: with no reader, packets drop.
+fn queue(num: u16) -> nft::Attrs {
+    expr("queue", nft::Attrs::default().u16(1, num).u16(2, 1))
+}
+
+/// The NetworkPolicy table (ADR 0037), in the `ip` and `bridge` families.
+pub const NETPOL_TABLE: &str = "kubemu-netpol";
+
+/// Sends the first packet of each new connection a pod opens to NFQUEUE
+/// `num`, in table [`NETPOL_TABLE`] of the current network namespace:
+/// bridged pod-to-pod traffic (`bridge` family, forward), pod traffic
+/// routed out of the namespace (`ip`, forward from `bridge`) and pod
+/// traffic to the node's address `node` (`ip`, input from `bridge`).
+/// What the node itself opens is never queued. Replaces existing tables.
+pub fn add_netpol_queue(node: Ipv4Addr, bridge: &str, num: u16) -> io::Result<()> {
+    delete_table_in(nft::NFPROTO_IPV4, NETPOL_TABLE)?;
+    delete_table_in(nft::NFPROTO_BRIDGE, NETPOL_TABLE)?;
+    let new_table = (
+        nft::NEW_TABLE,
+        NLM_F_CREATE,
+        nft::Attrs::default().str(1, NETPOL_TABLE),
+    );
+    let mut to_node = Vec::from(ifname_cmp(6, 0, bridge));
+    to_node.extend([
+        // ip daddr == node
+        expr(
+            "payload",
+            nft::Attrs::default()
+                .u32(1, 1)
+                .u32(2, 1)
+                .u32(3, 16)
+                .u32(4, 4),
+        ),
+        expr(
+            "cmp",
+            nft::Attrs::default()
+                .u32(1, 1)
+                .u32(2, 0)
+                .nest(3, data_value(&node.octets())),
+        ),
+    ]);
+    to_node.extend(ct_new());
+    to_node.push(queue(num));
+    let mut out = Vec::from(ifname_cmp(6, 0, bridge));
+    out.extend(ct_new());
+    out.push(queue(num));
+    nft::batch(&[
+        new_table.clone(),
+        base_chain(NETPOL_TABLE, "input", "filter", 1, 0), // NF_INET_LOCAL_IN
+        base_chain(NETPOL_TABLE, "forward", "filter", 2, 0), // NF_INET_FORWARD
+        rule(NETPOL_TABLE, "input", to_node),
+        rule(NETPOL_TABLE, "forward", out),
+    ])?;
+    let mut bridged = Vec::from(ct_new());
+    bridged.push(queue(num));
+    nft::batch_in(
+        nft::NFPROTO_BRIDGE,
+        &[
+            new_table,
+            base_chain(NETPOL_TABLE, "forward", "filter", 2, 0), // NF_BR_FORWARD
+            rule(NETPOL_TABLE, "forward", bridged),
+        ],
+    )
+}
+
+/// A packet NFQUEUE holds until its verdict: its id and its bytes from
+/// the IP header on (the first [`NfQueue::COPY`] of them).
+#[derive(Debug)]
+pub struct Queued {
+    pub id: u32,
+    pub packet: Vec<u8>,
+}
+
+/// A nonblocking reader of NFQUEUE (`nfnetlink_queue`) queue `num` in the
+/// network namespace it was opened in.
+#[derive(Debug)]
+pub struct NfQueue {
+    sock: Socket,
+    num: u16,
+    seq: u32,
+}
+
+impl NfQueue {
+    const CONFIG: u16 = (3 << 8) | 2; // NFNL_SUBSYS_QUEUE, NFQNL_MSG_CONFIG
+    const VERDICT: u16 = (3 << 8) | 1;
+    const PACKET: u16 = 3 << 8;
+    /// Bytes copied per packet: the IP and transport headers.
+    pub const COPY: u32 = 128;
+
+    /// Binds queue `num`, copying [`NfQueue::COPY`] bytes of each packet.
+    /// Fails if the kernel lacks `nfnetlink_queue` or another process
+    /// holds the queue.
+    pub fn open(num: u16) -> io::Result<Self> {
+        let mut q = NfQueue {
+            sock: nft::socket()?,
+            num,
+            seq: 0,
+        };
+        // NFQA_CFG_CMD: NFQNL_CFG_CMD_BIND, pad, pf 0.
+        q.config(nft::Attrs::default().bytes(1, &[1, 0, 0, 0]))?;
+        // NFQA_CFG_PARAMS: copy_range (be32), NFQNL_COPY_PACKET.
+        let mut params = Self::COPY.to_be_bytes().to_vec();
+        params.push(2);
+        q.config(nft::Attrs::default().bytes(2, &params))?;
+        q.sock.set_non_blocking(true)?;
+        Ok(q)
+    }
+
+    fn config(&mut self, a: nft::Attrs) -> io::Result<()> {
+        self.seq += 1;
+        let m = nft::msg(Self::CONFIG, NLM_F_ACK, self.seq, 0, self.num, &a.0);
+        self.sock.send(&m, 0)?;
+        loop {
+            let (data, _) = self.sock.recv_from_full()?;
+            for (ty, seq, p) in nft::parts(&data) {
+                if ty == 2 && seq == self.seq {
+                    return match nft::errno(p) {
+                        0 => Ok(()),
+                        e => Err(io::Error::from_raw_os_error(-e)),
+                    };
+                }
+            }
+        }
+    }
+
+    /// The packets of one read; `WouldBlock` when none are waiting.
+    pub fn recv(&mut self) -> io::Result<Vec<Queued>> {
+        let data = match self.sock.recv_from_full() {
+            Ok((data, _)) => data,
+            // The socket overran and the kernel dropped packets; their
+            // senders resend them, and they are queued again.
+            Err(e) if e.raw_os_error() == Some(libc::ENOBUFS) => return Ok(Vec::new()),
+            Err(e) => return Err(e),
+        };
+        let mut out = Vec::new();
+        for (ty, _, p) in nft::parts(&data) {
+            if ty != Self::PACKET {
+                continue;
+            }
+            let (mut id, mut packet) = (None, Vec::new());
+            for (t, v) in nft::attrs(p) {
+                match t {
+                    // NFQA_PACKET_HDR: packet_id (be32), hw_protocol, hook.
+                    1 => {
+                        id = v
+                            .get(..4)
+                            .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+                    }
+                    10 => packet = v.to_vec(), // NFQA_PAYLOAD
+                    _ => {}
+                }
+            }
+            if let Some(id) = id {
+                out.push(Queued { id, packet });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Lets packet `id` through, or drops it.
+    pub fn verdict(&mut self, id: u32, accept: bool) -> io::Result<()> {
+        let mut hdr = u32::from(accept).to_be_bytes().to_vec(); // NF_DROP 0, NF_ACCEPT 1
+        hdr.extend(id.to_be_bytes());
+        let a = nft::Attrs::default().bytes(2, &hdr); // NFQA_VERDICT_HDR
+        self.sock
+            .send(&nft::msg(Self::VERDICT, 0, 0, 0, self.num, &a.0), 0)
+            .map(drop)
+    }
+}
+
+impl AsRawFd for NfQueue {
+    fn as_raw_fd(&self) -> std::os::fd::RawFd {
+        self.sock.as_raw_fd()
     }
 }
 
