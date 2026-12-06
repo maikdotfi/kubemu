@@ -4,7 +4,8 @@
 //! Service CIDRs ([`ClusterNetwork`]) and picking free addresses in them
 //! ([`allocate`]); the uplink's transit addresses ([`uplink_subnet`]);
 //! what the Service proxy serves ([`proxy`]); what cluster DNS answers
-//! ([`dns`]); and the names of links and namespaces ([`links`]). The API allocates Service cluster IPs with it, the
+//! ([`dns`]); which connections NetworkPolicies allow ([`policy`]); and
+//! the names of links and namespaces ([`links`]). The API allocates Service cluster IPs with it, the
 //! kubelet pod IPs. What is allocated is not recorded here: callers derive
 //! the addresses in use from the objects in the store (Services'
 //! `clusterIPs`, live pods' `podIPs`), so snapshots and forks carry them.
@@ -17,6 +18,7 @@
 
 pub mod dns;
 pub mod links;
+pub mod policy;
 pub mod proxy;
 
 use std::collections::BTreeSet;
@@ -25,6 +27,43 @@ use std::net::Ipv4Addr;
 use std::str::FromStr;
 
 use kubemu_env::Rng;
+use serde_json::{Map, Value};
+
+/// A `metav1.LabelSelector` against labels: none matches nothing, `{}`
+/// matches everything. Here for NetworkPolicy ([`policy`]); `kubemu-api`
+/// re-exports it for everything else.
+pub fn selector_matches(sel: &Value, labels: Option<&Map<String, Value>>) -> bool {
+    if !sel.is_object() {
+        return false;
+    }
+    let empty = Map::new();
+    let l = labels.unwrap_or(&empty);
+    let by_labels = sel["matchLabels"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .all(|(k, v)| l.get(k) == Some(v));
+    let by_exprs = sel["matchExpressions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .all(|e| {
+            let k = e["key"].as_str().unwrap_or("");
+            let has = |v: &Value| {
+                e["values"]
+                    .as_array()
+                    .is_some_and(|vs| vs.iter().any(|x| x == v))
+            };
+            match e["operator"].as_str().unwrap_or("") {
+                "In" => l.get(k).is_some_and(has),
+                "NotIn" => !l.get(k).is_some_and(has),
+                "Exists" => l.contains_key(k),
+                "DoesNotExist" => !l.contains_key(k),
+                _ => false,
+            }
+        });
+    by_labels && by_exprs
+}
 
 /// An IPv4 network: address and prefix length, host bits zero.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

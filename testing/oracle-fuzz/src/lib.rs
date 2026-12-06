@@ -14,6 +14,7 @@ mod crd;
 pub use admission::{admission_case, webhook_match_case};
 pub use apiservice::apiservice_case;
 pub use crd::crd_cel_case;
+mod netpol;
 mod networking;
 mod proto;
 mod rbac;
@@ -24,6 +25,7 @@ mod table;
 mod validation;
 mod workloads;
 
+pub use netpol::netpol_case;
 pub use networking::networking_case;
 pub use proto::{openapi_v2_pb, proto_case};
 pub use rbac::rbac_case;

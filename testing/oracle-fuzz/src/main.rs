@@ -9,7 +9,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: kubemu-oracle-fuzz --oracle PATH [--op admission|apiservice|crd-cel|merge|jsonpatch|smp|quantity|default|validate|strategy|proto|service|workload|storage|networking|table|ssa|webhook-match|rbac] [--seed S] [--cases N] | --oracle PATH --openapi-v2-pb check|write";
+const USAGE: &str = "usage: kubemu-oracle-fuzz --oracle PATH [--op admission|apiservice|crd-cel|merge|jsonpatch|smp|quantity|default|validate|strategy|proto|service|workload|storage|networking|table|ssa|webhook-match|rbac|netpol] [--seed S] [--cases N] | --oracle PATH --openapi-v2-pb check|write";
 
 type Case = fn(&mut kubemu_oracle_fuzz::Oracle, u64) -> kubemu_oracle_fuzz::CaseResult;
 
@@ -33,6 +33,7 @@ const OPS: &[(&str, Case)] = &[
     ("ssa", kubemu_oracle_fuzz::ssa_case),
     ("webhook-match", kubemu_oracle_fuzz::webhook_match_case),
     ("rbac", kubemu_oracle_fuzz::rbac_case),
+    ("netpol", kubemu_oracle_fuzz::netpol_case),
 ];
 
 fn main() -> ExitCode {

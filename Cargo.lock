@@ -1360,6 +1360,7 @@ dependencies = [
  "kubemu-api-types",
  "kubemu-env",
  "kubemu-env-real",
+ "kubemu-net",
  "kubemu-patch",
  "kubemu-proto",
  "kubemu-validation",

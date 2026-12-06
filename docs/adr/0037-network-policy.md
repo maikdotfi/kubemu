@@ -83,7 +83,7 @@ Constraints: decisions in the synchronous core so DST and fuzzing cover them (AD
 - Pods are isolated from their first instant: the kubelet records the pod IP before containers start, and the evaluator reads pods from the store at decision time.
 
 ### Checks
-- **Differential fuzz:** a `netpol` op in `oracle-go` runs kube-network-policies' NetworkPolicy evaluator (at a pinned version, a test-only dependency) over random pods, namespaces, policies and connections; kubemu's `decide` must agree. If its evaluator is not usable as a library at the pin, the op ports upstream e2e's reachability model instead, and this ADR is amended.
+- **Differential fuzz:** a `netpol` op in `oracle-go` runs kube-network-policies' `PolicyEngine` with its standard NetworkPolicy evaluator and informer pod lookup (v1.1.3, a test-only dependency) over random pods, namespaces, policies and connections; kubemu's `decide` must agree. kubemu's own rules (the node, a pod to itself, DNS) are not upstream's and have unit tests instead.
 - **DST:** simulated clients connect through the proxy and query DNS under random policies; the invariant is that a connection is served exactly when the evaluator over the store at that moment allows it.
 - **Corpus:** cert-manager, CloudNativePG and the reference app pass with their charts' NetworkPolicies enabled where the charts offer them; a default-deny-egress case shows DNS failing until a DNS allowance is added.
 - **E1** as above, in CI.
