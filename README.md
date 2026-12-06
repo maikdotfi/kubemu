@@ -299,6 +299,7 @@ ADRs live in [`docs/adr/`](docs/adr/); the accepted ones there cover M0–M4. Th
 | # | Decision | Status | Needed by |
 |---|---|---|---|
 | [0009](docs/adr/0009-license-and-naming.md) | License and naming (check that "kubemu" is free on crates.io and GitHub) | Proposed, not written | M7 |
+| [0036](docs/adr/0036-rbac-enforcement.md) | RBAC enforcement (T3) | Proposed, awaiting sign-off | M5 |
 ---
 
 ## 15. Definition of success for v1
