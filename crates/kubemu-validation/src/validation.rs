@@ -11,8 +11,8 @@
 //! affinity, selector, external names, node ports on ClusterIP services,
 //! cluster IPs and IP families (on create, and that they do not change).
 //! For the `apps/v1` and `batch/v1` kinds, see `workloads`; for claims,
-//! volumes and storage classes, `storage`; for Ingresses and
-//! IngressClasses, `networking`.
+//! volumes and storage classes, `storage`; for Ingresses,
+//! IngressClasses and NetworkPolicies, `networking`.
 //! Everything else is listed in [`UNPORTED`] and accepted unchecked.
 
 use std::collections::BTreeSet;
@@ -111,6 +111,10 @@ pub const UNPORTED: &[(&str, &str)] = &[
         "warnings (deprecated class annotation, load balancer IPs)",
     ),
     (
+        "NetworkPolicy",
+        "warnings (ambiguous or non-standard CIDRs)",
+    ),
+    (
         "*",
         "pod templates: the pod spec rules not ported for pods (see Pod)",
     ),
@@ -150,13 +154,13 @@ fn validate_with(
     status: bool,
 ) -> Vec<Cause> {
     let mut c = Vec::new();
-    // Pod, PVC, PV and StorageClass updates run the create validation again,
-    // name included.
+    // Pod, PVC, PV, StorageClass, Ingress and IngressClass updates run the
+    // create validation again, name included.
     let revalidates = matches!(
         (r.group, r.kind),
         ("", "Pod" | "PersistentVolumeClaim" | "PersistentVolume")
             | ("storage.k8s.io", "StorageClass")
-            | ("networking.k8s.io", _)
+            | ("networking.k8s.io", "Ingress" | "IngressClass")
             | ("apiregistration.k8s.io", _)
     );
     object_meta(r, obj, old.is_none() || revalidates, &mut c);

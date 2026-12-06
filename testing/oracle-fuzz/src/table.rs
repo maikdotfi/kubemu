@@ -31,6 +31,7 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("discovery.k8s.io/v1", "discovery.k8s.io", "EndpointSlice"),
     ("networking.k8s.io/v1", "networking.k8s.io", "Ingress"),
     ("networking.k8s.io/v1", "networking.k8s.io", "IngressClass"),
+    ("networking.k8s.io/v1", "networking.k8s.io", "NetworkPolicy"),
     ("storage.k8s.io/v1", "storage.k8s.io", "StorageClass"),
 ];
 
@@ -552,6 +553,12 @@ impl G<'_> {
                     }
                     p
                 });
+            }
+            "NetworkPolicy" => {
+                let sel = self.selector();
+                if !sel.is_null() {
+                    spec.insert("podSelector".into(), sel);
+                }
             }
             "StorageClass" => {
                 o.insert("provisioner".into(), json!("kubemu.dev/hostpath"));

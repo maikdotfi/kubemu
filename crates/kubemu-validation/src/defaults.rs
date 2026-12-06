@@ -100,6 +100,7 @@ pub fn default(group: &str, kind: &str, obj: &mut Value) {
         }
         // Ingress has no defaulters.
         ("networking.k8s.io", "IngressClass") => ingress_class(m),
+        ("networking.k8s.io", "NetworkPolicy") => network_policy(m),
         ("discovery.k8s.io", "EndpointSlice") => {
             for p in each(m, "ports") {
                 default_ptr(p, "name", json!(""));
@@ -204,6 +205,28 @@ fn stateful_set(m: &mut Obj) {
 fn ingress_class(ic: &mut Obj) {
     if let Some(p) = obj(ic, "spec").and_then(|s| obj(s, "parameters")) {
         default_ptr(p, "scope", json!("Cluster"));
+    }
+}
+
+/// `SetDefaults_NetworkPolicy` (no `policyTypes`: `Ingress`, and `Egress`
+/// when there are egress rules), then `SetDefaults_NetworkPolicyPort`
+/// (protocol `TCP`) on every rule's ports.
+fn network_policy(np: &mut Obj) {
+    let spec = child(np, "spec");
+    let empty = |s: &Obj, k: &str| s.get(k).and_then(Value::as_array).is_none_or(Vec::is_empty);
+    if empty(spec, "policyTypes") {
+        let mut types = vec![json!("Ingress")];
+        if !empty(spec, "egress") {
+            types.push(json!("Egress"));
+        }
+        spec.insert("policyTypes".into(), Value::Array(types));
+    }
+    for rules in ["ingress", "egress"] {
+        for rule in each(spec, rules) {
+            for p in each(rule, "ports") {
+                default_ptr(p, "protocol", json!("TCP"));
+            }
+        }
     }
 }
 

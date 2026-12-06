@@ -379,7 +379,9 @@ mod tests {
                 .unwrap()
                 .namespaced
         );
-        assert!(resource("networking.k8s.io", "v1", "networkpolicies").is_none());
+        let np = resource("networking.k8s.io", "v1", "networkpolicies").unwrap();
+        assert!(np.namespaced && np.subresources.is_empty());
+        assert_eq!(np.short_names, ["netpol"]);
         assert!(resource("autoscaling", "v1", "horizontalpodautoscalers").is_none());
     }
 
@@ -437,7 +439,7 @@ mod tests {
         assert!(!v2("io.k8s.api.autoscaling.v1.HorizontalPodAutoscaler\""));
         assert!(v2("io.k8s.api.policy.v1.Eviction\""));
         assert!(v2("io.k8s.api.networking.v1.Ingress\""));
-        assert!(!v2("io.k8s.api.networking.v1.NetworkPolicy\""));
+        assert!(v2("io.k8s.api.networking.v1.NetworkPolicy\""));
         let paths: Vec<&str> = OPENAPI_V3.iter().map(|d| d.path).collect();
         assert_eq!(
             paths,

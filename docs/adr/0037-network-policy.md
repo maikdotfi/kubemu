@@ -1,6 +1,6 @@
 # 0037: NetworkPolicy: served and enforced, decided in the core per new connection, kind's model (nfqueue) in the shell
 
-- Status: Proposed
+- Status: Accepted (signed off by the project owner, 2026-12-06)
 - Date: 2026-12-06
 
 ## Context

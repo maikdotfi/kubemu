@@ -300,6 +300,11 @@ pub fn rows(group: &str, kind: &str, items: &[&Value], list: bool, now: i128) ->
                     p.age(o),
                 ],
                 ("networking.k8s.io", "Ingress") => p.ingress(o),
+                ("networking.k8s.io", "NetworkPolicy") => vec![
+                    name(o),
+                    json!(format_label_selector(o.pointer("/spec/podSelector"))),
+                    p.age(o),
+                ],
                 ("networking.k8s.io", "IngressClass") => {
                     let mut n = crate::object::name(o).to_owned();
                     if annotation(o, "ingressclass.kubernetes.io/is-default-class") == Some("true")

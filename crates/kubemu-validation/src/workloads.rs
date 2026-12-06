@@ -212,7 +212,7 @@ pub(crate) fn label_selector<'a>(
 }
 
 /// [`label_selector`]; `lenient` allows invalid label values.
-fn label_selector_with<'a>(
+pub(crate) fn label_selector_with<'a>(
     sel: Option<&'a Value>,
     path: &str,
     lenient: bool,

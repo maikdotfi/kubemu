@@ -61,6 +61,7 @@ import (
 	"k8s.io/kubernetes/pkg/registry/discovery/endpointslice"
 	"k8s.io/kubernetes/pkg/registry/networking/ingress"
 	"k8s.io/kubernetes/pkg/registry/networking/ingressclass"
+	"k8s.io/kubernetes/pkg/registry/networking/networkpolicy"
 	"k8s.io/kubernetes/pkg/registry/policy/poddisruptionbudget"
 	"k8s.io/kubernetes/pkg/registry/rbac/clusterrole"
 	"k8s.io/kubernetes/pkg/registry/rbac/clusterrolebinding"
@@ -95,28 +96,29 @@ var strategies = map[string]struct {
 	plural string
 	s      strategy
 }{
-	"/ConfigMap":                     {"configmaps", configmap.Strategy},
-	"/Endpoints":                     {"endpoints", endpoint.Strategy},
-	"/Event":                         {"events", event.Strategy},
-	"/Namespace":                     {"namespaces", namespace.Strategy},
-	"/Node":                          {"nodes", node.Strategy},
-	"/PersistentVolume":              {"persistentvolumes", persistentvolume.Strategy},
-	"/PersistentVolumeClaim":         {"persistentvolumeclaims", persistentvolumeclaim.Strategy},
-	"/Pod":                           {"pods", pod.Strategy},
-	"/Secret":                        {"secrets", secret.Strategy},
-	"/Service":                       {"services", service.Strategy},
-	"/ServiceAccount":                {"serviceaccounts", serviceaccount.Strategy},
-	"discovery.k8s.io/EndpointSlice": {"endpointslices", endpointslice.Strategy},
-	"apps/ControllerRevision":        {"controllerrevisions", controllerrevision.Strategy},
-	"apps/DaemonSet":                 {"daemonsets", daemonset.Strategy},
-	"apps/Deployment":                {"deployments", deployment.Strategy},
-	"apps/ReplicaSet":                {"replicasets", replicaset.Strategy},
-	"apps/StatefulSet":               {"statefulsets", statefulset.Strategy},
-	"batch/CronJob":                  {"cronjobs", cronjob.Strategy},
-	"batch/Job":                      {"jobs", job.Strategy},
-	"networking.k8s.io/Ingress":      {"ingresses", ingress.Strategy},
-	"networking.k8s.io/IngressClass": {"ingressclasses", ingressclass.Strategy},
-	"storage.k8s.io/StorageClass":    {"storageclasses", storageclass.Strategy},
+	"/ConfigMap":                      {"configmaps", configmap.Strategy},
+	"/Endpoints":                      {"endpoints", endpoint.Strategy},
+	"/Event":                          {"events", event.Strategy},
+	"/Namespace":                      {"namespaces", namespace.Strategy},
+	"/Node":                           {"nodes", node.Strategy},
+	"/PersistentVolume":               {"persistentvolumes", persistentvolume.Strategy},
+	"/PersistentVolumeClaim":          {"persistentvolumeclaims", persistentvolumeclaim.Strategy},
+	"/Pod":                            {"pods", pod.Strategy},
+	"/Secret":                         {"secrets", secret.Strategy},
+	"/Service":                        {"services", service.Strategy},
+	"/ServiceAccount":                 {"serviceaccounts", serviceaccount.Strategy},
+	"discovery.k8s.io/EndpointSlice":  {"endpointslices", endpointslice.Strategy},
+	"apps/ControllerRevision":         {"controllerrevisions", controllerrevision.Strategy},
+	"apps/DaemonSet":                  {"daemonsets", daemonset.Strategy},
+	"apps/Deployment":                 {"deployments", deployment.Strategy},
+	"apps/ReplicaSet":                 {"replicasets", replicaset.Strategy},
+	"apps/StatefulSet":                {"statefulsets", statefulset.Strategy},
+	"batch/CronJob":                   {"cronjobs", cronjob.Strategy},
+	"batch/Job":                       {"jobs", job.Strategy},
+	"networking.k8s.io/Ingress":       {"ingresses", ingress.Strategy},
+	"networking.k8s.io/IngressClass":  {"ingressclasses", ingressclass.Strategy},
+	"networking.k8s.io/NetworkPolicy": {"networkpolicies", networkpolicy.Strategy},
+	"storage.k8s.io/StorageClass":     {"storageclasses", storageclass.Strategy},
 	"admissionregistration.k8s.io/MutatingWebhookConfiguration":   {"mutatingwebhookconfigurations", mutatingwebhookconfiguration.Strategy},
 	"admissionregistration.k8s.io/ValidatingWebhookConfiguration": {"validatingwebhookconfigurations", validatingwebhookconfiguration.Strategy},
 	"coordination.k8s.io/Lease":                                   {"leases", lease.Strategy},

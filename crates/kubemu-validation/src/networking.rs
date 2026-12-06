@@ -1,5 +1,5 @@
-//! Validation of `networking.k8s.io/v1` Ingresses and IngressClasses
-//! (ADR 0013), from `pkg/apis/networking/validation` at v1.37.3, with
+//! Validation of `networking.k8s.io/v1` Ingresses, IngressClasses and
+//! NetworkPolicies (ADR 0013, 0037), from `pkg/apis/networking/validation` at v1.37.3, with
 //! the options its update paths derive from the stored object. Metadata
 //! is checked by the caller.
 //!
@@ -11,14 +11,22 @@
 //! annotation; on update, the allowances for stored TLS secret names
 //! and wildcard rules that no longer pass; on `/status`, load balancer
 //! IPs and hostnames. For IngressClasses: the controller (required,
-//! domain-prefixed path, length, immutable) and parameters. What is not
+//! domain-prefixed path, length, immutable) and parameters. For
+//! NetworkPolicies: selectors (invalid label values allowed when the
+//! stored pod selector has them), ports and `endPort`, peers, `ipBlock`
+//! CIDRs (strict, but those the stored policy has) and `except` subsets,
+//! and `policyTypes`. What is not
 //! ported is in [`crate::validation::UNPORTED`].
 
 use serde_json::{Map, Value};
 
-use crate::field::{Cause, forbidden, invalid, invalid_json, invalid_num, not_supported, required};
+use crate::field::{
+    Cause, forbidden, invalid, invalid_json, invalid_num, not_supported, not_supported_json,
+    required,
+};
 use crate::meta::{NameRule, is_label, name_errors};
 use crate::validation::{legacy_ip, port_name_errors, sloppy_ipv4, str_of};
+use crate::workloads::{label_selector, label_selector_with};
 
 type Obj = Map<String, Value>;
 
@@ -65,8 +73,324 @@ pub(crate) fn validate(kind: &str, obj: &Value, old: Option<&Value>, c: &mut Vec
             }
             ingress_class_spec(spec(obj), c);
         }
+        "NetworkPolicy" => network_policy(spec(obj), old.map(spec), c),
         _ => {}
     }
+}
+
+/// `ValidateNetworkPolicySpec` with the options of
+/// `ValidationOptionsForNetworking` and, on update,
+/// `ValidateNetworkPolicyUpdate` (CIDRs the stored policy has pass).
+fn network_policy(spec: &Obj, old: Option<&Obj>, c: &mut Vec<Cause>) {
+    // A missing podSelector is `{}` in Go, which is valid.
+    let lenient = old.is_some_and(|o| {
+        let mut errs = Vec::new();
+        label_selector(o.get("podSelector"), "", &mut errs);
+        !errs.is_empty()
+    });
+    let existing: Vec<&str> = old
+        .into_iter()
+        .flat_map(policy_peers)
+        .filter_map(|p| p.get("ipBlock").and_then(Value::as_object))
+        .flat_map(|b| {
+            let except = b
+                .get("except")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten();
+            std::iter::once(str_of(b, "cidr")).chain(except.map(|v| v.as_str().unwrap_or("")))
+        })
+        .collect();
+    label_selector_with(spec.get("podSelector"), "spec.podSelector", lenient, c);
+    for (dir, peers) in [("ingress", "from"), ("egress", "to")] {
+        for (i, rule) in objects_of(spec, dir).enumerate() {
+            let rp = format!("spec.{dir}[{i}]");
+            for (j, port) in objects_of(rule, "ports").enumerate() {
+                policy_port(port, &format!("{rp}.ports[{j}]"), c);
+            }
+            for (j, peer) in objects_of(rule, peers).enumerate() {
+                policy_peer(peer, &format!("{rp}.{peers}[{j}]"), lenient, &existing, c);
+            }
+        }
+    }
+    let types = spec.get("policyTypes").and_then(Value::as_array);
+    let types = types.map(Vec::as_slice).unwrap_or_default();
+    if types.len() > 2 {
+        c.push(invalid_json(
+            "spec.policyTypes",
+            &Value::from(types.to_vec()),
+            "may not specify more than two policyTypes",
+        ));
+        return;
+    }
+    for (i, t) in types.iter().enumerate() {
+        if !matches!(t.as_str(), Some("Ingress" | "Egress")) {
+            c.push(not_supported_json(
+                &format!("spec.policyTypes[{i}]"),
+                t,
+                &["Ingress", "Egress"],
+            ));
+        }
+    }
+}
+
+fn objects_of<'a>(m: &'a Obj, k: &str) -> impl Iterator<Item = &'a Obj> {
+    m.get(k)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object)
+}
+
+/// The peers of every ingress and egress rule.
+fn policy_peers(spec: &Obj) -> impl Iterator<Item = &Obj> {
+    [("ingress", "from"), ("egress", "to")]
+        .into_iter()
+        .flat_map(move |(dir, peers)| objects_of(spec, dir).flat_map(move |r| objects_of(r, peers)))
+}
+
+/// `ValidateNetworkPolicyPort`.
+fn policy_port(port: &Obj, path: &str, c: &mut Vec<Cause>) {
+    if let Some(p) = present(port, "protocol") {
+        let p = p.as_str().unwrap_or("");
+        if !matches!(p, "TCP" | "UDP" | "SCTP") {
+            c.push(not_supported(
+                &format!("{path}.protocol"),
+                p,
+                &["TCP", "UDP", "SCTP"],
+            ));
+        }
+    }
+    let end = present(port, "endPort").and_then(Value::as_i64);
+    let end_path = format!("{path}.endPort");
+    match present(port, "port") {
+        Some(Value::String(name)) => {
+            if let Some(e) = end {
+                c.push(invalid_num(
+                    &end_path,
+                    e,
+                    "may not be specified when `port` is non-numeric",
+                ));
+            }
+            for msg in port_name_errors(name) {
+                c.push(invalid(&format!("{path}.port"), name, msg));
+            }
+        }
+        Some(n) => {
+            let n = n.as_i64().unwrap_or(0);
+            port_range(n, &format!("{path}.port"), c);
+            if let Some(e) = end {
+                if e < n {
+                    c.push(invalid_num(
+                        &end_path,
+                        e,
+                        "must be greater than or equal to `port`",
+                    ));
+                }
+                port_range(e, &end_path, c);
+            }
+        }
+        None => {
+            if let Some(e) = end {
+                c.push(invalid_num(
+                    &end_path,
+                    e,
+                    "may not be specified when `port` is not specified",
+                ));
+            }
+        }
+    }
+}
+
+/// `validation.IsValidPortNum`.
+fn port_range(n: i64, path: &str, c: &mut Vec<Cause>) {
+    if !(1..=65535).contains(&n) {
+        c.push(invalid_num(
+            path,
+            n,
+            "must be between 1 and 65535, inclusive",
+        ));
+    }
+}
+
+/// `ValidateNetworkPolicyPeer`.
+fn policy_peer(peer: &Obj, path: &str, lenient: bool, existing: &[&str], c: &mut Vec<Cause>) {
+    let mut n = 0;
+    for k in ["podSelector", "namespaceSelector"] {
+        if let Some(sel) = present(peer, k) {
+            n += 1;
+            label_selector_with(Some(sel), &format!("{path}.{k}"), lenient, c);
+        }
+    }
+    let block = present(peer, "ipBlock");
+    if let Some(b) = block {
+        n += 1;
+        ip_block(
+            b.as_object().unwrap_or(spec(&Value::Null)),
+            &format!("{path}.ipBlock"),
+            existing,
+            c,
+        );
+    }
+    if n == 0 {
+        c.push(required(path, "must specify a peer"));
+    } else if n > 1 && block.is_some() {
+        c.push(forbidden(
+            path,
+            "may not specify both ipBlock and another peer",
+        ));
+    }
+}
+
+/// `ValidateIPBlock`.
+fn ip_block(b: &Obj, path: &str, existing: &[&str], c: &mut Vec<Cause>) {
+    let cidr = str_of(b, "cidr");
+    if cidr.is_empty() {
+        c.push(required(&format!("{path}.cidr"), ""));
+        return;
+    }
+    let Some(net) = legacy_cidr(&format!("{path}.cidr"), cidr, existing, c) else {
+        return;
+    };
+    for (i, e) in b
+        .get("except")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        let e = e.as_str().unwrap_or("");
+        let ep = format!("{path}.except[{i}]");
+        let Some(except) = legacy_cidr(&ep, e, existing, c) else {
+            continue;
+        };
+        if !net.contains(&except.ip) || net.ones >= except.ones {
+            c.push(invalid(&ep, e, "must be a strict subset of `cidr`"));
+        }
+    }
+}
+
+/// A `net.IPNet` as Go's `netutils.ParseCIDRSloppy` returns it: the
+/// masked address (4 bytes for an IPv4 literal, else 16) and the mask's
+/// length in bits.
+struct GoNet {
+    ip: Vec<u8>,
+    ones: u32,
+    bits: u32,
+}
+
+impl GoNet {
+    /// `IP.To4`: the IPv4 address of a 4-byte or IPv4-mapped address.
+    fn to4(ip: &[u8]) -> Option<&[u8]> {
+        match ip.len() {
+            4 => Some(ip),
+            16 if ip[..10].iter().all(|&b| b == 0) && ip[10] == 0xff && ip[11] == 0xff => {
+                Some(&ip[12..])
+            }
+            _ => None,
+        }
+    }
+
+    /// `IPNet.Contains`.
+    fn contains(&self, ip: &[u8]) -> bool {
+        let nn = GoNet::to4(&self.ip).unwrap_or(&self.ip);
+        let mut mask = mask_bytes(self.ones, self.bits);
+        if mask.len() == 16 && nn.len() == 4 {
+            mask.drain(..12);
+        }
+        if mask.len() != nn.len() {
+            return false;
+        }
+        let ip = GoNet::to4(ip).unwrap_or(ip);
+        ip.len() == nn.len() && (0..nn.len()).all(|i| ip[i] & mask[i] == nn[i] & mask[i])
+    }
+}
+
+fn mask_bytes(ones: u32, bits: u32) -> Vec<u8> {
+    (0..bits / 8)
+        .map(|i| {
+            let left = ones.saturating_sub(i * 8).min(8);
+            (0xffu16 << (8 - left)) as u8
+        })
+        .collect()
+}
+
+/// `IsValidCIDRForLegacyField` with strict validation (on by default
+/// since 1.36): CIDRs a stored object already had pass unchecked.
+/// Returns the network when `ParseCIDRSloppy` accepts it.
+fn legacy_cidr(path: &str, value: &str, existing: &[&str], c: &mut Vec<Cause>) -> Option<GoNet> {
+    let parsed = parse_cidr_sloppy(value);
+    if existing.contains(&value) {
+        return parsed;
+    }
+    let Some(net) = parsed else {
+        c.push(invalid(
+            path,
+            value,
+            "must be a valid CIDR value, (e.g. 10.9.8.0/24 or 2001:db8::/64)",
+        ));
+        return None;
+    };
+    let (ip, bits) = value.split_once('/').unwrap_or_default();
+    let strict = ip.parse::<std::net::IpAddr>().is_ok() && (bits == "0" || !bits.starts_with('0'));
+    let detail = if !strict {
+        Some("must not have leading 0s in IP or prefix length")
+    } else if ip
+        .parse::<std::net::Ipv6Addr>()
+        .is_ok_and(|a| a.to_ipv4_mapped().is_some())
+    {
+        Some("must not have an IPv4-mapped IPv6 address")
+    } else if !unmasked_zero(ip, net.ones) {
+        Some("must not have bits set beyond the prefix length")
+    } else {
+        None
+    };
+    if let Some(d) = detail {
+        c.push(invalid(path, value, d));
+    }
+    Some(net)
+}
+
+/// Whether `ip`'s bits after the first `ones` are zero.
+fn unmasked_zero(ip: &str, ones: u32) -> bool {
+    match ip.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(a)) => u32::from(a).checked_shl(ones).unwrap_or(0) == 0,
+        Ok(std::net::IpAddr::V6(a)) => u128::from(a).checked_shl(ones).unwrap_or(0) == 0,
+        Err(_) => true,
+    }
+}
+
+/// Go's `net.ParseCIDR` with `ParseIPSloppy`'s IPv4 (leading zeros).
+fn parse_cidr_sloppy(s: &str) -> Option<GoNet> {
+    let (ip, bits) = s.split_once('/')?;
+    let (addr, len): (Vec<u8>, u32) = if sloppy_ipv4(ip) {
+        let o: Vec<u8> = ip
+            .split('.')
+            .map(|p| p.parse::<u16>().unwrap_or(0) as u8)
+            .collect();
+        (o, 32)
+    } else if ip.contains(':') {
+        (
+            ip.parse::<std::net::Ipv6Addr>().ok()?.octets().to_vec(),
+            128,
+        )
+    } else {
+        return None;
+    };
+    if bits.is_empty() || !bits.bytes().all(|b| b.is_ascii_digit()) || bits.len() > 7 {
+        return None;
+    }
+    let ones: u32 = bits.parse().ok()?;
+    if ones > len {
+        return None;
+    }
+    let mask = mask_bytes(ones, len);
+    let ip = addr.iter().zip(&mask).map(|(a, m)| a & m).collect();
+    Some(GoNet {
+        ip,
+        ones,
+        bits: len,
+    })
 }
 
 /// `ValidateIngressStatusUpdate`, but metadata.

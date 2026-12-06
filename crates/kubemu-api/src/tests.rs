@@ -2243,6 +2243,31 @@ fn ingress_classes() {
 }
 
 #[test]
+fn network_policies() {
+    let mut t = T::new();
+    let base = "/apis/networking.k8s.io/v1/namespaces/default/networkpolicies";
+    // An egress rule implies Egress; ports default to TCP.
+    let np = json!({"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
+        "metadata": {"name": "dns"},
+        "spec": {"podSelector": {}, "egress": [{"ports": [{"port": 53}]}]}});
+    let (s, n) = t.post(base, np);
+    assert_eq!(s, 201, "{n}");
+    assert_eq!(n["spec"]["policyTypes"], json!(["Ingress", "Egress"]));
+    assert_eq!(n["spec"]["egress"][0]["ports"][0]["protocol"], "TCP");
+    assert_eq!(n["metadata"]["generation"], 1);
+
+    let bad = json!({"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
+        "metadata": {"name": "bad"},
+        "spec": {"podSelector": {}, "ingress": [{"from": [{"ipBlock": {"cidr": "10.0.0.0/8", "except": ["11.0.0.0/16"]}}]}]}});
+    let (s, e) = t.post(base, bad);
+    assert_eq!(s, 422, "{e}");
+    assert_eq!(
+        e["details"]["causes"][0]["field"],
+        "spec.ingress[0].from[0].ipBlock.except[0]"
+    );
+}
+
+#[test]
 fn pod_streams() {
     use crate::{StreamOp, StreamRequest};
     let mut t = T::new();

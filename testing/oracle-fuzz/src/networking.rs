@@ -1,7 +1,8 @@
-//! Validation of Ingresses and IngressClasses against the oracle's
-//! `validate` op: creates, updates and Ingress `/status` updates, valid
-//! unless the dice say otherwise, with the mistakes people make writing
-//! them (hosts, wildcards, paths, path types, backends, class controllers).
+//! Validation of Ingresses, IngressClasses and NetworkPolicies against
+//! the oracle's `validate` op: creates, updates and Ingress `/status`
+//! updates, valid unless the dice say otherwise, with the mistakes people
+//! make writing them (hosts, wildcards, paths, path types, backends, class
+//! controllers; selectors, peers, ports, CIDRs and policy types).
 
 use serde_json::{Value, json};
 
@@ -209,6 +210,143 @@ fn ingress_class(g: &mut Gen) -> Value {
     json!({"apiVersion": "networking.k8s.io/v1", "kind": "IngressClass", "metadata": meta, "spec": spec})
 }
 
+const CIDRS: &[&str] = &[
+    "10.0.0.0/8",
+    "10.1.0.0/16",
+    "10.1.2.0/24",
+    "10.1.2.3/32",
+    "10.1.2.3/8",
+    "010.0.0.0/8",
+    "10.0.0.0/08",
+    "10.0.0.0/33",
+    "::ffff:10.0.0.0/104",
+    "fd00::/8",
+    "fd00:1::/32",
+    "0.0.0.0/0",
+    "10.0.0.0",
+    "bogus/8",
+    "",
+];
+
+fn np_selector(g: &mut Gen) -> Value {
+    match g.below(10) {
+        0 => json!({}),
+        1 => json!({"matchLabels": {"bad key!": "x"}}),
+        2 => json!({"matchLabels": {"app": "-bad"}}),
+        3 => json!({"matchExpressions": [{"key": "app", "operator": "In", "values": []}]}),
+        4 => {
+            json!({"matchExpressions": [{"key": "app", "operator": *g.pick(&["Exists", "Bogus"]), "values": *g.pick(&[json!([]), json!(["x"])])}]})
+        }
+        5 => {
+            json!({"matchExpressions": [{"key": "app", "operator": "NotIn", "values": [*g.pick(&["web", "bad value!"])]}]})
+        }
+        6 => json!({"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}}),
+        _ => json!({"matchLabels": {"app": *g.pick(&["web", "db"])}}),
+    }
+}
+
+fn np_peer(g: &mut Gen) -> Value {
+    let mut p = json!({});
+    match g.below(8) {
+        0 => {}
+        1 => p["namespaceSelector"] = np_selector(g),
+        2 => {
+            p["namespaceSelector"] = np_selector(g);
+            p["podSelector"] = np_selector(g);
+        }
+        3 | 4 => {
+            let mut b = json!({});
+            let cidr = *mostly(g, CIDRS);
+            if !cidr.is_empty() || g.chance(1, 2) {
+                b["cidr"] = json!(cidr);
+            }
+            if g.chance(1, 2) {
+                let n = 1 + g.below(2);
+                b["except"] = json!((0..n).map(|_| *g.pick(CIDRS)).collect::<Vec<_>>());
+            }
+            p["ipBlock"] = b;
+            if g.chance(1, 6) {
+                p["podSelector"] = np_selector(g);
+            }
+        }
+        _ => p["podSelector"] = np_selector(g),
+    }
+    p
+}
+
+fn np_port(g: &mut Gen) -> Value {
+    let mut p = json!({});
+    maybe(
+        g,
+        &mut p,
+        "protocol",
+        &[
+            json!("TCP"),
+            json!("UDP"),
+            json!("SCTP"),
+            json!("ICMP"),
+            json!("tcp"),
+        ],
+    );
+    match g.below(6) {
+        0 => {}
+        1 => p["port"] = json!(*g.pick(&["http", "HTTP", "a--b", "toolongportname1", "8080"])),
+        _ => p["port"] = json!(*mostly(g, &[80, 0, 70000, -1, 32000])),
+    }
+    if g.chance(1, 4) {
+        p["endPort"] = json!(*g.pick(&[32768, 79, 70000, 0]));
+    }
+    p
+}
+
+fn np_rules(g: &mut Gen, peers: &str) -> Value {
+    let n = g.below(3);
+    let rules: Vec<Value> = (0..n)
+        .map(|_| {
+            let mut r = json!({});
+            if g.chance(2, 3) {
+                let k = g.below(3);
+                r[peers] = json!((0..k).map(|_| np_peer(g)).collect::<Vec<_>>());
+            }
+            if g.chance(1, 2) {
+                let k = g.below(3);
+                r["ports"] = json!((0..k).map(|_| np_port(g)).collect::<Vec<_>>());
+            }
+            r
+        })
+        .collect();
+    json!(rules)
+}
+
+fn network_policy(g: &mut Gen) -> Value {
+    let mut spec = json!({});
+    if !g.chance(1, 8) {
+        spec["podSelector"] = np_selector(g);
+    }
+    if g.chance(2, 3) {
+        spec["ingress"] = np_rules(g, "from");
+    }
+    if g.chance(1, 2) {
+        spec["egress"] = np_rules(g, "to");
+    }
+    maybe(
+        g,
+        &mut spec,
+        "policyTypes",
+        &[
+            json!(["Ingress"]),
+            json!(["Egress"]),
+            json!(["Ingress", "Egress"]),
+            json!(["ingress"]),
+            json!(["Ingress", "Egress", "Ingress"]),
+            json!([]),
+        ],
+    );
+    let meta =
+        json!({"name": *mostly(g, &["allow-web", "Allow", "a_b", "a.b"]), "namespace": "default"});
+    json!({"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy", "metadata": meta, "spec": spec})
+}
+
 fn lb_ingress(g: &mut Gen) -> Value {
     let mut i = json!({});
     if g.chance(2, 3) {
@@ -291,6 +429,19 @@ fn mutate(g: &mut Gen, kind: &str, old: &Value, status: bool) -> Value {
                     }
                 }
             }
+        } else if kind == "NetworkPolicy" {
+            let fresh = network_policy(g);
+            match g.below(5) {
+                0 => new["spec"]["ingress"] = fresh["spec"]["ingress"].clone(),
+                1 => new["spec"]["egress"] = fresh["spec"]["egress"].clone(),
+                2 => new["spec"]["podSelector"] = np_selector(g),
+                // A stored CIDR that strict validation refuses stays.
+                3 => {
+                    new["spec"]["ingress"] =
+                        json!([{"from": [{"ipBlock": {"cidr": "010.0.0.0/8"}}]}]);
+                }
+                _ => new["metadata"]["labels"] = json!({"app": "web"}),
+            }
         } else {
             match g.below(4) {
                 0 => {
@@ -318,10 +469,17 @@ fn mutate(g: &mut Gen, kind: &str, old: &Value, status: bool) -> Value {
 /// One case: a create, an update, or an Ingress `/status` update.
 pub fn networking_case(oracle: &mut Oracle, seed: u64) -> CaseResult {
     let mut g = Gen::new(seed);
-    let plural = *g.pick(&["ingresses", "ingresses", "ingressclasses"]);
+    let plural = *g.pick(&[
+        "ingresses",
+        "ingresses",
+        "ingressclasses",
+        "networkpolicies",
+        "networkpolicies",
+    ]);
     let r = kubemu_api_types::resource("networking.k8s.io", "v1", plural).expect("served");
     let obj = match r.kind {
         "Ingress" => ingress(&mut g),
+        "NetworkPolicy" => network_policy(&mut g),
         _ => ingress_class(&mut g),
     };
     let update = g.chance(1, 2);

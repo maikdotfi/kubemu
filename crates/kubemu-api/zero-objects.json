@@ -157,6 +157,12 @@
     "metadata": {},
     "spec": {}
   },
+  "networking.k8s.io/v1/NetworkPolicy": {
+    "metadata": {},
+    "spec": {
+      "podSelector": {}
+    }
+  },
   "policy/v1/PodDisruptionBudget": {
     "metadata": {},
     "spec": {},

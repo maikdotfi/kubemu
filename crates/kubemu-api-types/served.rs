@@ -301,6 +301,15 @@ pub const SERVED: &[Served] = &[
         subresources: &[],
     },
     Served {
+        group: "networking.k8s.io",
+        version: "v1",
+        kind: "NetworkPolicy",
+        plural: "networkpolicies",
+        short_names: &["netpol"],
+        categories: &[],
+        subresources: &[],
+    },
+    Served {
         group: "storage.k8s.io",
         version: "v1",
         kind: "StorageClass",
