@@ -95,6 +95,10 @@ pub const UNPORTED: &[(&str, &str)] = &[
     ),
     ("ControllerRevision", "everything but metadata"),
     (
+        "ValidatingAdmissionPolicy",
+        "CEL: expressions are not compiled or type-checked (stored, never enforced); status conditions",
+    ),
+    (
         "PersistentVolumeClaim",
         "dataSource, dataSourceRef and volumeAttributesClassName",
     ),
@@ -186,6 +190,10 @@ fn validate_with(
         }
         ("networking.k8s.io", kind) => crate::networking::validate(kind, obj, old, &mut c),
         ("autoscaling", _) => crate::autoscaling::validate(obj, old, status, &mut c),
+        ("admissionregistration.k8s.io", kind @ "ValidatingAdmissionPolicy")
+        | ("admissionregistration.k8s.io", kind @ "ValidatingAdmissionPolicyBinding") => {
+            crate::admission::validate_policy(kind.ends_with("Binding"), obj, old, status, &mut c)
+        }
         ("admissionregistration.k8s.io", kind) => {
             crate::admission::validate(kind == "MutatingWebhookConfiguration", obj, old, &mut c)
         }

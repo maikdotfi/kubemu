@@ -2,6 +2,15 @@
   "admissionregistration.k8s.io/v1/MutatingWebhookConfiguration": {
     "metadata": {}
   },
+  "admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy": {
+    "metadata": {},
+    "spec": {},
+    "status": {}
+  },
+  "admissionregistration.k8s.io/v1/ValidatingAdmissionPolicyBinding": {
+    "metadata": {},
+    "spec": {}
+  },
   "admissionregistration.k8s.io/v1/ValidatingWebhookConfiguration": {
     "metadata": {}
   },

@@ -58,8 +58,23 @@ pub fn tracks_generation(r: &ResourceDescriptor<'_>) -> bool {
         || is(r, "discovery.k8s.io", "endpointslices")
         || r.group == "networking.k8s.io"
         || r.group == "autoscaling"
+        || is_admission_policy(r)
         || is(r, "policy", "poddisruptionbudgets")
         || is_workload(r)
+}
+
+/// ValidatingAdmissionPolicies and their bindings (ADR 0040: stored,
+/// never enforced).
+fn is_admission_policy(r: &ResourceDescriptor<'_>) -> bool {
+    is(
+        r,
+        "admissionregistration.k8s.io",
+        "validatingadmissionpolicies",
+    ) || is(
+        r,
+        "admissionregistration.k8s.io",
+        "validatingadmissionpolicybindings",
+    )
 }
 
 /// The `apps/v1` and `batch/v1` kinds with a spec and a status.
@@ -78,8 +93,8 @@ pub fn orphans_by_default(r: &ResourceDescriptor<'_>) -> bool {
 pub const DAEMONSET_TEMPLATE_GENERATION: &str = "deprecated.daemonset.template.generation";
 
 /// Whether an update bumps `metadata.generation`: the spec of a pod, a
-/// workload, an Ingress, an IngressClass, a PodDisruptionBudget or an
-/// HorizontalPodAutoscaler changed (or a Deployment's annotations, which it copies to its
+/// workload, an Ingress, an IngressClass, a PodDisruptionBudget, an
+/// HorizontalPodAutoscaler or a validating admission policy or binding changed (or a Deployment's annotations, which it copies to its
 /// ReplicaSets); an endpoint slice changed anywhere outside metadata, or
 /// in its labels.
 fn generation_changes(r: &ResourceDescriptor<'_>, new: &Value, old: &Value) -> bool {
@@ -92,6 +107,7 @@ fn generation_changes(r: &ResourceDescriptor<'_>, new: &Value, old: &Value) -> b
         || is_workload(r)
         || r.group == "networking.k8s.io"
         || r.group == "autoscaling"
+        || is_admission_policy(r)
         || is(r, "policy", "poddisruptionbudgets")
     {
         return new.get("spec") != old.get("spec");

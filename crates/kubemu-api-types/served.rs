@@ -215,7 +215,8 @@ pub const SERVED: &[Served] = &[
         "rolebindings",
         &[],
     ),
-    // M3 step 4 (ADR 0028): admission webhooks. Admission policies are not
+    // M3 step 4 (ADR 0028): admission webhooks. ADR 0040: validating
+    // admission policies are stored, never enforced; mutating ones are not
     // served.
     Served {
         group: "admissionregistration.k8s.io",
@@ -231,6 +232,24 @@ pub const SERVED: &[Served] = &[
         version: "v1",
         kind: "ValidatingWebhookConfiguration",
         plural: "validatingwebhookconfigurations",
+        short_names: &[],
+        categories: &["api-extensions"],
+        subresources: &[],
+    },
+    Served {
+        group: "admissionregistration.k8s.io",
+        version: "v1",
+        kind: "ValidatingAdmissionPolicy",
+        plural: "validatingadmissionpolicies",
+        short_names: &[],
+        categories: &["api-extensions"],
+        subresources: &["status"],
+    },
+    Served {
+        group: "admissionregistration.k8s.io",
+        version: "v1",
+        kind: "ValidatingAdmissionPolicyBinding",
+        plural: "validatingadmissionpolicybindings",
         short_names: &[],
         categories: &["api-extensions"],
         subresources: &[],

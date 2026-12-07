@@ -323,14 +323,21 @@ fn mutate(g: &mut Gen, mutating: bool, old: &Value) -> Value {
 /// on updates of configurations that already broke them).
 pub fn admission_case(oracle: &mut Oracle, seed: u64) -> CaseResult {
     let mut g = Gen::new(seed);
-    let mutating = g.chance(1, 2);
-    let plural = if mutating {
-        "mutatingwebhookconfigurations"
-    } else {
-        "validatingwebhookconfigurations"
+    // One case in three is a ValidatingAdmissionPolicy or its binding
+    // (ADR 0040: stored, never enforced).
+    let policy = g.chance(1, 3).then(|| g.chance(1, 2));
+    let mutating = policy.is_none() && g.chance(1, 2);
+    let plural = match policy {
+        Some(false) => "validatingadmissionpolicies",
+        Some(true) => "validatingadmissionpolicybindings",
+        None if mutating => "mutatingwebhookconfigurations",
+        None => "validatingwebhookconfigurations",
     };
     let r = kubemu_api_types::resource(GROUP, "v1", plural).expect("served");
-    let obj = configuration(&mut g, mutating);
+    let obj = match policy {
+        Some(binding) => admission_policy(&mut g, binding),
+        None => configuration(&mut g, mutating),
+    };
     let update = g.chance(1, 3);
     let (sent, old, theirs, causes) = if update {
         let mut old = obj.clone();
@@ -340,7 +347,10 @@ pub fn admission_case(oracle: &mut Oracle, seed: u64) -> CaseResult {
         old["metadata"]["creationTimestamp"] = json!("1970-01-01T00:00:01Z");
         old["metadata"]["resourceVersion"] = json!("1");
         old["metadata"]["generation"] = json!(1);
-        let new = mutate(&mut g, mutating, &old);
+        let new = match policy {
+            Some(binding) => mutate_policy(&mut g, binding, &old),
+            None => mutate(&mut g, mutating, &old),
+        };
         let theirs = match oracle.call("validate", json!({"object": new, "old": old}))? {
             Ok(v) => sorted_causes(&v),
             Err(e) => {
@@ -381,7 +391,12 @@ pub fn admission_case(oracle: &mut Oracle, seed: u64) -> CaseResult {
         }
         v.sort();
     };
-    let mut theirs = theirs;
+    // The oracle runs without a resource resolver, which makes every
+    // well-formed paramRef Forbidden; kubemu does not authorize it.
+    let mut theirs: Vec<_> = theirs
+        .into_iter()
+        .filter(|c| !(c.0 == "FieldValueForbidden" && c.1 == "spec.paramRef"))
+        .collect();
     cel(&mut ours);
     cel(&mut theirs);
     Ok(if ours == theirs {
@@ -402,6 +417,155 @@ pub fn admission_case(oracle: &mut Oracle, seed: u64) -> CaseResult {
             only(&theirs, &ours)
         ))
     })
+}
+
+/// Valid CEL only: kubemu does not compile policy expressions (they are
+/// never evaluated), so an invalid one is accepted where upstream refuses
+/// it; listed in `UNPORTED`.
+const POLICY_EXPRESSIONS: &[&str] = &[
+    "true",
+    "object.metadata.name != 'x'",
+    "  ",
+    "",
+    "oldObject == null || object.spec == oldObject.spec",
+];
+
+fn named_rule(g: &mut Gen) -> Value {
+    let mut r = rule(g);
+    if g.chance(1, 3) {
+        r["resourceNames"] = json!(*g.pick(&[&["a"][..], &["a", "a"], &["a/b"], &[".."], &[]]));
+    }
+    r
+}
+
+fn match_resources(g: &mut Gen) -> Value {
+    let mut m = json!({});
+    let rules: Vec<Value> = (0..*mostly(g, &[1, 0, 2])).map(|_| named_rule(g)).collect();
+    if !rules.is_empty() || g.chance(1, 2) {
+        m["resourceRules"] = json!(rules);
+    }
+    if g.chance(1, 4) {
+        m["excludeResourceRules"] = json!([named_rule(g)]);
+    }
+    let v = pick_value(
+        g,
+        &[Value::Null, json!("Exact"), json!("Equivalent"), json!("X")],
+    );
+    set(&mut m, "matchPolicy", v);
+    for k in ["namespaceSelector", "objectSelector"] {
+        if g.chance(1, 4) {
+            m[k] = selector(g);
+        }
+    }
+    m
+}
+
+fn admission_policy(g: &mut Gen, binding: bool) -> Value {
+    let (kind, spec) = if binding {
+        let mut spec = json!({
+            "policyName": *mostly(g, &["safe-upgrades.gateway.networking.k8s.io", "", "Bad_Name"]),
+            "validationActions": *mostly(g, &[&["Deny"][..], &[], &["Deny", "Warn"], &["Audit", "Audit"], &["Block"], &["Warn", "Audit"]]),
+        });
+        if g.chance(1, 2) {
+            spec["matchResources"] = match_resources(g);
+        }
+        if g.chance(1, 4) {
+            let mut pr = json!({});
+            let name = pick_value(g, &[json!("params"), Value::Null, json!("a/b")]);
+            set(&mut pr, "name", name);
+            if g.chance(1, 3) {
+                pr["selector"] = selector(g);
+            }
+            let a = pick_value(
+                g,
+                &[json!("Deny"), json!("Allow"), Value::Null, json!("Maybe")],
+            );
+            set(&mut pr, "parameterNotFoundAction", a);
+            spec["paramRef"] = pr;
+        }
+        ("ValidatingAdmissionPolicyBinding", spec)
+    } else {
+        let mut spec = json!({});
+        let f = pick_value(
+            g,
+            &[Value::Null, json!("Fail"), json!("Ignore"), json!("Maybe")],
+        );
+        set(&mut spec, "failurePolicy", f);
+        if g.chance(4, 5) {
+            spec["matchConstraints"] = match_resources(g);
+        }
+        let n = *mostly(g, &[1, 0, 2]);
+        let validations: Vec<Value> = (0..n)
+            .map(|_| {
+                let mut v = json!({"expression": *mostly(g, POLICY_EXPRESSIONS)});
+                let m = pick_value(
+                    g,
+                    &[
+                        Value::Null,
+                        json!("denied"),
+                        json!(" "),
+                        json!("two\nlines"),
+                    ],
+                );
+                set(&mut v, "message", m);
+                let r = pick_value(
+                    g,
+                    &[
+                        Value::Null,
+                        json!("Invalid"),
+                        json!("Forbidden"),
+                        json!("Unauthorized"),
+                    ],
+                );
+                set(&mut v, "reason", r);
+                v
+            })
+            .collect();
+        if !validations.is_empty() || g.chance(1, 2) {
+            spec["validations"] = json!(validations);
+        }
+        if g.chance(1, 4) {
+            let key = *g.pick(&["k", "Bad Key", "dup"]);
+            let a = json!({"key": key, "valueExpression": *mostly(g, &["'v'", ""])});
+            spec["auditAnnotations"] = if g.chance(1, 3) {
+                json!([a, a])
+            } else {
+                json!([a])
+            };
+        }
+        if g.chance(1, 4) {
+            spec["variables"] = json!([{"name": *mostly(g, &["v", "", "1bad", "in", "a-b"]),
+                "expression": *mostly(g, &["true", ""])}]);
+        }
+        if g.chance(1, 4) {
+            spec["paramKind"] = json!({
+                "apiVersion": *mostly(g, &["v1", "example.com/v1", "", "a/b/c", "Bad_Group/v1", "example.com/", "/"]),
+                "kind": *mostly(g, &["ConfigMap", "", "Bad_Kind"]),
+            });
+        }
+        if g.chance(1, 5) {
+            spec["matchConditions"] = json!([{"name": *mostly(g, &["c", "", "Bad Name"]),
+                "expression": *mostly(g, POLICY_EXPRESSIONS)}]);
+        }
+        ("ValidatingAdmissionPolicy", spec)
+    };
+    json!({
+        "apiVersion": format!("{GROUP}/v1"),
+        "kind": kind,
+        "metadata": {"name": *mostly(g, &["safe-upgrades.gateway.networking.k8s.io", "Bad_Name"])},
+        "spec": spec,
+    })
+}
+
+fn mutate_policy(g: &mut Gen, binding: bool, old: &Value) -> Value {
+    let mut new = old.clone();
+    match g.below(3) {
+        0 => new["spec"] = admission_policy(g, binding)["spec"].take(),
+        1 => new["metadata"]["labels"] = json!({"app": "x"}),
+        _ if binding => new["spec"]["validationActions"] = json!(["Warn"]),
+        _ => new["spec"]["failurePolicy"] = json!(*g.pick(&["Ignore", "Never"])),
+    }
+    new
 }
 
 const HOOK: &str = "hook.example.com";

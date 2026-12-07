@@ -38,6 +38,8 @@ import (
 	"k8s.io/kube-aggregator/pkg/registry/apiservice"
 	"k8s.io/kubernetes/pkg/api/legacyscheme"
 	"k8s.io/kubernetes/pkg/registry/admissionregistration/mutatingwebhookconfiguration"
+	"k8s.io/kubernetes/pkg/registry/admissionregistration/validatingadmissionpolicy"
+	"k8s.io/kubernetes/pkg/registry/admissionregistration/validatingadmissionpolicybinding"
 	"k8s.io/kubernetes/pkg/registry/admissionregistration/validatingwebhookconfiguration"
 	"k8s.io/kubernetes/pkg/registry/apps/controllerrevision"
 	"k8s.io/kubernetes/pkg/registry/apps/daemonset"
@@ -124,13 +126,17 @@ var strategies = map[string]struct {
 	"storage.k8s.io/StorageClass":         {"storageclasses", storageclass.Strategy},
 	"admissionregistration.k8s.io/MutatingWebhookConfiguration":   {"mutatingwebhookconfigurations", mutatingwebhookconfiguration.Strategy},
 	"admissionregistration.k8s.io/ValidatingWebhookConfiguration": {"validatingwebhookconfigurations", validatingwebhookconfiguration.Strategy},
-	"coordination.k8s.io/Lease":                                   {"leases", lease.Strategy},
-	"policy/PodDisruptionBudget":                                  {"poddisruptionbudgets", poddisruptionbudget.Strategy},
-	"rbac.authorization.k8s.io/ClusterRole":                       {"clusterroles", clusterrole.Strategy},
-	"rbac.authorization.k8s.io/ClusterRoleBinding":                {"clusterrolebindings", clusterrolebinding.Strategy},
-	"apiregistration.k8s.io/APIService":                           {"apiservices", apiservice.NewStrategy(legacyscheme.Scheme).(strategy)},
-	"rbac.authorization.k8s.io/Role":                              {"roles", role.Strategy},
-	"rbac.authorization.k8s.io/RoleBinding":                       {"rolebindings", rolebinding.Strategy},
+	// No authorizer: paramKind and paramRef are not authorized (a nil
+	// resolver makes a well-formed paramRef Forbidden; the fuzz drops it).
+	"admissionregistration.k8s.io/ValidatingAdmissionPolicy":        {"validatingadmissionpolicies", validatingadmissionpolicy.NewStrategy(nil, nil)},
+	"admissionregistration.k8s.io/ValidatingAdmissionPolicyBinding": {"validatingadmissionpolicybindings", validatingadmissionpolicybinding.NewStrategy(nil, nil, nil)},
+	"coordination.k8s.io/Lease":                                     {"leases", lease.Strategy},
+	"policy/PodDisruptionBudget":                                    {"poddisruptionbudgets", poddisruptionbudget.Strategy},
+	"rbac.authorization.k8s.io/ClusterRole":                         {"clusterroles", clusterrole.Strategy},
+	"rbac.authorization.k8s.io/ClusterRoleBinding":                  {"clusterrolebindings", clusterrolebinding.Strategy},
+	"apiregistration.k8s.io/APIService":                             {"apiservices", apiservice.NewStrategy(legacyscheme.Scheme).(strategy)},
+	"rbac.authorization.k8s.io/Role":                                {"roles", role.Strategy},
+	"rbac.authorization.k8s.io/RoleBinding":                         {"rolebindings", rolebinding.Strategy},
 }
 
 // statusStrategies are the `/status` update strategies of the kinds the

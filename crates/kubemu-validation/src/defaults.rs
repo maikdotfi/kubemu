@@ -117,6 +117,12 @@ pub fn default(group: &str, kind: &str, obj: &mut Value) {
         ("apps", "StatefulSet") => stateful_set(m),
         ("apps", "DaemonSet") => daemon_set(m),
         ("rbac.authorization.k8s.io", "RoleBinding" | "ClusterRoleBinding") => rbac_binding(m),
+        ("admissionregistration.k8s.io", "ValidatingAdmissionPolicy") => {
+            crate::admission::default_policy(false, m)
+        }
+        ("admissionregistration.k8s.io", "ValidatingAdmissionPolicyBinding") => {
+            crate::admission::default_policy(true, m)
+        }
         ("admissionregistration.k8s.io", kind) => {
             crate::admission::default(kind == "MutatingWebhookConfiguration", m)
         }

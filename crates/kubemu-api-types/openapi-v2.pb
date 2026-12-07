@@ -1,7 +1,7 @@
 
 2.0
 
-KubernetesunversionedBŒ¾$î
+KubernetesunversionedBÏ·&î
 /api/äá
 coreget available API versions*getCoreAPIVersions2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJl
 Q
@@ -4455,6 +4455,489 @@ kind: MutatingWebhookConfiguration
 version: v1
 JI
 GE"Cpath(name of the MutatingWebhookConfiguration"name*string˜J 
+#/parameters/pretty-tJGM1-ngë$
+A/apis/admissionregistration.k8s.io/v1/validatingadmissionpolicies¥$¯
+admissionregistration_v17list or watch objects of kind ValidatingAdmissionPolicy*4listAdmissionregistrationV1ValidatingAdmissionPolicy2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JB" 
+#/parameters/continue-QfD61s0iB'%
+##/parameters/fieldSelector-xIcQKXFGB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCB
+#/parameters/watch-XNNPZGbKJ}
+b
+200[
+Y
+OKS
+Q
+O#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicyList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+ju
+x-kubernetes-group-version-kindRPgroup: admissionregistration.k8s.io
+kind: ValidatingAdmissionPolicy
+version: v1
+"Æ
+admissionregistration_v1"create a ValidatingAdmissionPolicy*6createAdmissionregistrationV1ValidatingAdmissionPolicy2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Ba
+_
+]bodybody *M
+K#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicyBž
+›˜•queryøWhen present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string B&$
+"#/parameters/fieldManager-Qy4HdaTWBÜ
+ÙÖÓquery­fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string JÄ
+^
+200W
+U
+OKO
+M
+K#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicy
+c
+201\
+Z
+CreatedO
+M
+K#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicy
+d
+202]
+[
+AcceptedO
+M
+K#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicy
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+ju
+x-kubernetes-group-version-kindRPgroup: admissionregistration.k8s.io
+kind: ValidatingAdmissionPolicy
+version: v1
+*…
+admissionregistration_v1.delete collection of ValidatingAdmissionPolicy*@deleteAdmissionregistrationV1CollectionValidatingAdmissionPolicy2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQB" 
+#/parameters/continue-QfD61s0iBž
+›˜•queryøWhen present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string B'%
+##/parameters/fieldSelector-xIcQKXFGB,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCJg
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj*
+x-kubernetes-actiondeletecollection
+ju
+x-kubernetes-group-version-kindRPgroup: admissionregistration.k8s.io
+kind: ValidatingAdmissionPolicy
+version: v1
+J 
+#/parameters/pretty-tJGM1-ngÜ.
+H/apis/admissionregistration.k8s.io/v1/validatingadmissionpolicies/{name}.ö
+admissionregistration_v1,read the specified ValidatingAdmissionPolicy*4readAdmissionregistrationV1ValidatingAdmissionPolicy2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Jy
+^
+200W
+U
+OKO
+M
+K#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicy
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+ju
+x-kubernetes-group-version-kindRPgroup: admissionregistration.k8s.io
+kind: ValidatingAdmissionPolicy
+version: v1
+í
+admissionregistration_v1/replace the specified ValidatingAdmissionPolicy*7replaceAdmissionregistrationV1ValidatingAdmissionPolicy2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Ba
+_
+]bodybody *M
+K#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicyBž
+›˜•queryøWhen present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string B&$
+"#/parameters/fieldManager-Qy4HdaTWBÜ
+ÙÖÓquery­fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string JÞ
+^
+200W
+U
+OKO
+M
+K#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicy
+c
+201\
+Z
+CreatedO
+M
+K#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicy
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+ju
+x-kubernetes-group-version-kindRPgroup: admissionregistration.k8s.io
+kind: ValidatingAdmissionPolicy
+version: v1
+*È
+admissionregistration_v1"delete a ValidatingAdmissionPolicy*6deleteAdmissionregistrationV1ValidatingAdmissionPolicy2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQBž
+›˜•queryøWhen present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string B,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOJ»
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+R
+202K
+I
+Accepted=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj 
+x-kubernetes-action	delete
+ju
+x-kubernetes-group-version-kindRPgroup: admissionregistration.k8s.io
+kind: ValidatingAdmissionPolicy
+version: v1
+Bî
+admissionregistration_v18partially update the specified ValidatingAdmissionPolicy*5patchAdmissionregistrationV1ValidatingAdmissionPolicy2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBž
+›˜•queryøWhen present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string B&$
+"#/parameters/fieldManager-7c6nTn1TBÜ
+ÙÖÓquery­fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string B
+#/parameters/force-tOGGb0YiJÞ
+^
+200W
+U
+OKO
+M
+K#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicy
+c
+201\
+Z
+CreatedO
+M
+K#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicy
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+ju
+x-kubernetes-group-version-kindRPgroup: admissionregistration.k8s.io
+kind: ValidatingAdmissionPolicy
+version: v1
+JF
+DB"@path%name of the ValidatingAdmissionPolicy"name*string˜J 
+#/parameters/pretty-tJGM1-ngÈ&
+O/apis/admissionregistration.k8s.io/v1/validatingadmissionpolicies/{name}/statusô%†
+admissionregistration_v16read status of the specified ValidatingAdmissionPolicy*:readAdmissionregistrationV1ValidatingAdmissionPolicyStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Jy
+^
+200W
+U
+OKO
+M
+K#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicy
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+ju
+x-kubernetes-group-version-kindRPgroup: admissionregistration.k8s.io
+kind: ValidatingAdmissionPolicy
+version: v1
+ý
+admissionregistration_v19replace status of the specified ValidatingAdmissionPolicy*=replaceAdmissionregistrationV1ValidatingAdmissionPolicyStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Ba
+_
+]bodybody *M
+K#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicyBž
+›˜•queryøWhen present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string B&$
+"#/parameters/fieldManager-Qy4HdaTWBÜ
+ÙÖÓquery­fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string JÞ
+^
+200W
+U
+OKO
+M
+K#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicy
+c
+201\
+Z
+CreatedO
+M
+K#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicy
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+ju
+x-kubernetes-group-version-kindRPgroup: admissionregistration.k8s.io
+kind: ValidatingAdmissionPolicy
+version: v1
+Bþ
+admissionregistration_v1Bpartially update status of the specified ValidatingAdmissionPolicy*;patchAdmissionregistrationV1ValidatingAdmissionPolicyStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBž
+›˜•queryøWhen present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string B&$
+"#/parameters/fieldManager-7c6nTn1TBÜ
+ÙÖÓquery­fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string B
+#/parameters/force-tOGGb0YiJÞ
+^
+200W
+U
+OKO
+M
+K#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicy
+c
+201\
+Z
+CreatedO
+M
+K#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicy
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+ju
+x-kubernetes-group-version-kindRPgroup: admissionregistration.k8s.io
+kind: ValidatingAdmissionPolicy
+version: v1
+JF
+DB"@path%name of the ValidatingAdmissionPolicy"name*string˜J 
+#/parameters/pretty-tJGM1-ngÔ%
+G/apis/admissionregistration.k8s.io/v1/validatingadmissionpolicybindingsˆ%Ì
+admissionregistration_v1>list or watch objects of kind ValidatingAdmissionPolicyBinding*;listAdmissionregistrationV1ValidatingAdmissionPolicyBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JB" 
+#/parameters/continue-QfD61s0iB'%
+##/parameters/fieldSelector-xIcQKXFGB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCB
+#/parameters/watch-XNNPZGbKJ„
+i
+200b
+`
+OKZ
+X
+V#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicyBindingList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+j|
+x-kubernetes-group-version-kindYWgroup: admissionregistration.k8s.io
+kind: ValidatingAdmissionPolicyBinding
+version: v1
+"÷
+admissionregistration_v1)create a ValidatingAdmissionPolicyBinding*=createAdmissionregistrationV1ValidatingAdmissionPolicyBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Bh
+f
+dbodybody *T
+R#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicyBindingBž
+›˜•queryøWhen present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string B&$
+"#/parameters/fieldManager-Qy4HdaTWBÜ
+ÙÖÓquery­fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string JÙ
+e
+200^
+\
+OKV
+T
+R#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicyBinding
+j
+201c
+a
+CreatedV
+T
+R#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicyBinding
+k
+202d
+b
+AcceptedV
+T
+R#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicyBinding
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+j|
+x-kubernetes-group-version-kindYWgroup: admissionregistration.k8s.io
+kind: ValidatingAdmissionPolicyBinding
+version: v1
+*š
+admissionregistration_v15delete collection of ValidatingAdmissionPolicyBinding*GdeleteAdmissionregistrationV1CollectionValidatingAdmissionPolicyBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQB" 
+#/parameters/continue-QfD61s0iBž
+›˜•queryøWhen present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string B'%
+##/parameters/fieldSelector-xIcQKXFGB,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCJg
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj*
+x-kubernetes-actiondeletecollection
+j|
+x-kubernetes-group-version-kindYWgroup: admissionregistration.k8s.io
+kind: ValidatingAdmissionPolicyBinding
+version: v1
+J 
+#/parameters/pretty-tJGM1-ngè/
+N/apis/admissionregistration.k8s.io/v1/validatingadmissionpolicybindings/{name}•/“
+admissionregistration_v13read the specified ValidatingAdmissionPolicyBinding*;readAdmissionregistrationV1ValidatingAdmissionPolicyBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*J€
+e
+200^
+\
+OKV
+T
+R#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicyBinding
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+j|
+x-kubernetes-group-version-kindYWgroup: admissionregistration.k8s.io
+kind: ValidatingAdmissionPolicyBinding
+version: v1
+—
+admissionregistration_v16replace the specified ValidatingAdmissionPolicyBinding*>replaceAdmissionregistrationV1ValidatingAdmissionPolicyBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Bh
+f
+dbodybody *T
+R#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicyBindingBž
+›˜•queryøWhen present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string B&$
+"#/parameters/fieldManager-Qy4HdaTWBÜ
+ÙÖÓquery­fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string Jì
+e
+200^
+\
+OKV
+T
+R#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicyBinding
+j
+201c
+a
+CreatedV
+T
+R#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicyBinding
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+j|
+x-kubernetes-group-version-kindYWgroup: admissionregistration.k8s.io
+kind: ValidatingAdmissionPolicyBinding
+version: v1
+*Ý
+admissionregistration_v1)delete a ValidatingAdmissionPolicyBinding*=deleteAdmissionregistrationV1ValidatingAdmissionPolicyBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQBž
+›˜•queryøWhen present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string B,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOJ»
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+R
+202K
+I
+Accepted=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj 
+x-kubernetes-action	delete
+j|
+x-kubernetes-group-version-kindYWgroup: admissionregistration.k8s.io
+kind: ValidatingAdmissionPolicyBinding
+version: v1
+B‘
+admissionregistration_v1?partially update the specified ValidatingAdmissionPolicyBinding*<patchAdmissionregistrationV1ValidatingAdmissionPolicyBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBž
+›˜•queryøWhen present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string B&$
+"#/parameters/fieldManager-7c6nTn1TBÜ
+ÙÖÓquery­fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string B
+#/parameters/force-tOGGb0YiJì
+e
+200^
+\
+OKV
+T
+R#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicyBinding
+j
+201c
+a
+CreatedV
+T
+R#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicyBinding
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+j|
+x-kubernetes-group-version-kindYWgroup: admissionregistration.k8s.io
+kind: ValidatingAdmissionPolicyBinding
+version: v1
+JM
+KI"Gpath,name of the ValidatingAdmissionPolicyBinding"name*string˜J 
 #/parameters/pretty-tJGM1-ng¶%
 E/apis/admissionregistration.k8s.io/v1/validatingwebhookconfigurationsì$Ä
 admissionregistration_v1<list or watch objects of kind ValidatingWebhookConfiguration*9listAdmissionregistrationV1ValidatingWebhookConfiguration2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
@@ -4716,6 +5199,134 @@ J-+
 ##/parameters/labelSelector-5Zw57w4CJ
 #/parameters/limit-1NfNmdNHJI
 GE"Cpath(name of the MutatingWebhookConfiguration"name*string˜J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKç	
+G/apis/admissionregistration.k8s.io/v1/watch/validatingadmissionpolicies›	´
+admissionregistration_v1…watch individual changes to a list of ValidatingAdmissionPolicy. deprecated: use the 'watch' parameter with a list operation instead.*9watchAdmissionregistrationV1ValidatingAdmissionPolicyList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+ju
+x-kubernetes-group-version-kindRPgroup: admissionregistration.k8s.io
+kind: ValidatingAdmissionPolicy
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKé
+
+N/apis/admissionregistration.k8s.io/v1/watch/validatingadmissionpolicies/{name}–
+ç
+admissionregistration_v1Àwatch changes to an object of kind ValidatingAdmissionPolicy. deprecated: use the 'watch' parameter with a list operation instead, filtered to a single item with the 'fieldSelector' parameter.*5watchAdmissionregistrationV1ValidatingAdmissionPolicy2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionwatch
+ju
+x-kubernetes-group-version-kindRPgroup: admissionregistration.k8s.io
+kind: ValidatingAdmissionPolicy
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJF
+DB"@path%name of the ValidatingAdmissionPolicy"name*string˜J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK‚
+
+M/apis/admissionregistration.k8s.io/v1/watch/validatingadmissionpolicybindings°	É
+admissionregistration_v1Œwatch individual changes to a list of ValidatingAdmissionPolicyBinding. deprecated: use the 'watch' parameter with a list operation instead.*@watchAdmissionregistrationV1ValidatingAdmissionPolicyBindingList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+j|
+x-kubernetes-group-version-kindYWgroup: admissionregistration.k8s.io
+kind: ValidatingAdmissionPolicyBinding
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbK‹
+T/apis/admissionregistration.k8s.io/v1/watch/validatingadmissionpolicybindings/{name}²
+ü
+admissionregistration_v1Çwatch changes to an object of kind ValidatingAdmissionPolicyBinding. deprecated: use the 'watch' parameter with a list operation instead, filtered to a single item with the 'fieldSelector' parameter.*<watchAdmissionregistrationV1ValidatingAdmissionPolicyBinding2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionwatch
+j|
+x-kubernetes-group-version-kindYWgroup: admissionregistration.k8s.io
+kind: ValidatingAdmissionPolicyBinding
+version: v1
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJM
+KI"Gpath,name of the ValidatingAdmissionPolicyBinding"name*string˜J 
 #/parameters/pretty-tJGM1-ngJ)'
 %#/parameters/resourceVersion-5WAnf1kxJ.,
 *#/parameters/resourceVersionMatch-t8XhRHeCJ+)
@@ -13002,7 +13613,35 @@ J-+
 '#/parameters/sendInitialEvents-rLXlEK_kJ'%
 ##/parameters/shardSelector-Kgyki_3_J(&
 $#/parameters/timeoutSeconds-yvYezaOCJ
-#/parameters/watch-XNNPZGbKJ·ê&
+#/parameters/watch-XNNPZGbKJóë(
+ž
+3io.k8s.api.admissionregistration.v1.AuditAnnotationæ"PAuditAnnotation describes how to produce an audit annotation for an API request.škeyšvalueExpression²
+objectÊí
+Í
+keyÅ"·key specifies the audit annotation key. The audit annotation keys of a ValidatingAdmissionPolicy must be unique. The key must be a qualified name ([A-Za-z0-9][-A-Za-z0-9_.]*) no more than 63 bytes in length.
+
+The key is combined with the resource name of the ValidatingAdmissionPolicy to construct an audit annotation key: "{ValidatingAdmissionPolicy name}/{key}".
+
+If an admission webhook uses the same resource name as this ValidatingAdmissionPolicy and the same audit annotation key, the annotation key will be identical. In this case, the first annotation written with the key will be included in the audit event and all subsequent annotations with the same key will be discarded.
+
+Required.²
+string
+š
+valueExpression†"øvalueExpression represents the expression which is evaluated by CEL to produce an audit annotation value. The expression must evaluate to either a string or null value. If the expression evaluates to a string, the audit annotation is included with the string value. If the expression evaluates to null or empty string the audit annotation will be omitted. The valueExpression may be no longer than 5kb in length. If the result of the valueExpression is more than 10kb in length, it will be truncated to 10kb.
+
+If multiple ValidatingAdmissionPolicyBinding resources match an API request, then the valueExpression will be evaluated for each binding. All unique values produced by the valueExpressions will be joined together in a comma-separated list.
+
+Required.²
+string
+õ
+5io.k8s.api.admissionregistration.v1.ExpressionWarning»"NExpressionWarning is a warning information that targets a specific expression.šfieldRefšwarning²
+objectÊÇ
+Í
+fieldRefÀ"²fieldRef is the path to the field that refers to the expression. For example, the reference to the expression of the first item of validations is "spec.validations[0].expression"²
+string
+ô
+warningè"Úwarning contains the content of type checking information in a human-readable form. Each line of the warning contains the type that the expression is checked against, followed by the type check error from the compiler.²
+string
 ˜
 2io.k8s.api.admissionregistration.v1.MatchConditioná"dMatchCondition represents a condition which must by fulfilled for a request to be sent to a webhook.šnameš
 expression²
@@ -13024,6 +13663,70 @@ Required.²
 
 Required.²
 string
+Ä
+2io.k8s.api.admissionregistration.v1.MatchResources"ßMatchResources decides whether to run the admission control policy on an object based on whether it meets the match criteria. The exclude rules take precedence over include rules (if a resource matches both, it is excluded)²
+objectÊ÷
+€
+excludeResourceRulesç"äexcludeResourceRules describes what operations on what resources/subresources the ValidatingAdmissionPolicy should not care about. The exclude rules take precedence over include rules (if a resource matches both, it is excluded)²
+arrayºM
+K
+I#/definitions/io.k8s.api.admissionregistration.v1.NamedRuleWithOperationsú#
+x-kubernetes-list-type	atomic
+
+É
+matchPolicy¹"«matchPolicy defines how the "MatchResources" list is used to match incoming requests. Allowed values are "Exact" or "Equivalent".
+
+- Exact: match a request only if it exactly matches a specified rule. For example, if deployments can be modified via apps/v1, apps/v1beta1, and extensions/v1beta1, but "rules" only included `apiGroups:["apps"], apiVersions:["v1"], resources: ["deployments"]`, a request to apps/v1beta1 or extensions/v1beta1 would not be sent to the ValidatingAdmissionPolicy.
+
+- Equivalent: match a request if modifies a resource listed in rules, even via another API group or version. For example, if deployments can be modified via apps/v1, apps/v1beta1, and extensions/v1beta1, and "rules" only included `apiGroups:["apps"], apiVersions:["v1"], resources: ["deployments"]`, a request to apps/v1beta1 or extensions/v1beta1 would be converted to apps/v1 and sent to the ValidatingAdmissionPolicy.
+
+Defaults to "Equivalent"²
+string
+ì	
+namespaceSelectorÖ	
+@#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.LabelSelector"‘	namespaceSelector decides whether to run the admission control policy on an object based on whether the namespace for that object matches the selector. If the object itself is a namespace, the matching is performed on object.metadata.labels. If the object is another cluster scoped resource, it never skips the policy.
+
+For example, to run the webhook on any objects whose namespace is not associated with "runlevel" of "0" or "1";  you will set the selector as follows: "namespaceSelector": {
+  "matchExpressions": [
+    {
+      "key": "runlevel",
+      "operator": "NotIn",
+      "values": [
+        "0",
+        "1"
+      ]
+    }
+  ]
+}
+
+If instead you want to only run the policy on any objects whose namespace is associated with the "environment" of "prod" or "staging"; you will set the selector as follows: "namespaceSelector": {
+  "matchExpressions": [
+    {
+      "key": "environment",
+      "operator": "In",
+      "values": [
+        "prod",
+        "staging"
+      ]
+    }
+  ]
+}
+
+See https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/ for more examples of label selectors.
+
+Default to the empty LabelSelector, which matches everything.
+ó
+objectSelectorà
+@#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.LabelSelector"›objectSelector decides whether to run the validation based on if the object has matching labels. objectSelector is evaluated against both the oldObject and newObject that would be sent to the cel validation, and is considered to match if either object matches the selector. A null object (oldObject in the case of create, or newObject in the case of delete) or an object that cannot have labels (like a DeploymentRollback or a PodProxyOptions object) is not considered to match. Use the object selector only if the webhook is opt-in, because end users may skip the admission webhook by setting the labels. Default to the empty LabelSelector, which matches everything.
+À
+resourceRules®"«resourceRules describes what operations on what resources/subresources the ValidatingAdmissionPolicy matches. The policy cares about an operation if it matches _any_ Rule.²
+arrayºM
+K
+I#/definitions/io.k8s.api.admissionregistration.v1.NamedRuleWithOperationsú#
+x-kubernetes-list-type	atomic
+ú"
+x-kubernetes-map-type	atomic
+
 Ó<
 3io.k8s.api.admissionregistration.v1.MutatingWebhook›<"^MutatingWebhook describes an admission webhook and the resources and operations it applies to.šnamešclientConfigšsideEffectsšadmissionReviewVersions²
 objectÊî:
@@ -13183,6 +13886,103 @@ N#/definitions/io.k8s.api.admissionregistration.v1.MutatingWebhookConfiguration
   kind: MutatingWebhookConfigurationList
   version: v1
 
+‰
+;io.k8s.api.admissionregistration.v1.NamedRuleWithOperationsÉ"RNamedRuleWithOperations is a tuple of Operations and Resources with ResourceNames.²
+objectÊÁ
+Ú
+	apiGroupsÌ"‰apiGroups is the API groups the resources belong to. '*' is all groups. If '*' is present, the length of the slice must be one. Required.²
+arrayº
+²
+stringú#
+x-kubernetes-list-type	atomic
+
+â
+apiVersionsÒ"apiVersions is the API versions the resources belong to. '*' is all versions. If '*' is present, the length of the slice must be one. Required.²
+arrayº
+²
+stringú#
+x-kubernetes-list-type	atomic
+
+Æ
+
+operations·"ôoperations is the operations the admission hook cares about - CREATE, UPDATE, DELETE, CONNECT or * for all of those operations and any future admission operations that are added. If '*' is present, the length of the slice must be one. Required.²
+arrayº
+²
+stringú#
+x-kubernetes-list-type	atomic
+
+Î
+resourceNames¼"zresourceNames is an optional white list of names that the rule applies to.  An empty set means that everything is allowed.²
+arrayº
+²
+stringú#
+x-kubernetes-list-type	atomic
+
+¼
+	resources®"ëresources is a list of resources this rule applies to.
+
+For example: 'pods' means pods. 'pods/log' means the log subresource of pods. '*' means all resources, but not subresources. 'pods/*' means all subresources of pods. '*/scale' means all scale subresources. '*/*' means all resources and their subresources.
+
+If wildcard is present, the validation rule will ensure resources do not overlap with each other.
+
+Depending on the enclosing object, subresources might not be allowed. Required.²
+arrayº
+²
+stringú#
+x-kubernetes-list-type	atomic
+
+£
+scope™"‹scope specifies the scope of this rule. Valid values are "Cluster", "Namespaced", and "*" "Cluster" means that only cluster-scoped resources will match this rule. Namespace API objects are cluster-scoped. "Namespaced" means that only namespaced resources will match this rule. "*" means that there are no scope restrictions. Subresources match the scope of their parent resource. Default is "*".²
+stringú"
+x-kubernetes-map-type	atomic
+
+æ
+-io.k8s.api.admissionregistration.v1.ParamKind´"/ParamKind is a tuple of Group Kind and Version.²
+objectÊÏ
+
+
+apiVersionq"dapiVersion is the API group version the resources belong to. In format of "group/version". Required.²
+string
+L
+kindD"7kind is the API kind the resources belong to. Required.²
+stringú"
+x-kubernetes-map-type	atomic
+
+ì
+,io.k8s.api.admissionregistration.v1.ParamRef»"tParamRef describes how to locate the params to be used as input to expressions of rules applied by a policy binding.²
+objectÊ‘
+
+name†"øname is the name of the resource being referenced.
+
+One of `name` or `selector` must be set, but `name` and `selector` are mutually exclusive properties. If one is set, the other must be unset.
+
+A single parameter used for all admission requests can be configured by setting the `name` field, leaving `selector` blank, and setting namespace if `paramKind` is namespace-scoped.²
+string
+½
+	namespace¯"¡namespace is the namespace of the referenced resource. Allows limiting the search for params to a specific namespace. Applies to both `name` and `selector` fields.
+
+A per-namespace parameter may be used by specifying a namespace-scoped `paramKind` in the policy and leaving this field empty.
+
+- If `paramKind` is cluster-scoped, this field MUST be unset. Setting this field results in a configuration error.
+
+- If `paramKind` is namespace-scoped, the namespace of the object being evaluated for admission will be used when this field is left unset. Take care that if this is left empty the binding must not match any cluster-scoped resources, which will result in an error.²
+string
+Ú
+parameterNotFoundAction¾"°parameterNotFoundAction controls the behavior of the binding when the resource exists, and name or selector is valid, but there are no parameters matched by the binding. If the value is set to `Allow`, then no matched parameters will be treated as successful validation by the binding. If set to `Deny`, then no matched parameters will be subject to the `failurePolicy` of the policy.
+
+Allowed values are `Allow` or `Deny`
+
+Required²
+string
+ß
+selectorÒ
+@#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.LabelSelector"selector can be used to match multiple param objects based on their labels. Supply selector: {} to match all resources of the ParamKind.
+
+If multiple params are found, they are all evaluated with the policy expressions and the results are ANDed together.
+
+One of `name` or `selector` must be set, but `name` and `selector` are mutually exclusive properties. If one is set, the other must be unset.ú"
+x-kubernetes-map-type	atomic
+
 ¿
 6io.k8s.api.admissionregistration.v1.RuleWithOperations„"‚RuleWithOperations is a tuple of Operations and Resources. It is recommended to make sure that all the tuple expansions are valid.²
 objectÊð
@@ -13239,6 +14039,239 @@ d
 ¼
 port³int32"port is the port on the service that hosts the webhook. Default to 443 for backward compatibility. `port` should be a valid port number (1-65535, inclusive).²	
 integer
+†
+0io.k8s.api.admissionregistration.v1.TypeCheckingÑ"_TypeChecking contains results of type checking the expressions in the ValidatingAdmissionPolicy²
+objectÊá
+Þ
+expressionWarningsÇ"KexpressionWarnings contains the type checking warnings for each expression.²
+arrayºG
+E
+C#/definitions/io.k8s.api.admissionregistration.v1.ExpressionWarningú#
+x-kubernetes-list-type	atomic
+
+‰
+=io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicyÇ"‹ValidatingAdmissionPolicy describes the definition of an admission validation policy that accepts or rejects an object without changing it.²
+objectÊ¬
+
+¾
+
+apiVersion¯"¡APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources²
+string
+¹
+kind°"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds²
+string
+á
+metadataÔ
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"’metadata is the standard object metadata; More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata.
+Ÿ
+spec–
+O#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicySpec"Cspec defines the desired behavior of the ValidatingAdmissionPolicy.
+¦
+status›
+Q#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicyStatus"Åstatus represents the current status of the ValidatingAdmissionPolicy, including warnings that are useful to determine if the policy behaves in the expected way. Populated by the system. Read-only.ú{
+x-kubernetes-group-version-kindXV- group: admissionregistration.k8s.io
+  kind: ValidatingAdmissionPolicy
+  version: v1
+
+ä
+Dio.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicyBinding›"ëValidatingAdmissionPolicyBinding binds the ValidatingAdmissionPolicy with paramerized resources. ValidatingAdmissionPolicyBinding and parameter CRDs together define how cluster administrators configure policies for clusters.
+
+For a given admission request, each binding will cause its policy to be evaluated N times, where N is 1 for policies/bindings that don't use params, otherwise N is the number of parameters selected by the binding.
+
+The CEL expressions of a policy must have a computed CEL cost below the maximum CEL budget. Each evaluation of the policy is given an independent CEL cost budget. Adding/removing policies, bindings, or params can not affect whether a given (policy, binding, param) combination is within its own CEL budget.šspec²
+objectÊ‘
+¾
+
+apiVersion¯"¡APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources²
+string
+¹
+kind°"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds²
+string
+á
+metadataÔ
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"’metadata is the standard object metadata; More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata.
+­
+spec¤
+V#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicyBindingSpec"Jspec defines the desired behavior of the ValidatingAdmissionPolicyBinding.ú‚
+x-kubernetes-group-version-kind_]- group: admissionregistration.k8s.io
+  kind: ValidatingAdmissionPolicyBinding
+  version: v1
+
+©
+
+Hio.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicyBindingListÜ	"SValidatingAdmissionPolicyBindingList is a list of ValidatingAdmissionPolicyBinding.šitems²
+objectÊæ
+¾
+
+apiVersion¯"¡APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources²
+string
+„
+items{"List of PolicyBinding.²
+arrayºV
+T
+R#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicyBinding
+¹
+kind°"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds²
+string
+ß
+metadataÒ
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"’metadata is the standard list metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kindsú†
+x-kubernetes-group-version-kindca- group: admissionregistration.k8s.io
+  kind: ValidatingAdmissionPolicyBindingList
+  version: v1
+
+ï
+Hio.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicyBindingSpec¢"bValidatingAdmissionPolicyBindingSpec is the specification of the ValidatingAdmissionPolicyBinding.š
+policyNamešvalidationActions²
+objectÊŽ
+“
+matchResources€
+@#/definitions/io.k8s.api.admissionregistration.v1.MatchResources"»matchResources declares what resources match this binding and will be validated by it. Note that this is intersected with the policy's matchConstraints, so only requests that are matched by the policy can be selected by this. If this is unset, all resources matched by the policy are validated by this binding When resourceRules is unset, it does not constrain resource matching. If a resource is matched by the other fields of this object, it will be validated. Note that this is differs from ValidatingAdmissionPolicy matchConstraints, where resourceRules are required.
+É
+paramRef¼
+:#/definitions/io.k8s.api.admissionregistration.v1.ParamRef"ýparamRef specifies the parameter resource used to configure the admission control policy. It should point to a resource of the type specified in ParamKind of the bound ValidatingAdmissionPolicy. If the policy specifies a ParamKind and the resource referred to by ParamRef does not exist, this binding is considered mis-configured and the FailurePolicy of the ValidatingAdmissionPolicy applied. If the policy does not specify a ParamKind then this field is ignored, and the rules are evaluated without a param.
+ô
+
+policyNameå"×policyName references a ValidatingAdmissionPolicy name which the ValidatingAdmissionPolicyBinding binds to. If the referenced resource does not exist, this binding is considered invalid and will be ignored Required.²
+string
+²
+validationActionsœ"ÜvalidationActions declares how Validations of the referenced ValidatingAdmissionPolicy are enforced. If a validation evaluates to false it is always enforced according to these actions.
+
+Failures defined by the ValidatingAdmissionPolicy's FailurePolicy are enforced according to these actions only if the FailurePolicy is set to Fail, otherwise the failures are ignored. This includes compilation errors, runtime errors and misconfigurations of the policy.
+
+validationActions is declared as a set of action values. Order does not matter. validationActions may not contain duplicates of the same action.
+
+The supported actions values are:
+
+"Deny" specifies that a validation failure results in a denied request.
+
+"Warn" specifies that a validation failure is reported to the request client in HTTP Warning headers, with a warning code of 299. Warnings can be sent both for allowed or denied admission responses.
+
+"Audit" specifies that a validation failure is included in the published audit event for the request. The audit event will contain a `validation.policy.admission.k8s.io/validation_failure` audit annotation with a value containing the details of the validation failures, formatted as a JSON list of objects, each with the following fields: - message: The validation failure message string - policy: The resource name of the ValidatingAdmissionPolicy - binding: The resource name of the ValidatingAdmissionPolicyBinding - expressionIndex: The index of the failed validations in the ValidatingAdmissionPolicy - validationActions: The enforcement actions enacted for the validation failure Example audit annotation: `"validation.policy.admission.k8s.io/validation_failure": "[{\"message\": \"Invalid value\", {\"policy\": \"policy.example.com\", {\"binding\": \"policybinding.example.com\", {\"expressionIndex\": \"1\", {\"validationActions\": [\"Audit\"]}]"`
+
+Clients should expect to handle additional values by ignoring any values not recognized.
+
+"Deny" and "Warn" may not be used together since this combination needlessly duplicates the validation failure both in the API response body and the HTTP warning headers.
+
+Required.²
+arrayº
+²
+stringú 
+x-kubernetes-list-typeset
+
+’
+
+Aio.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicyListÌ	"EValidatingAdmissionPolicyList is a list of ValidatingAdmissionPolicy.šitems²
+objectÊì
+¾
+
+apiVersion¯"¡APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources²
+string
+Š
+items€""List of ValidatingAdmissionPolicy.²
+arrayºO
+M
+K#/definitions/io.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicy
+¹
+kind°"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds²
+string
+ß
+metadataÒ
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"’metadata is the standard list metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kindsú
+x-kubernetes-group-version-kind\Z- group: admissionregistration.k8s.io
+  kind: ValidatingAdmissionPolicyList
+  version: v1
+
+®"
+Aio.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicySpecè!"bValidatingAdmissionPolicySpec is the specification of the desired behavior of the AdmissionPolicy.²
+objectÊõ 
+
+auditAnnotationsì"ñauditAnnotations contains CEL expressions which are used to produce audit annotations for the audit event of the API request. validations and auditAnnotations may not both be empty; a least one of validations or auditAnnotations is required.²
+arrayºE
+C
+A#/definitions/io.k8s.api.admissionregistration.v1.AuditAnnotationú#
+x-kubernetes-list-type	atomic
+
+‘
+failurePolicyÿ"ñfailurePolicy defines how to handle failures for the admission policy. Failures can occur from CEL expression parse errors, type check errors, runtime errors and invalid or mis-configured policy definitions or bindings.
+
+A policy is invalid if spec.paramKind refers to a non-existent Kind. A binding is invalid if spec.paramRef.name refers to a non-existent resource.
+
+failurePolicy does not define how validations that evaluate to false are handled.
+
+When failurePolicy is set to Fail, ValidatingAdmissionPolicyBinding validationActions define how failures are enforced.
+
+Allowed values are Ignore or Fail. Defaults to Fail.²
+string
+¡
+matchConditions"˜matchConditions is a list of conditions that must be met for a request to be validated. Match conditions filter requests that have already been matched by the rules, namespaceSelector, and objectSelector. An empty list of matchConditions matches all requests. There are a maximum of 64 match conditions allowed.
+
+If a parameter object is provided, it can be accessed via the `params` handle in the same manner as validation expressions.
+
+The exact matching logic is (in order):
+  1. If ANY matchCondition evaluates to FALSE, the policy is skipped.
+  2. If ALL matchConditions evaluate to TRUE, the policy is evaluated.
+  3. If any matchCondition evaluates to an error (but none are FALSE):
+     - If failurePolicy=Fail, reject the request
+     - If failurePolicy=Ignore, the policy is skipped²
+arrayºD
+B
+@#/definitions/io.k8s.api.admissionregistration.v1.MatchConditionú'
+x-kubernetes-list-map-keys	- name
+ú 
+x-kubernetes-list-typemap
+ú'
+x-kubernetes-patch-merge-keyname
+ú'
+x-kubernetes-patch-strategymerge
+
+Ú
+matchConstraintsÅ
+@#/definitions/io.k8s.api.admissionregistration.v1.MatchResources"€matchConstraints specifies what resources this policy is designed to validate. The AdmissionPolicy cares about a request if it matches _all_ Constraints. However, in order to prevent clusters from being put into an unstable state that cannot be recovered from via the API ValidatingAdmissionPolicy cannot match ValidatingAdmissionPolicy and ValidatingAdmissionPolicyBinding. Required.
+…
+	paramKind÷
+;#/definitions/io.k8s.api.admissionregistration.v1.ParamKind"·paramKind specifies the kind of resources used to parameterize this policy. If absent, there are no parameters for this policy and the param CEL variable will not be provided to validation expressions. If ParamKind refers to a non-existent kind, this policy definition is mis-configured and the FailurePolicy is applied. If paramKind is specified but paramRef is unset in ValidatingAdmissionPolicyBinding, the params variable will be null.
+Æ
+validations¶"Àvalidations contain CEL expressions which is used to apply the validation. Validations and AuditAnnotations may not both be empty; a minimum of one Validations or AuditAnnotations is required.²
+arrayº@
+>
+<#/definitions/io.k8s.api.admissionregistration.v1.Validationú#
+x-kubernetes-list-type	atomic
+
+ˆ
+	variablesú"‹variables contain definitions of variables that can be used in composition of other expressions. Each variable is defined as a named CEL expression. The variables defined here will be available under `variables` in other expressions of the policy except MatchConditions because MatchConditions are evaluated before the rest of the policy.
+
+The expression of a variable can refer to other variables defined earlier in the list but not those after. Thus, Variables must be sorted by the order of first appearance and acyclic.²
+arrayº>
+<
+:#/definitions/io.k8s.api.admissionregistration.v1.Variableú'
+x-kubernetes-list-map-keys	- name
+ú 
+x-kubernetes-list-typemap
+ú'
+x-kubernetes-patch-merge-keyname
+ú'
+x-kubernetes-patch-strategymerge
+
+ƒ
+Cio.k8s.api.admissionregistration.v1.ValidatingAdmissionPolicyStatus»"XValidatingAdmissionPolicyStatus represents the status of an admission validation policy.²
+objectÊÒ
+þ
+
+conditionsï"Sconditions represent the latest available observations of a policy's current state.²
+arrayº@
+>
+<#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Conditionú'
+x-kubernetes-list-map-keys	- type
+ú 
+x-kubernetes-list-typemap
+
+k
+observedGenerationUint64"@observedGeneration is the generation observed by the controller.²	
+integer
+á
+typeCheckingÐ
+>#/definitions/io.k8s.api.admissionregistration.v1.TypeChecking"typeChecking contains the results of type checking for each expression. Presence of this field indicates the completion of the type checking.
 Ã4
 5io.k8s.api.admissionregistration.v1.ValidatingWebhook‰4"`ValidatingWebhook describes an admission webhook and the resources and operations it applies to.šnamešclientConfigšsideEffectsšadmissionReviewVersions²
 objectÊÚ2
@@ -13388,6 +14421,61 @@ P#/definitions/io.k8s.api.admissionregistration.v1.ValidatingWebhookConfiguratio
 x-kubernetes-group-version-kinda_- group: admissionregistration.k8s.io
   kind: ValidatingWebhookConfigurationList
   version: v1
+
+·(
+.io.k8s.api.admissionregistration.v1.Validation„("NValidation specifies the CEL expression which is used to apply the validation.š
+expression²
+objectÊ˜'
+Ç
+
+expression¸"ªexpression represents the expression which will be evaluated by CEL. ref: https://github.com/google/cel-spec CEL expressions have access to the contents of the API request/response, organized into CEL variables as well as some other useful variables:
+
+- 'object' - The object from the incoming request. The value is null for DELETE requests. - 'oldObject' - The existing object. The value is null for CREATE requests. - 'request' - Attributes of the API request([ref](/pkg/apis/admission/types.go#AdmissionRequest)). - 'params' - Parameter resource referred to by the policy binding being evaluated. Only populated if the policy has a ParamKind. - 'namespaceObject' - The namespace object that the incoming object belongs to. The value is null for cluster-scoped resources. - 'variables' - Map of composited variables, from its name to its lazily evaluated value.
+  For example, a variable named 'foo' can be accessed as 'variables.foo'.
+- 'authorizer' - A CEL Authorizer. May be used to perform authorization checks for the principal (user or service account) of the request.
+  See https://pkg.go.dev/k8s.io/apiserver/pkg/cel/library#Authz
+- 'authorizer.requestResource' - A CEL ResourceCheck constructed from the 'authorizer' and configured with the
+  request resource.
+
+The `apiVersion`, `kind`, `metadata.name` and `metadata.generateName` are always accessible from the root of the object. No other metadata properties are accessible.
+
+Only property names of the form `[a-zA-Z_.-/][a-zA-Z0-9_.-/]*` are accessible. Accessible property names are escaped according to the following rules when accessed in the expression: - '__' escapes to '__underscores__' - '.' escapes to '__dot__' - '-' escapes to '__dash__' - '/' escapes to '__slash__' - Property names that exactly match a CEL RESERVED keyword escape to '__{keyword}__'. The keywords are:
+	  "true", "false", "null", "in", "as", "break", "const", "continue", "else", "for", "function", "if",
+	  "import", "let", "loop", "package", "namespace", "return".
+Examples:
+  - Expression accessing a property named "namespace": {"Expression": "object.__namespace__ > 0"}
+  - Expression accessing a property named "x-prop": {"Expression": "object.x__dash__prop > 0"}
+  - Expression accessing a property named "redact__d": {"Expression": "object.redact__underscores__d > 0"}
+
+Equality on arrays with list type of 'set' or 'map' ignores element order, i.e. [1, 2] == [2, 1]. Concatenation on arrays with x-kubernetes-list-type use the semantics of the list type:
+  - 'set': `X + Y` performs a union where the array positions of all elements in `X` are preserved and
+    non-intersecting elements in `Y` are appended, retaining their partial order.
+  - 'map': `X + Y` performs a merge where the array positions of all keys in `X` are preserved but the values
+    are overwritten by values in `Y` when the key sets of `X` and `Y` intersect. Elements in `Y` with
+    non-intersecting keys are appended, retaining their partial order.
+Required.²
+string
+Ì
+messageÀ"²message represents the message displayed when validation fails. The message is required if the Expression contains line breaks. The message must not contain line breaks. If unset, the message is "failed rule: {Rule}". e.g. "must be a URL with the host matching spec.host" If the Expression contains line breaks. Message is required. The message must not contain line breaks. If unset, the message is "failed Expression: {Expression}".²
+string
+Ä
+messageExpression®" messageExpression declares a CEL expression that evaluates to the validation failure message that is returned when this rule fails. Since messageExpression is used as a failure message, it must evaluate to a string. If both message and messageExpression are present on a validation, then messageExpression will be used if validation fails. If messageExpression results in a runtime error, the runtime error is logged, and the validation failure message is produced as if the messageExpression field were unset. If messageExpression evaluates to an empty string, a string with only spaces, or a string that contains line breaks, then the validation failure message will also be produced as if the messageExpression field were unset, and the fact that messageExpression produced an empty string/string with only spaces/string with line breaks will be logged. messageExpression has access to all the same variables as the `expression` except for 'authorizer' and 'authorizer.requestResource'. Example: "object.x must be less than max ("+string(params.max)+")"²
+string
+µ
+reasonª"œreason represents a machine-readable description of why this validation failed. If this is the first validation in the list to fail, this reason, as well as the corresponding HTTP response code, are used in the HTTP response to the client. The currently supported reasons are: "Unauthorized", "Forbidden", "Invalid", "RequestEntityTooLarge". If not set, StatusReasonInvalid is used in the response to the client.²
+string
+Õ
+,io.k8s.api.admissionregistration.v1.Variable¤"sVariable is the definition of a variable that is used for composition. A variable is defined as a named expression.šnameš
+expression²
+objectÊç
+Ê
+
+expression»"­expression is the expression that will be evaluated as the value of the variable. The CEL expression has access to the same identifiers as the CEL expressions in Validation.²
+string
+—
+nameŽ"€name is the name of the variable. The name must be a valid CEL identifier and unique among all variables. The variable can be accessed in other expressions through `variables` For example, if name is "foo", the variable will be available as `variables.foo`²
+stringú"
+x-kubernetes-map-type	atomic
 
 æ
 7io.k8s.api.admissionregistration.v1.WebhookClientConfigª"VWebhookClientConfig contains the information to make a TLS connection with the webhook²

@@ -7,10 +7,16 @@
 //! matchConditions compile with [`crate::crd_cel::Condition`]; an
 //! expression kubemu's CEL environment cannot check is refused here
 //! rather than accepted unevaluated. `authorizer` checks always allow.
+//!
+//! ValidatingAdmissionPolicies and their bindings (ADR 0040) are stored,
+//! never enforced: their defaults and the validation that needs no CEL
+//! are ported; their expressions are only checked to be present.
 
 use serde_json::{Map, Value, json};
 
-use crate::field::{Cause, duplicate, invalid, invalid_json, invalid_num, not_supported, required};
+use crate::field::{
+    Cause, duplicate, forbidden, invalid, invalid_json, invalid_num, not_supported, required,
+};
 use crate::meta::{NameRule, name_errors, qualified_name_errors};
 use crate::workloads::label_selector;
 
@@ -54,6 +60,476 @@ pub(crate) fn default(mutating: bool, m: &mut Obj) {
         {
             svc.insert("port".into(), json!(443));
         }
+    }
+}
+
+/// `SetObjectDefaults_ValidatingAdmissionPolicy(Binding)`: the policy's
+/// `failurePolicy`, and the defaults of its `matchConstraints` (the
+/// binding's `matchResources`) and their rules.
+pub(crate) fn default_policy(binding: bool, m: &mut Obj) {
+    let Some(spec) = m.get_mut("spec").and_then(Value::as_object_mut) else {
+        if !binding {
+            m.insert("spec".into(), json!({"failurePolicy": "Fail"}));
+        }
+        return;
+    };
+    if !binding && spec.get("failurePolicy").is_none_or(Value::is_null) {
+        spec.insert("failurePolicy".into(), json!("Fail"));
+    }
+    let key = if binding {
+        "matchResources"
+    } else {
+        "matchConstraints"
+    };
+    let Some(mr) = spec.get_mut(key).and_then(Value::as_object_mut) else {
+        return;
+    };
+    for (k, v) in [
+        ("matchPolicy", json!("Equivalent")),
+        ("namespaceSelector", json!({})),
+        ("objectSelector", json!({})),
+    ] {
+        if mr.get(k).is_none_or(Value::is_null) {
+            mr.insert(k.into(), v);
+        }
+    }
+    for k in ["resourceRules", "excludeResourceRules"] {
+        for r in mr
+            .get_mut(k)
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_object_mut)
+        {
+            if r.get("scope").is_none_or(Value::is_null) {
+                r.insert("scope".into(), json!("*"));
+            }
+        }
+    }
+}
+
+/// `ValidateValidatingAdmissionPolicy(Binding)` without CEL compilation,
+/// and the policy's status update validation.
+pub(crate) fn validate_policy(
+    binding: bool,
+    obj: &Value,
+    old: Option<&Value>,
+    status: bool,
+    c: &mut Vec<Cause>,
+) {
+    let spec = &obj["spec"];
+    if status {
+        let warnings = &obj["status"]["typeChecking"]["expressionWarnings"];
+        for (i, w) in warnings.as_array().into_iter().flatten().enumerate() {
+            let p = format!("status.typeChecking.expressionWarnings[{i}]");
+            if w["warning"].as_str().unwrap_or("").is_empty() {
+                c.push(required(&format!("{p}.warning"), ""));
+            }
+            if w["fieldRef"].as_str().unwrap_or("").trim().is_empty() {
+                c.push(required(&format!("{p}.fieldRef"), ""));
+            }
+        }
+        return;
+    }
+    if binding {
+        let name = spec["policyName"].as_str().unwrap_or("");
+        if name.is_empty() {
+            c.push(required("spec.policyName", ""));
+        } else {
+            for e in name_errors(name, NameRule::Dns1123Subdomain) {
+                c.push(invalid("spec.policyName", name, &e));
+            }
+        }
+        if spec["paramRef"].is_object() {
+            param_ref(&spec["paramRef"], "spec.paramRef", c);
+        }
+        if spec["matchResources"].is_object() {
+            match_resources(&spec["matchResources"], "spec.matchResources", c);
+        }
+        // Declarative validation reports an empty list without detail,
+        // unless an update keeps it (ratcheting leaves upstream's own).
+        let kept = old.is_some_and(|o| o["spec"]["validationActions"] == spec["validationActions"]);
+        validation_actions(
+            &spec["validationActions"],
+            "spec.validationActions",
+            kept,
+            c,
+        );
+        return;
+    }
+    match spec["failurePolicy"].as_str() {
+        None => c.push(required("spec.failurePolicy", "")),
+        Some(f) if !["Fail", "Ignore"].contains(&f) => {
+            c.push(not_supported("spec.failurePolicy", f, &["Fail", "Ignore"]))
+        }
+        Some(_) => {}
+    }
+    if spec["paramKind"].is_object() {
+        param_kind(&spec["paramKind"], "spec.paramKind", c);
+    }
+    let mc = &spec["matchConstraints"];
+    if !mc.is_object() {
+        c.push(required("spec.matchConstraints", ""));
+    } else {
+        match_resources(mc, "spec.matchConstraints", c);
+        if mc["resourceRules"].as_array().is_none_or(Vec::is_empty) {
+            c.push(required("spec.matchConstraints.resourceRules", ""));
+        }
+    }
+    // An update that keeps paramKind and matchConditions does not check
+    // them again (`ignoreValidatingAdmissionPolicyMatchConditions`).
+    let unchanged = old.is_some_and(|o| {
+        o["spec"]["paramKind"] == spec["paramKind"]
+            && o["spec"]["matchConditions"] == spec["matchConditions"]
+    });
+    if !unchanged {
+        policy_match_conditions(&spec["matchConditions"], "spec.matchConditions", c);
+    }
+    for (i, v) in items(&spec["variables"]).into_iter().enumerate() {
+        let p = format!("spec.variables[{i}]");
+        let name = v["name"].as_str().unwrap_or("");
+        if name.trim().is_empty() {
+            c.push(required(&format!("{p}.name"), "name is not specified"));
+        } else if !is_cel_identifier(name) {
+            c.push(invalid(
+                &format!("{p}.name"),
+                name,
+                "must be a valid CEL identifier",
+            ));
+        }
+        if v["expression"].as_str().unwrap_or("").trim().is_empty() {
+            c.push(required(
+                &format!("{p}.expression"),
+                "expression is not specified",
+            ));
+        }
+    }
+    let (validations, audits) = (
+        items(&spec["validations"]),
+        items(&spec["auditAnnotations"]),
+    );
+    if validations.is_empty() && audits.is_empty() {
+        let msg = "validations or auditAnnotations must contain at least one item";
+        c.push(required("spec.validations", msg));
+        c.push(required("spec.auditAnnotations", msg));
+        return;
+    }
+    for (i, v) in validations.into_iter().enumerate() {
+        validation(v, &format!("spec.validations[{i}]"), c);
+    }
+    if audits.len() > 20 {
+        c.push(invalid_json(
+            "spec.auditAnnotations",
+            &spec["auditAnnotations"],
+            "must not have more than 20 auditAnnotations",
+        ));
+    }
+    let policy = obj["metadata"]["name"].as_str().unwrap_or("");
+    let mut keys: Vec<&str> = Vec::new();
+    for (i, a) in audits.into_iter().enumerate() {
+        let p = format!("spec.auditAnnotations[{i}]");
+        let key = a["key"].as_str().unwrap_or("");
+        if policy.is_empty() {
+            c.push(invalid(
+                &format!("{p}.key"),
+                key,
+                "requires metadata.name be non-empty",
+            ));
+        } else {
+            let full = format!("{policy}/{key}");
+            for e in qualified_name_errors(&full) {
+                c.push(invalid(&format!("{p}.key"), &full, &e));
+            }
+        }
+        let expr = a["valueExpression"].as_str().unwrap_or("").trim();
+        if expr.is_empty() {
+            c.push(required(
+                &format!("{p}.valueExpression"),
+                "valueExpression is not specified",
+            ));
+        } else if expr.len() > 5 * 1024 {
+            c.push(required(
+                &format!("{p}.valueExpression"),
+                "must not exceed 5120 bytes in length",
+            ));
+        }
+        if keys.contains(&key) {
+            c.push(duplicate(&format!("{p}.key"), key));
+        }
+        keys.push(key);
+    }
+}
+
+/// `isCELIdentifier`: `[_a-zA-Z][_a-zA-Z0-9]*`, not a reserved word.
+fn is_cel_identifier(name: &str) -> bool {
+    const RESERVED: [&str; 22] = [
+        "true",
+        "false",
+        "null",
+        "in",
+        "as",
+        "break",
+        "const",
+        "continue",
+        "else",
+        "for",
+        "function",
+        "if",
+        "import",
+        "let",
+        "loop",
+        "package",
+        "namespace",
+        "return",
+        "var",
+        "void",
+        "while",
+        "",
+    ];
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|f| f == '_' || f.is_ascii_alphabetic())
+        && chars.all(|ch| ch == '_' || ch.is_ascii_alphanumeric())
+        && !RESERVED.contains(&name)
+}
+
+fn items(v: &Value) -> Vec<&Value> {
+    v.as_array().into_iter().flatten().collect()
+}
+
+/// `validateValidation`: the expression must be present (it is not
+/// compiled), messages are one line, `reason` is a known one.
+fn validation(v: &Value, p: &str, c: &mut Vec<Cause>) {
+    if v["expression"].as_str().unwrap_or("").trim().is_empty() {
+        c.push(required(
+            &format!("{p}.expression"),
+            "expression is not specified",
+        ));
+    }
+    let me = v["messageExpression"].as_str().unwrap_or("");
+    if !me.is_empty() && me.trim().is_empty() {
+        c.push(invalid(
+            &format!("{p}.messageExpression"),
+            me,
+            "must be non-empty if specified",
+        ));
+    }
+    let msg = v["message"].as_str().unwrap_or("");
+    if !msg.is_empty() && msg.trim().is_empty() {
+        c.push(invalid(
+            &format!("{p}.message"),
+            msg,
+            "must be non-empty if specified",
+        ));
+    } else if msg.trim().contains(['\n', '\r']) {
+        c.push(invalid(
+            &format!("{p}.message"),
+            msg,
+            "must not contain line breaks",
+        ));
+    }
+    const REASONS: [&str; 3] = ["Forbidden", "Invalid", "RequestEntityTooLarge"];
+    if let Some(r) = v["reason"].as_str()
+        && !REASONS.contains(&r)
+    {
+        c.push(not_supported(&format!("{p}.reason"), r, &REASONS));
+    }
+}
+
+/// `validateMatchConditions` of a policy: names as for webhooks; the
+/// expressions are only required (policy conditions may use `params`,
+/// which the webhook environment has not).
+fn policy_match_conditions(v: &Value, p: &str, c: &mut Vec<Cause>) {
+    let conds = items(v);
+    if conds.len() > 64 {
+        c.push(Cause {
+            reason: "FieldValueTooMany",
+            message: format!("Too many: {}: must have at most 64 items", conds.len()),
+            field: p.into(),
+        });
+    }
+    let mut names: Vec<&str> = Vec::new();
+    for (i, m) in conds.into_iter().enumerate() {
+        let ip = format!("{p}[{i}]");
+        if m["expression"].as_str().unwrap_or("").trim().is_empty() {
+            c.push(required(&format!("{ip}.expression"), ""));
+        }
+        let name = m["name"].as_str().unwrap_or("");
+        if name.is_empty() {
+            c.push(required(&format!("{ip}.name"), ""));
+            continue;
+        }
+        for e in qualified_name_errors(name) {
+            c.push(invalid(&format!("{ip}.name"), name, &e));
+        }
+        if names.contains(&name) {
+            c.push(duplicate(&format!("{ip}.name"), name));
+        } else {
+            names.push(name);
+        }
+    }
+}
+
+fn param_kind(pk: &Value, p: &str, c: &mut Vec<Cause>) {
+    let av = pk["apiVersion"].as_str().unwrap_or("");
+    if av.is_empty() {
+        c.push(required(&format!("{p}.apiVersion"), ""));
+    } else if av.matches('/').count() > 1 {
+        c.push(invalid(
+            &format!("{p}.apiVersion"),
+            av,
+            &format!("unexpected GroupVersion string: {av}"),
+        ));
+    } else if av != "/" {
+        let (group, version) = av.split_once('/').unwrap_or(("", av));
+        if !group.is_empty() {
+            let errs = name_errors(group, NameRule::Dns1123Subdomain);
+            if !errs.is_empty() {
+                c.push(invalid(&format!("{p}.apiVersion"), group, &errs.join(",")));
+            }
+        }
+        if version.is_empty() {
+            c.push(invalid(
+                &format!("{p}.apiVersion"),
+                av,
+                "version must be specified",
+            ));
+        } else {
+            let errs = name_errors(version, NameRule::Dns1035Label);
+            if !errs.is_empty() {
+                c.push(invalid(
+                    &format!("{p}.apiVersion"),
+                    version,
+                    &errs.join(","),
+                ));
+            }
+        }
+    } else {
+        c.push(invalid(
+            &format!("{p}.apiVersion"),
+            av,
+            "version must be specified",
+        ));
+    }
+    let kind = pk["kind"].as_str().unwrap_or("");
+    if kind.is_empty() {
+        c.push(required(&format!("{p}.kind"), ""));
+    } else {
+        let errs = name_errors(&kind.to_lowercase(), NameRule::Dns1035Label);
+        if !errs.is_empty() {
+            c.push(invalid(
+                &format!("{p}.kind"),
+                kind,
+                &format!(
+                    "may have mixed case, but should otherwise match: {}",
+                    errs.join(",")
+                ),
+            ));
+        }
+    }
+}
+
+fn match_resources(mr: &Value, p: &str, c: &mut Vec<Cause>) {
+    match mr["matchPolicy"].as_str() {
+        None => c.push(required(&format!("{p}.matchPolicy"), "")),
+        Some(m) if !["Equivalent", "Exact"].contains(&m) => c.push(not_supported(
+            &format!("{p}.matchPolicy"),
+            m,
+            &["Equivalent", "Exact"],
+        )),
+        Some(_) => {}
+    }
+    for k in ["namespaceSelector", "objectSelector"] {
+        if mr[k].is_object() {
+            label_selector(Some(&mr[k]), &format!("{p}.{k}"), c);
+        } else {
+            c.push(required(&format!("{p}.{k}"), ""));
+        }
+    }
+    for k in ["resourceRules", "excludeResourceRules"] {
+        for (i, r) in items(&mr[k]).into_iter().enumerate() {
+            let rp = format!("{p}.{k}[{i}]");
+            let mut seen: Vec<&str> = Vec::new();
+            for (j, n) in strs(&r["resourceNames"]).into_iter().enumerate() {
+                for e in name_errors(n, NameRule::PathSegment) {
+                    c.push(invalid(&format!("{rp}.resourceNames[{j}]"), n, &e));
+                }
+                if seen.contains(&n) {
+                    c.push(duplicate(&format!("{rp}.resourceNames[{j}]"), n));
+                } else {
+                    seen.push(n);
+                }
+            }
+            rule(r, &rp, c);
+        }
+    }
+}
+
+fn validation_actions(v: &Value, p: &str, kept: bool, c: &mut Vec<Cause>) {
+    const ACTIONS: [&str; 3] = ["Audit", "Deny", "Warn"];
+    let actions = strs(v);
+    let mut seen: Vec<&str> = Vec::new();
+    for (i, a) in actions.iter().enumerate() {
+        if !ACTIONS.contains(a) {
+            c.push(not_supported(&format!("{p}[{i}]"), a, &ACTIONS));
+        }
+        if seen.contains(a) {
+            c.push(duplicate(&format!("{p}[{i}]"), a));
+        }
+        seen.push(a);
+    }
+    if seen.contains(&"Deny") && seen.contains(&"Warn") {
+        c.push(invalid_json(
+            p,
+            v,
+            "must not contain both Deny and Warn (repeating the same validation failure information in the API response and headers serves no purpose)",
+        ));
+    }
+    if seen.is_empty() {
+        let detail = if kept {
+            "at least one validation action is required"
+        } else {
+            ""
+        };
+        c.push(required(p, detail));
+    }
+}
+
+fn param_ref(pr: &Value, p: &str, c: &mut Vec<Cause>) {
+    let name = pr["name"].as_str().unwrap_or("");
+    let selector = pr["selector"].is_object();
+    if !name.is_empty() {
+        for e in name_errors(name, NameRule::PathSegment) {
+            c.push(invalid(&format!("{p}.name"), name, &e));
+        }
+        if selector {
+            c.push(forbidden(
+                &format!("{p}.name"),
+                "name and selector are mutually exclusive",
+            ));
+        }
+    }
+    if selector {
+        label_selector(Some(&pr["selector"]), &format!("{p}.selector"), c);
+        if !name.is_empty() {
+            c.push(forbidden(
+                &format!("{p}.selector"),
+                "name and selector are mutually exclusive",
+            ));
+        }
+    }
+    if name.is_empty() && !selector {
+        c.push(required(p, "one of name or selector must be specified"));
+    }
+    match pr["parameterNotFoundAction"].as_str().unwrap_or("") {
+        "" => c.push(required(&format!("{p}.parameterNotFoundAction"), "")),
+        "Deny" | "Allow" => {}
+        a => c.push(not_supported(
+            &format!("{p}.parameterNotFoundAction"),
+            a,
+            &["Deny", "Allow"],
+        )),
     }
 }
 
@@ -528,6 +1004,43 @@ mod tests {
         c.into_iter()
             .map(|c| format!("{}: {}", c.field, c.message))
             .collect()
+    }
+
+    /// Gateway API's bundle (v1.7.0) ships this policy and binding; both
+    /// must be accepted for the bundle to apply (ADR 0040).
+    #[test]
+    fn gateway_api_safe_upgrades_policy_is_accepted() {
+        let mut policy = json!({"metadata": {"name": "safe-upgrades.gateway.networking.k8s.io"},
+            "spec": {"failurePolicy": "Fail",
+                "matchConstraints": {"resourceRules": [{"apiGroups": ["apiextensions.k8s.io"],
+                    "apiVersions": ["v1"], "operations": ["CREATE", "UPDATE"], "resources": ["*"]}]},
+                "validations": [{"expression": "object.spec.group != 'gateway.networking.k8s.io'",
+                    "message": "Installing CRDs with version before v1.7.0 is prohibited by default.",
+                    "reason": "Invalid"}]}});
+        default_policy(false, policy.as_object_mut().unwrap());
+        assert_eq!(
+            policy["spec"]["matchConstraints"]["matchPolicy"],
+            "Equivalent"
+        );
+        assert_eq!(
+            policy["spec"]["matchConstraints"]["resourceRules"][0]["scope"],
+            "*"
+        );
+        let mut c = Vec::new();
+        validate_policy(false, &policy, None, false, &mut c);
+        assert!(c.is_empty(), "{c:?}");
+
+        let mut binding = json!({"spec": {"policyName": "safe-upgrades.gateway.networking.k8s.io",
+            "validationActions": ["Deny"],
+            "matchResources": {"resourceRules": [{"apiGroups": ["apiextensions.k8s.io"],
+                "apiVersions": ["v1"], "resources": ["customresourcedefinitions"],
+                "operations": ["CREATE", "UPDATE"]}]}}});
+        default_policy(true, binding.as_object_mut().unwrap());
+        validate_policy(true, &binding, None, false, &mut c);
+        assert!(c.is_empty(), "{c:?}");
+        binding["spec"]["validationActions"] = json!(["Deny", "Warn"]);
+        validate_policy(true, &binding, None, false, &mut c);
+        assert_eq!(c.len(), 1);
     }
 
     #[test]
