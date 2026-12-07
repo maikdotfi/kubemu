@@ -1426,6 +1426,7 @@ dependencies = [
  "kubemu-env",
  "kubemu-env-sim",
  "kubemu-ingress",
+ "kubemu-net",
  "kubemu-scheduler",
  "kubemu-snapshot",
  "proptest",

@@ -6,10 +6,14 @@
 //! (`kubemu-runtime`) binds the listeners and answers queries; every
 //! decision is made here or in `kubemu-net`.
 //!
-//! Only `kubemu up --executor real` registers it: simulated pods have no
-//! addresses to proxy to.
+//! `kubemu up --executor real` registers it; the DST harness does too,
+//! with a dataplane that records what it is handed (ADR 0037's
+//! invariant).
+
+use std::net::Ipv4Addr;
 
 use kubemu_env::MonoTime;
+use kubemu_net::policy::{self, Verdict};
 use kubemu_net::proxy::{self, Plan};
 use serde_json::Value;
 
@@ -26,6 +30,26 @@ pub struct Objects {
     pub pods: Vec<Value>,
     pub namespaces: Vec<Value>,
     pub policies: Vec<Value>,
+}
+
+impl Objects {
+    /// The NetworkPolicy decision `decide` makes over these objects, with
+    /// `node` (the cluster's gateway) as the node (ADR 0037).
+    pub fn decide(
+        &self,
+        node: Ipv4Addr,
+        decide: impl FnOnce(&policy::View<'_>) -> Verdict,
+    ) -> Verdict {
+        fn refs(v: &[Value]) -> Vec<&Value> {
+            v.iter().collect()
+        }
+        let (pods, nss, nps) = (
+            refs(&self.pods),
+            refs(&self.namespaces),
+            refs(&self.policies),
+        );
+        decide(&policy::View::new(node, &pods, &nss, &nps))
+    }
 }
 
 /// What carries the plan out.

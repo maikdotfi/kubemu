@@ -31,6 +31,9 @@
 //!   dry runs), updated while another client writes between a suspension
 //!   and its resume, patched, applied, deleted and deletecollected, and
 //!   controllers' suspended writes are resumed the same way (ADR 0028);
+//! - NetworkPolicies come and go over the bare pods and namespaces are
+//!   relabelled; pods (or the node) connect to Services and query DNS
+//!   (ADR 0037);
 //! - the built-in controllers (`kubemu-controllers`, `kubemu-scheduler`)
 //!   are actors too, stepped one at a time between client requests.
 //!
@@ -55,7 +58,9 @@
 //! that a webhook denied or a `Fail` webhook failed on, a patch a
 //! mutating webhook returned is in the stored object and validating
 //! webhooks see it, no webhook runs more than twice for one object, and
-//! an update whose object moved while it waited re-ran admission.
+//! an update whose object moved while it waited re-ran admission, and the
+//! Service proxy's plan and NetworkPolicy verdicts are those over the
+//! store (and agree with what the policies make plain).
 
 pub mod fixture;
 
@@ -67,10 +72,13 @@ use std::time::Duration;
 use kubemu_api::object;
 use kubemu_api::{Api, Cidr, ClusterNetwork, HttpRequest, Reply, WatchCursor};
 use kubemu_controllers::kubelet::{SimExecutor, SimRecord};
+use kubemu_controllers::network::Objects as NetObjects;
 use kubemu_controllers::{Manager, View, stored};
 use kubemu_env::Rng;
 use kubemu_env_sim::SimEnv;
 use kubemu_ingress::{Objects, Table, Target};
+use kubemu_net::policy::{self, Conn, Protocol};
+use kubemu_net::proxy::Plan;
 use serde_json::{Value, json};
 
 pub const CLUSTERS: [&str; 3] = ["alpha", "beta", "gamma"];
@@ -137,12 +145,31 @@ impl kubemu_controllers::ingress::IngressDataplane for Recorder {
 /// What the ingress controller writes into owned Ingresses' status.
 const INGRESS_IP: &str = "127.0.0.1";
 
+/// The last plan and objects the Service proxy's controller applied
+/// (ADR 0003, 0037).
+type Proxied = Arc<Mutex<Option<(Plan, NetObjects)>>>;
+
+#[derive(Debug)]
+struct ProxyRecorder(Proxied);
+
+impl kubemu_controllers::network::Dataplane for ProxyRecorder {
+    fn apply(&mut self, plan: &Plan, objects: NetObjects) {
+        *self.0.lock().expect("recorder") = Some((plan.clone(), objects));
+    }
+}
+
 /// The controllers of `kubemu up --ingress-port`, for one cluster, plus
 /// a second node's kubelet (`<root>-node-2`), so pods spread over two
 /// nodes. A fork is a copy of its root cluster, nodes included, so its
 /// kubelets are the root's nodes.
+/// The Service proxy's controller runs too, with its plans and objects
+/// recorded for the NetworkPolicy invariant (ADR 0037).
 /// Also returns what its kubelets' executors were handed (ADR 0020).
-fn controllers(sim: &SimEnv, api: &Api, cluster: &str) -> (Manager, Applied, Vec<SimRecord>) {
+fn controllers(
+    sim: &SimEnv,
+    api: &Api,
+    cluster: &str,
+) -> (Manager, Applied, Vec<SimRecord>, Proxied) {
     let root = cluster.split('.').next().unwrap_or(cluster);
     let net = *api.network(cluster).expect("cluster exists");
     let exec = SimExecutor::new(sim.env.clone());
@@ -168,7 +195,13 @@ fn controllers(sim: &SimEnv, api: &Api, cluster: &str) -> (Manager, Applied, Vec
             INGRESS_IP,
         ),
     ));
-    (Manager::new(cs), applied, records)
+    let proxied = Proxied::default();
+    cs.push(Box::new(
+        kubemu_controllers::network::ServiceProxyController::new(Box::new(ProxyRecorder(
+            proxied.clone(),
+        ))),
+    ));
+    (Manager::new(cs), applied, records, proxied)
 }
 
 #[derive(Clone, Debug)]
@@ -229,6 +262,8 @@ pub struct Outcome {
     pub faults: usize,
     pub forks: u32,
     pub relists: u32,
+    /// Connections and DNS queries NetworkPolicies denied (ADR 0037).
+    pub denied: usize,
     pub violations: Vec<String>,
 }
 
@@ -284,6 +319,8 @@ struct Sim<'a> {
     /// Each leader-election candidate's last copy of its Lease, by
     /// (cluster, namespace, candidate); null when it saw none.
     leases: BTreeMap<(String, String, String), Value>,
+    /// Each cluster's Service proxy dataplane.
+    proxies: BTreeMap<String, Proxied>,
 }
 
 /// What a request's simulated webhook servers did (ADR 0028), for its
@@ -694,6 +731,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         records: BTreeMap::new(),
         tokens: Vec::new(),
         leases: BTreeMap::new(),
+        proxies: BTreeMap::new(),
     };
     let mut informers: BTreeMap<String, Informer> = BTreeMap::new();
     let mut pagers: BTreeMap<String, Pager> = BTreeMap::new();
@@ -702,7 +740,8 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
     for (i, c) in CLUSTERS.into_iter().enumerate() {
         sim.api.add_cluster_with(c, network(i as u8));
         sim.api.advertise(c, advertised(i as u8));
-        let (m, t, rec) = controllers(&simenv, &sim.api, c);
+        let (m, t, rec, px) = controllers(&simenv, &sim.api, c);
+        sim.proxies.insert(c.to_owned(), px);
         managers.insert(c.to_owned(), m);
         tables.insert(c.to_owned(), t);
         sim.records.insert(c.to_owned(), rec);
@@ -738,7 +777,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         let name = format!("cm-{}", rng.below(cfg.keys_per_namespace));
         let path = format!("{}/{name}", cms(ns));
 
-        let what = match rng.below(52) {
+        let what = match rng.below(54) {
             0..=4 => {
                 let mut body =
                     json!({"metadata": {"name": name}, "data": {"v": rng.next_u64().to_string()}});
@@ -847,7 +886,8 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
                     }
                 };
                 informers.insert(to.clone(), i);
-                let (m, t, rec) = controllers(&simenv, &sim.api, &to);
+                let (m, t, rec, px) = controllers(&simenv, &sim.api, &to);
+                sim.proxies.insert(to.clone(), px);
                 managers.insert(to.clone(), m);
                 tables.insert(to.clone(), t);
                 sim.records.insert(to.clone(), rec);
@@ -1055,6 +1095,11 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
             46..=47 if rng.chance(0.2) => apiservice_client(&mut sim, c, ns),
             46..=47 => lease_client(&mut sim, c, ns),
             48..=51 => webhook_client(&mut sim, c, ns),
+            52 => netpol_client(&mut sim, c, ns),
+            53 => {
+                let m = managers.get_mut(c).expect("manager exists");
+                connect_client(&mut sim, c, m)
+            }
             30..=33 => {
                 let m = managers.get_mut(c).expect("manager exists");
                 let i = rng.below(m.len() as u64) as usize;
@@ -1120,6 +1165,12 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         }
         check_settled(&mut sim, c);
         check_ingress_settled(&mut sim, c, &tables[c]);
+        // Every pod now holds an IP: connect from them (ADR 0037).
+        let m = managers.get_mut(c).expect("manager exists");
+        for _ in 0..20 {
+            let what = connect_client(&mut sim, c, m);
+            let _ = writeln!(sim.trace, "final {c} {what}");
+        }
     }
 
     // Invariant: after catching up without faults, every informer mirrors
@@ -1159,6 +1210,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         faults,
         forks,
         relists,
+        denied: sim.trace.matches(" denied (").count(),
         violations: sim.violations,
     }
 }
@@ -2260,6 +2312,242 @@ fn ingress_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
     }
 }
 
+/// NetworkPolicy names (in each namespace), and the `tier` labels the
+/// sim's namespaces take turns at.
+const NETPOLS: [&str; 3] = ["np-0", "np-1", "np-2"];
+const TIERS: [&str; 2] = ["front", "back"];
+
+/// A random NetworkPolicy peer: pods by label, namespaces by name or
+/// tier, the pod CIDR (maybe less the first node's slice), or the node.
+fn netpol_peer(sim: &Sim<'_>, pod_cidr: Cidr) -> Value {
+    match sim.rng.below(5) {
+        0 => json!({"podSelector": {"matchLabels": {"app": sim.pick(&["web", "db"])}}}),
+        1 => json!({"namespaceSelector": {"matchLabels":
+            {"kubernetes.io/metadata.name": sim.pick(&NAMESPACES)}}}),
+        2 => json!({"namespaceSelector": {"matchLabels": {"tier": sim.pick(&TIERS)}},
+            "podSelector": {}}),
+        3 => {
+            let mut b = json!({"cidr": pod_cidr.to_string()});
+            if sim.rng.chance(0.5) {
+                b["except"] = json!([Cidr::containing(pod_cidr.first_host(), 26).to_string()]);
+            }
+            json!({"ipBlock": b})
+        }
+        _ => json!({"ipBlock": {"cidr": format!("{}/32", pod_cidr.first_host())}}),
+    }
+}
+
+/// Creates and deletes NetworkPolicies (ADR 0037) over the bare pods
+/// (`app: web|db`, port `http` 8080) and relabels namespaces.
+fn netpol_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
+    let coll = format!("/apis/networking.k8s.io/v1/namespaces/{ns}/networkpolicies");
+    let name = sim.pick(&NETPOLS);
+    let pod_cidr = sim.api.network(c).expect("cluster exists").pod_cidr;
+    match sim.rng.below(5) {
+        0..=2 => {
+            let sel = match sim.rng.below(3) {
+                0 => json!({}),
+                _ => json!({"matchLabels": {"app": sim.pick(&["web", "db"])}}),
+            };
+            let types: &[&str] = match sim.rng.below(3) {
+                0 => &["Ingress"],
+                1 => &["Egress"],
+                _ => &["Ingress", "Egress"],
+            };
+            let mut spec = json!({"podSelector": sel, "policyTypes": types});
+            for t in types {
+                let (key, peers) = if *t == "Ingress" {
+                    ("ingress", "from")
+                } else {
+                    ("egress", "to")
+                };
+                // No rules: deny all in that direction.
+                let rules: Vec<Value> = (0..sim.rng.below(3))
+                    .map(|_| {
+                        let mut r = json!({});
+                        let n = sim.rng.below(3);
+                        if n > 0 {
+                            r[peers] = (0..n).map(|_| netpol_peer(sim, pod_cidr)).collect();
+                        }
+                        match sim.rng.below(4) {
+                            0 => {}
+                            1 => r["ports"] = json!([{"port": 8080}]),
+                            2 => r["ports"] = json!([{"port": "http"}]),
+                            _ => r["ports"] = json!([{"protocol": "UDP", "port": 53}]),
+                        }
+                        r
+                    })
+                    .collect();
+                spec[key] = json!(rules);
+            }
+            if sim.rng.chance(0.2) {
+                // Defaulted from the rules.
+                spec.as_object_mut().expect("object").remove("policyTypes");
+            }
+            let body = json!({"metadata": {"name": name}, "spec": spec});
+            let (s, _) = sim.call(c, HttpRequest::new("POST", &coll).json(&body), CREATE_OK);
+            format!("create networkpolicy {ns}/{name} -> {s}")
+        }
+        3 => {
+            let one = format!("{coll}/{name}");
+            let (s, _) = sim.call(c, HttpRequest::new("DELETE", &one), &[200, 404]);
+            format!("delete networkpolicy {ns}/{name} -> {s}")
+        }
+        _ => {
+            let tier = sim.pick(&TIERS);
+            let (s, _) = sim.call(
+                c,
+                HttpRequest::new("PATCH", &format!("/api/v1/namespaces/{ns}"))
+                    .json(&json!({"metadata": {"labels": {"tier": tier}}}))
+                    .with_content_type("application/merge-patch+json"),
+                &[200, 404],
+            );
+            format!("label namespace {ns} tier={tier} -> {s}")
+        }
+    }
+}
+
+/// The NetworkPolicy invariant (ADR 0037). A pod (or the node) connects
+/// to a Service and queries DNS; once the proxy's controller has run,
+/// the plan and verdicts the dataplane would serve with are those over
+/// the store at that moment, and agree with what is plain from the
+/// stored policies alone ([`plain_verdict`]).
+fn connect_client(sim: &mut Sim<'_>, c: &str, m: &mut Manager) -> String {
+    if let Some(i) = (0..m.len()).find(|&i| m.name(i) == "service-proxy") {
+        m.step_one(i, &mut sim.api, c);
+    }
+    let node = sim
+        .api
+        .network(c)
+        .expect("cluster exists")
+        .pod_cidr
+        .first_host();
+    let proxied = Arc::clone(&sim.proxies[c]);
+    let applied = proxied.lock().expect("recorder");
+    let Some((plan, objects)) = applied.as_ref() else {
+        return "connect -> no plan".into();
+    };
+    let pods = store_list(sim, c, "", "pods");
+    let nss = store_list(sim, c, "", "namespaces");
+    let nps = store_list(sim, c, "networking.k8s.io", "networkpolicies");
+    let svcs = store_list(sim, c, "", "services");
+    let slices = store_list(sim, c, "discovery.k8s.io", "endpointslices");
+    fn refs(v: &[Value]) -> Vec<&Value> {
+        v.iter().collect()
+    }
+    let mut bad = Vec::new();
+    if *plan != kubemu_net::proxy::plan(&refs(&svcs), &refs(&slices)) {
+        bad.push("the proxy's plan differs from the store's".to_owned());
+    }
+    let by_ip: BTreeMap<std::net::Ipv4Addr, &Value> = pods
+        .iter()
+        .filter(|p| kubemu_controllers::kubelet::holds_pod_ip(p))
+        .flat_map(|p| {
+            p["status"]["podIPs"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(move |ip| Some((ip["ip"].as_str()?.parse().ok()?, p)))
+        })
+        .collect();
+    let ips: Vec<_> = by_ip.keys().copied().collect();
+    let src = if ips.is_empty() || sim.rng.chance(0.1) {
+        node
+    } else {
+        ips[sim.rng.below(ips.len() as u64) as usize]
+    };
+    let store = policy::View::new(node, &refs(&pods), &refs(&nss), &refs(&nps));
+    let mut check =
+        |what: String, got: policy::Verdict, want: policy::Verdict, plain: Option<bool>| {
+            if got != want {
+                bad.push(format!("{what}: dataplane {got}, store {want}"));
+            }
+            if plain.is_some_and(|p| p != want.allowed) {
+                bad.push(format!(
+                    "{what}: {want}, but the policies plainly say otherwise"
+                ));
+            }
+            format!("{what} {want}")
+        };
+    let src_pod = by_ip.get(&src).copied();
+    let mut out = vec![check(
+        format!("dns from {src}"),
+        objects.decide(node, |v| v.decide_dns(src, Protocol::Udp)),
+        store.decide_dns(src, Protocol::Udp),
+        plain_verdict(&nps, src == node, false, src_pod, None),
+    )];
+    let routes: Vec<_> = plan.listeners.values().collect();
+    if !routes.is_empty() {
+        let r = routes[sim.rng.below(routes.len() as u64) as usize];
+        if let Some(b) = kubemu_net::proxy::pick(&r.backends, sim.rng) {
+            let conn = Conn::proxied(src, b);
+            out.push(check(
+                format!("{src} -> {} ({b})", r.service),
+                objects.decide(node, |v| v.decide(&conn)),
+                store.decide(&conn),
+                plain_verdict(
+                    &nps,
+                    src == node,
+                    src == *b.ip(),
+                    src_pod,
+                    by_ip.get(b.ip()).copied(),
+                ),
+            ));
+        }
+    }
+    drop(applied);
+    for b in bad {
+        sim.violations
+            .push(format!("step {}: {c}: networkpolicy: {b}", sim.step));
+    }
+    format!("connect {}", out.join("; "))
+}
+
+/// What any evaluator must decide where the stored policies make it plain
+/// (`None` elsewhere): the node and a pod to itself are allowed; so is a
+/// connection between ends no policy isolates; a direction isolated only
+/// by policies without rules for it is denied.
+fn plain_verdict(
+    nps: &[Value],
+    from_node: bool,
+    to_self: bool,
+    src: Option<&Value>,
+    dst: Option<&Value>,
+) -> Option<bool> {
+    if from_node || to_self {
+        return Some(true);
+    }
+    let isolating = |pod: Option<&Value>, t: &str| -> Vec<&Value> {
+        let Some(pod) = pod else { return Vec::new() };
+        nps.iter()
+            .filter(|np| {
+                object::namespace(np) == object::namespace(pod)
+                    && np["spec"]["policyTypes"]
+                        .as_array()
+                        .is_some_and(|ts| ts.iter().any(|x| x == t))
+                    && kubemu_api::selector_matches(
+                        &np["spec"]["podSelector"],
+                        pod["metadata"]["labels"].as_object(),
+                    )
+            })
+            .collect()
+    };
+    let (egress, ingress) = (isolating(src, "Egress"), isolating(dst, "Ingress"));
+    let deny_all = |nps: &[&Value], key: &str| {
+        !nps.is_empty()
+            && nps
+                .iter()
+                .all(|np| np["spec"][key].as_array().is_none_or(Vec::is_empty))
+    };
+    if deny_all(&egress, "egress") || deny_all(&ingress, "ingress") {
+        Some(false)
+    } else if egress.is_empty() && ingress.is_empty() {
+        Some(true)
+    } else {
+        None
+    }
+}
+
 fn store_list(sim: &Sim<'_>, c: &str, group: &str, plural: &str) -> Vec<Value> {
     let Ok(cs) = sim.api.store().cluster(c) else {
         return Vec::new();
@@ -3351,6 +3639,7 @@ mod tests {
         let o = run(1, &cfg);
         assert!(o.faults > 0, "default config should inject faults");
         assert!(o.forks > 0, "default config should fork clusters");
+        assert!(o.denied > 0, "NetworkPolicies should deny some connections");
         assert!(
             o.relists > CLUSTERS.len() as u32,
             "faults and compaction should force relists"

@@ -58,6 +58,17 @@ pub struct Conn {
 }
 
 impl Conn {
+    /// The connection the Service proxy decides (ADR 0037 B1): from the
+    /// client to the backend it picked, as after kube-proxy's DNAT.
+    pub fn proxied(client: Ipv4Addr, backend: std::net::SocketAddrV4) -> Conn {
+        Conn {
+            src: client,
+            dst: *backend.ip(),
+            protocol: Protocol::Tcp,
+            port: backend.port(),
+        }
+    }
+
     /// The connection an IPv4 packet opens, as the NFQUEUE reader gets it
     /// (from the IP header on): `None` for other protocols (ICMP and the
     /// rest, which kubemu lets through), fragments after the first, and

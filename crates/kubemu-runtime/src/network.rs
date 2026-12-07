@@ -233,23 +233,6 @@ struct Snapshot {
     objects: Objects,
 }
 
-impl Snapshot {
-    /// The NetworkPolicy decision for `decide` over this snapshot, with
-    /// the cluster's gateway as the node.
-    fn decide(
-        &self,
-        gateway: Ipv4Addr,
-        decide: impl FnOnce(&policy::View<'_>) -> Verdict,
-    ) -> Verdict {
-        let o = &self.objects;
-        fn refs(v: &[Value]) -> Vec<&Value> {
-            v.iter().collect()
-        }
-        let (pods, nss, nps) = (refs(&o.pods), refs(&o.namespaces), refs(&o.policies));
-        decide(&policy::View::new(gateway, &pods, &nss, &nps))
-    }
-}
-
 /// Whether and how NetworkPolicies are enforced, for the proxy and DNS.
 #[derive(Clone, Copy, Debug)]
 struct Policy {
@@ -268,7 +251,7 @@ impl Policy {
         if !self.enforce {
             return true;
         }
-        let v = snap.decide(self.gateway, decide);
+        let v = snap.objects.decide(self.gateway, decide);
         if !v.allowed {
             eprintln!("kubemu: NetworkPolicy {v}: {}", what());
         }
@@ -477,14 +460,7 @@ async fn serve_tcp(sock: tokio::net::TcpListener, route: Backends, ctx: Ctx) {
             (Some(b), SocketAddr::V4(from)) => !ctx.policy.allows(
                 &ctx.snap.borrow(),
                 || format!("{from} -> {b} (Service {service})"),
-                |v| {
-                    v.decide(&Conn {
-                        src: *from.ip(),
-                        dst: *b.ip(),
-                        protocol: Protocol::Tcp,
-                        port: b.port(),
-                    })
-                },
+                |v| v.decide(&Conn::proxied(*from.ip(), b)),
             ),
             _ => false,
         };

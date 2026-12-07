@@ -15,6 +15,7 @@ kubemu-env.workspace = true
 kubemu-ingress.workspace = true
 kubemu-env-sim.workspace = true
 kubemu-api.workspace = true
+kubemu-net.workspace = true
 kubemu-controllers.workspace = true
 kubemu-snapshot.workspace = true
 kubemu-scheduler.workspace = true

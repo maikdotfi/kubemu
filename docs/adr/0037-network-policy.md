@@ -87,6 +87,7 @@ Constraints: decisions in the synchronous core so DST and fuzzing cover them (AD
 ### Checks
 - **Differential fuzz:** a `netpol` op in `oracle-go` runs kube-network-policies' `PolicyEngine` with its standard NetworkPolicy evaluator and informer pod lookup (v1.1.3, a test-only dependency) over random pods, namespaces, policies and connections; kubemu's `decide` must agree. kubemu's own rules (connections the node opens, a pod to itself, DNS) are not upstream's and have unit tests instead.
 - **DST:** simulated clients connect through the proxy and query DNS under random policies; the invariant is that a connection is served exactly when the evaluator over the store at that moment allows it.
+  - *Implemented* (`testing/sim`): once the proxy's controller has run, the plan and the verdicts over the objects it handed the dataplane equal those over the store, for a random pod or the node connecting to a random Service backend and querying DNS, under random policies and namespace labels; and verdicts the stored policies make plain (the node, a pod to itself, no isolation, isolation without rules) hold. The shell carrying a verdict out (holding, dropping) is outside DST.
 - **Corpus:** cert-manager, CloudNativePG and the reference app pass with their charts' NetworkPolicies enabled where the charts offer them; a default-deny-egress case shows DNS failing until a DNS allowance is added.
 - **E1** as above, in CI.
 
