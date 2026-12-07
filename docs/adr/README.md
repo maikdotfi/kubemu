@@ -41,3 +41,4 @@ The decisions in README §14 are written here first. Copy `0000-template.md`, ta
 | [0035](0035-test-reports-and-bdd-suite.md) | Test reports and the example BDD suite: `kubemu report` joins the runner's JUnit with each fork's faults; a godog suite drives kubemu through its CLI | Accepted |
 | [0036](0036-rbac-enforcement.md) | RBAC enforcement: upstream's authorizer ported into the core, on by default, impersonation and escalation checks (amends 0027) | Accepted |
 | [0037](0037-network-policy.md) | NetworkPolicy: served and enforced, decided in the core per new connection, kind's model (nfqueue) in the shell | Accepted |
+| [0038](0038-dynamic-provisioning.md) | Dynamic provisioning proper: late binding as kind, generic ephemeral volumes, expansion, upstream's storage e2e suite as the check | Proposed |
