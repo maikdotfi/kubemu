@@ -443,3 +443,60 @@ async fn webhook_calls_fail_on_a_wrong_ca_and_time_out() {
         ))
     );
 }
+
+/// Creates one ConfigMap per round, so the controllers never settle; a
+/// request starts waiting for the lock during round `request_at`.
+#[derive(Debug)]
+struct Busy {
+    rounds: usize,
+    request_at: usize,
+    lock: Arc<ApiLock>,
+}
+
+impl kubemu_controllers::Controller for Busy {
+    fn name(&self) -> &'static str {
+        "busy"
+    }
+
+    fn reconcile(
+        &mut self,
+        _: kubemu_controllers::View<'_>,
+        _: kubemu_env::MonoTime,
+    ) -> Vec<kubemu_controllers::Action> {
+        self.rounds += 1;
+        if self.rounds == self.request_at {
+            self.lock.waiting.fetch_add(1, Ordering::SeqCst);
+        }
+        let cm = json!({"apiVersion": "v1", "kind": "ConfigMap",
+            "metadata": {"name": format!("cm-{}-{}", self.request_at, self.rounds)}});
+        let r = kubemu_controllers::res("", "configmaps");
+        vec![kubemu_controllers::Action::create(r, "default", &cm)]
+    }
+}
+
+#[test]
+fn a_waiting_request_ends_the_controller_batch() {
+    let (env, _) = kubemu_env_real::real_env(Some(1));
+    let mut api = Api::new(env);
+    api.add_cluster("test");
+    let lock = Arc::new(ApiLock::new(api));
+    let busy = |request_at| {
+        let lock = Arc::clone(&lock);
+        kubemu_controllers::Manager::new(vec![Box::new(Busy {
+            rounds: 0,
+            request_at,
+            lock,
+        })])
+    };
+    let mut api = lock.api.lock().unwrap();
+    let mut m = busy(0);
+    let (rounds, ..) = controller_rounds(&lock, &mut api, &mut m, "test");
+    assert_eq!(rounds, ROUNDS_PER_WAKE, "busy controllers run a full batch");
+    // A request that starts waiting during the third round runs after it.
+    let mut m = busy(3);
+    let (rounds, changed, _) = controller_rounds(&lock, &mut api, &mut m, "test");
+    assert_eq!((rounds, changed), (3, 3));
+    // One that waits already, behind another cluster's loop, runs first.
+    let (rounds, changed, _) = controller_rounds(&lock, &mut api, &mut m, "test");
+    assert_eq!((rounds, changed), (0, 0));
+}

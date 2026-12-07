@@ -216,12 +216,11 @@ impl Follow {
 
     /// The instance's state now, if it still runs; `None` otherwise.
     fn state(&self) -> (bool, Option<Value>) {
-        let st = self
-            .s
-            .api
-            .lock()
-            .expect("api lock poisoned")
-            .container_instance(&self.s.cluster, &self.pod, &self.log.container_id);
+        let st = self.s.api.lock().container_instance(
+            &self.s.cluster,
+            &self.pod,
+            &self.log.container_id,
+        );
         (st.as_ref().is_some_and(|s| s["running"].is_object()), st)
     }
 

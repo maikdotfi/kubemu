@@ -18,7 +18,8 @@
 use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::pin::pin;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use axum::Router;
@@ -45,7 +46,7 @@ pub trait Control: Send + Sync + std::fmt::Debug {
 /// The frontend shared by all connections of one listener.
 #[derive(Debug)]
 pub struct Shared {
-    api: Arc<Mutex<Api>>,
+    api: Arc<ApiLock>,
     changed: Arc<Notify>,
     cluster: String,
     control: Option<Arc<dyn Control>>,
@@ -75,7 +76,7 @@ impl Shared {
         dialer: Arc<dyn kubemu_env_real::net::Dialer>,
     ) -> Arc<Self> {
         Arc::new(Self {
-            api: Arc::new(Mutex::new(api)),
+            api: Arc::new(ApiLock::new(api)),
             changed: Arc::new(Notify::new()),
             cluster: cluster.into(),
             control: None,
@@ -120,22 +121,68 @@ impl Shared {
 
     /// Runs `f` on the [`Api`], then wakes watchers and controllers.
     pub fn with_api<T>(&self, f: impl FnOnce(&mut Api) -> T) -> T {
-        let r = f(&mut self.api.lock().expect("api lock poisoned"));
+        let r = f(&mut self.api.lock());
         self.changed.notify_waiters();
         r
     }
 
     fn call(&self, req: &HttpRequest) -> Reply {
-        self.api
-            .lock()
-            .expect("api lock poisoned")
-            .handle(&self.cluster, req)
+        self.api.lock().handle(&self.cluster, req)
     }
 
     /// The cluster's current TLS identity (ADR 0027).
     fn serving(&self) -> Option<kubemu_api::pki::Serving> {
-        let api = self.api.lock().ok()?;
+        let api = self.api.lock();
         Some(api.pki(&self.cluster)?.serving().clone())
+    }
+}
+
+/// The [`Api`] behind its lock, which requests take ahead of the
+/// controller loop (issue #50): [`std::sync::Mutex`] is not fair, so the
+/// loop would relock before a woken request runs.
+#[derive(Debug)]
+struct ApiLock {
+    api: Mutex<Api>,
+    /// Requests blocked on `api`.
+    waiting: AtomicUsize,
+    /// Wakes when `waiting` drops to zero.
+    served: Notify,
+}
+
+impl ApiLock {
+    fn new(api: Api) -> Self {
+        Self {
+            api: Mutex::new(api),
+            waiting: AtomicUsize::new(0),
+            served: Notify::new(),
+        }
+    }
+
+    /// For requests: the controller loop ends its batch of rounds while
+    /// one waits here.
+    fn lock(&self) -> MutexGuard<'_, Api> {
+        self.waiting.fetch_add(1, Ordering::SeqCst);
+        let g = self.api.lock().expect("api lock poisoned");
+        if self.waiting.fetch_sub(1, Ordering::SeqCst) == 1 {
+            self.served.notify_waiters();
+        }
+        g
+    }
+
+    /// For the controller loop, before it locks: until no request waits.
+    async fn requests_served(&self) {
+        loop {
+            let mut served = pin!(self.served.notified());
+            served.as_mut().enable();
+            if !self.requests_waiting() {
+                return;
+            }
+            served.await;
+        }
+    }
+
+    fn requests_waiting(&self) -> bool {
+        self.waiting.load(Ordering::SeqCst) > 0
     }
 }
 
@@ -203,8 +250,39 @@ where
 /// Longest a controller loop sleeps without a wake-up, as a safety net.
 const CONTROLLER_IDLE: Duration = Duration::from_secs(10);
 
-/// Most rounds per wake-up before yielding the lock to clients.
+/// Most rounds per wake-up before yielding the lock to clients; a waiting
+/// request ends the batch after the current round.
 const ROUNDS_PER_WAKE: usize = 20;
+
+/// One batch of controller rounds under `api`: until nothing changes,
+/// [`ROUNDS_PER_WAKE`], or a request waits for the lock, which may be
+/// before the first round. Returns the rounds run, the writes that
+/// succeeded and how long to wait when quiet.
+fn controller_rounds(
+    lock: &ApiLock,
+    api: &mut Api,
+    m: &mut kubemu_controllers::Manager,
+    cluster: &str,
+) -> (usize, usize, Duration) {
+    let mut changed = 0;
+    let mut rounds = 0;
+    let mut round = kubemu_controllers::Round::default();
+    // Checked before the first round too: another cluster's loop may
+    // have taken the lock ahead of a request (#50).
+    while rounds < ROUNDS_PER_WAKE && !lock.requests_waiting() {
+        round = m.step(api, cluster);
+        rounds += 1;
+        changed += round.succeeded;
+        if round.succeeded == 0 {
+            break;
+        }
+    }
+    let now = api.env().clock.now();
+    let wait = round.next_wake.map_or(CONTROLLER_IDLE, |t| {
+        t.saturating_since(now).min(CONTROLLER_IDLE)
+    });
+    (rounds, changed, wait)
+}
 
 /// Runs controllers against the served cluster: rounds until nothing
 /// changes, then waits for a write, the earliest requeue, or a change the
@@ -223,23 +301,28 @@ pub async fn run_controllers(
         // the next wait.
         let mut executor = pin!(executor_changed.notified());
         executor.as_mut().enable();
-        let (mut changed, wait, mut suspended) = {
-            let mut api = s.api.lock().expect("api lock poisoned");
-            let mut changed = 0;
-            let mut round = kubemu_controllers::Round::default();
-            for _ in 0..ROUNDS_PER_WAKE {
-                round = m.step(&mut api, &s.cluster);
-                changed += round.succeeded;
-                if round.succeeded == 0 {
-                    break;
-                }
-            }
-            let now = api.env().clock.now();
-            let wait = round.next_wake.map_or(CONTROLLER_IDLE, |t| {
-                t.saturating_since(now).min(CONTROLLER_IDLE)
-            });
-            (changed, wait, m.take_suspended())
+        s.api.requests_served().await;
+        // On a blocking thread: on a runtime worker, the rounds and the
+        // wait for the lock hold up other tasks, such as serving requests,
+        // when every worker runs a cluster's controllers (#50).
+        let task = Arc::clone(&s);
+        let batch = tokio::task::spawn_blocking(move || {
+            let mut api = task.api.api.lock().expect("api lock poisoned");
+            let (rounds, changed, wait) =
+                controller_rounds(&task.api, &mut api, &mut m, &task.cluster);
+            drop(api);
+            let suspended = m.take_suspended();
+            (m, rounds, changed, wait, suspended)
+        });
+        let (back, rounds, mut changed, wait, mut suspended) = match batch.await {
+            Ok(b) => b,
+            Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
+            Err(_) => return,
         };
+        m = back;
+        if rounds == 0 {
+            continue;
+        }
         // Controllers' writes that wait for webhooks, carried out off the
         // lock like clients' (ADR 0028).
         while !suspended.is_empty() {
@@ -247,7 +330,8 @@ pub async fn run_controllers(
             for w in &suspended {
                 answers.push(webhook::call_all(&s.dialer, &w.pending.calls).await);
             }
-            let mut api = s.api.lock().expect("api lock poisoned");
+            s.api.requests_served().await;
+            let mut api = s.api.api.lock().expect("api lock poisoned");
             for (w, a) in suspended.into_iter().zip(answers) {
                 changed += usize::from(m.resume(&mut api, w, a));
             }
@@ -347,7 +431,7 @@ async fn handle(State(s): State<Arc<Shared>>, mut req: Request) -> Response {
     // after each round of them (ADR 0028).
     while let Reply::Admission(p) = reply {
         let answers = webhook::call_all(&s.dialer, &p.calls).await;
-        reply = s.api.lock().expect("api lock poisoned").resume(p, answers);
+        reply = s.api.lock().resume(p, answers);
     }
     if method != Method::GET {
         s.changed.notify_waiters();
@@ -398,7 +482,7 @@ fn watch(s: Arc<Shared>, cursor: WatchCursor) -> Response {
             let waker = Arc::clone(&s);
             let mut notified = pin!(waker.changed.notified());
             notified.as_mut().enable();
-            let batch = s.api.lock().expect("api lock poisoned").watch_poll(&mut c);
+            let batch = s.api.lock().watch_poll(&mut c);
             if !batch.events.is_empty() || batch.closed {
                 // An injected watch delay (ADR 0034).
                 if let Some(d) = batch.delay {
