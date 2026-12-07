@@ -130,7 +130,12 @@ run = [
 [tasks.conformance-auth]
 description = "M5's exit criterion (ADR 0036): upstream e2e.test v1.37.3's [sig-auth] [Conformance] tests under `kubemu up --executor real`, minus testing/conformance/sig-auth.skip (needs sudo and network; CI's privileged job)"
 depends = ["build-kubemu"]
-run = ['mkdir -p target/conformance', 'sudo -E KUBECTL="$(mise which kubectl)" scripts/conformance-auth.sh']
+run = ['mkdir -p target/conformance/auth', 'sudo -E KUBECTL="$(mise which kubectl)" scripts/conformance.sh auth']
+
+[tasks.conformance-netpol]
+description = "M5's NetworkPolicy exit criterion (ADR 0037): upstream e2e.test v1.37.3's [sig-network] Netpol tests under `kubemu up --executor real`, minus testing/conformance/netpol.skip (needs sudo and network; not in CI until it passes)"
+depends = ["build-kubemu"]
+run = ['mkdir -p target/conformance/netpol', 'sudo -E KUBECTL="$(mise which kubectl)" scripts/conformance.sh netpol']
 
 [tasks.reference-app]
 description = "The reference chart under `kubemu up --executor real`: helm install, traffic through the ingress, clean uninstall (needs sudo and network; CI's reference-app job)"

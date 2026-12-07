@@ -138,13 +138,13 @@ jobs:
       # [Conformance] tests minus testing/conformance/sig-auth.skip.
       - name: sig-auth conformance
         run: |
-          mkdir -p target/conformance
-          sudo -E KUBECTL="$(mise which kubectl)" scripts/conformance-auth.sh
+          mkdir -p target/conformance/auth
+          sudo -E KUBECTL="$(mise which kubectl)" scripts/conformance.sh auth
       - name: Conformance summary
         if: always()
         run: |
-          [ -f target/conformance/summary.txt ] || exit 0
-          { echo '### [sig-auth] conformance'; echo '```'; cat target/conformance/summary.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          [ -f target/conformance/auth/summary.txt ] || exit 0
+          { echo '### [sig-auth] conformance'; echo '```'; cat target/conformance/auth/summary.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
       - name: Upload compatibility results
         if: always()
         uses: actions/upload-artifact@v4

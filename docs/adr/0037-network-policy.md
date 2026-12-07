@@ -3,6 +3,7 @@
 - Status: Accepted (signed off by the project owner, 2026-12-06)
 - Date: 2026-12-06
 - Amended: 2026-12-06 (signed off by the project owner): a pod's egress to the node is checked like egress to any other address, as kind's enforcer does; only connections the node opens are always allowed.
+- Amended: 2026-12-07 (**Proposed, awaiting sign-off**): Service connections from pods are decided on their first packet, so a denied one times out at connect as on kind, instead of stalling after it (B1); a pod's connection to itself through a Service is decided like any other. Found by the E1 job: upstream's probes connect to Service ClusterIPs and count a completed handshake as connectivity, and expect a pod's own ingress policy to apply to its hairpin connection.
 
 ## Context
 
@@ -68,11 +69,13 @@ Constraints: decisions in the synchronous core so DST and fuzzing cover them (AD
 - `decide(view, conn) -> Verdict { allowed, by }`, where `conn` is source and destination IPv4, protocol and destination port, and `view` holds pods (by IP, from live pods' `podIPs`), namespaces' labels, and policies, built from store objects in `BTreeMap`s.
 - Rules as upstream: isolation per direction, union of rules, both sides needed; peers as above; named ports resolved on the destination pod's container ports for the connection's protocol; `endPort` inclusive.
 - Endpoints that are not pods: the gateway is the node. Connections the node opens to pods are always allowed (probes, webhook calls, the ingress, the proxy's backend side), as kind accepts what root on the node opens. A pod's connections to the node (the API server on `gateway:6443`, the `kubernetes` Service's endpoint) are egress like any other: an egress policy must allow the gateway by `ipBlock`, as on kind, where default-deny egress also cuts pods off the API server. Any other address is matched by `ipBlock` only. A pod talking to its own IP is always allowed.
+  - *Amended (proposed):* the evaluator has no rule for a pod to itself. A pod reaching its own IP goes over its loopback and never reaches the evaluator, so it stays allowed; a pod reaching itself through a Service (hairpin) is decided like any other connection, its own egress and ingress rules applying, as on kind, where upstream's e2e expects it denied when the pod's ingress policy does not allow it.
   - *Amended:* this read "always allowed both ways" until a reading of kube-network-policies (v1.1.3, `pkg/dataplane`) showed it queues a pod's traffic to the host through its INPUT chain and bypasses only root-owned node sockets.
 - `by` names the deciding policy or the reason (`not isolated`, `node`, `no rule allows`), for logs and the report.
 
 ### Proxy and DNS (core decides, shell acts)
 - The Service proxy and NodePort listeners do B1: pick, then decide client → backend. A connection whose source is not a pod (NodePort from the host, the ingress) is from outside the cluster for the backend's ingress rules: matched by `ipBlock` on the source address the proxy sees.
+  - *Amended (proposed):* for connections from pods, the pick and the decision happen on the connection's first packet (its SYN), not after the proxy accepts it. The `kubemu-netpol` input chain queues every new connection from the bridge to a local address (the node and the Service IPs), not only to the node. For a Service IP and port, the NFQUEUE reader picks the backend from the route the proxy serves and decides client → backend: denied, the SYN is dropped (the client retransmits, each retransmission picked and decided again, as when kind drops a SYN that kube-proxy DNATed); allowed, it is accepted and the pick is kept under the client's address and port, and the proxy connects to that backend when it accepts the connection. A retransmitted SYN of a connection already allowed keeps its pick. Connections that reach the proxy without a queued pick (from the node, NodePorts from the host, the ingress, `--network-policy off`) are picked and decided at accept as before, the denied ones held and closed. Upstream's e2e probes (`agnhost connect` to the ClusterIP) count a completed handshake as connectivity, so a stall after connect passes for allowed.
 - DNS does C1 per query.
 - Decisions and their `by` go to the cluster's log, as fault decisions do (ADR 0034).
 
@@ -90,12 +93,13 @@ Constraints: decisions in the synchronous core so DST and fuzzing cover them (AD
   - *Implemented* (`testing/sim`): once the proxy's controller has run, the plan and the verdicts over the objects it handed the dataplane equal those over the store, for a random pod or the node connecting to a random Service backend and querying DNS, under random policies and namespace labels; and verdicts the stored policies make plain (the node, a pod to itself, no isolation, isolation without rules) hold. The shell carrying a verdict out (holding, dropping) is outside DST.
 - **Corpus:** cert-manager, CloudNativePG and the reference app pass with their charts' NetworkPolicies enabled where the charts offer them; a default-deny-egress case shows DNS failing until a DNS allowance is added.
 - **E1** as above, in CI.
+  - *Amended (proposed):* run by `scripts/conformance.sh netpol` (`mise run conformance-netpol`), beside `[sig-auth]`'s run. The UDP and SCTP tests are skipped (#43: UDP and SCTP Service ports are not proxied, and every upstream probe goes through a Service's ClusterIP).
 
 ## Consequences
 
 - Charts with NetworkPolicies install, and suites can test them: a policy that blocks the app, or a missing DNS allowance, fails on kubemu as on kind.
 - Traffic from the node is always allowed (traffic to it is not), so kubemu's built-in ingress reaches pods whatever their ingress policies say. On kind with ingress-nginx in its own namespace, a policy must allow that namespace. This is the docs' node rule applied to an ingress that runs on the node, as with a `hostNetwork` controller; users who deploy their own ingress controller as pods get it enforced.
-- A denied Service connection is a stall after a successful connect, not a connect timeout. Clients with connect timeouts but no read timeouts see a different failure than on kind.
+- ~~A denied Service connection is a stall after a successful connect, not a connect timeout.~~ *Amended (proposed):* a denied Service connection from a pod times out at connect, as on kind. Connections from outside the cluster through NodePorts are still decided after the connect and stall.
 - One more kernel requirement (NFQUEUE) for `--executor real`; hosts without it need `--network-policy off`, said at startup. The evaluator, proxy and DNS decisions run under DST and fuzzing; the kernel path runs in privileged CI and in the project's orbs (`scripts/netpol-check.sh` with `sudo`, ADR 0004), on the bridge family's forward hook with bridge conntrack (the spike's answer; no `br_netfilter`).
 - Per new connection, a userspace round trip in the cluster's process. Fine at test scale; the isolated-pods set is the first optimisation if benches show a cost.
 - Not in scope: AdminNetworkPolicy and BaselineAdminNetworkPolicy, ICMP and other protocols (undefined upstream; kubemu lets them through), IPv6 (kubemu is IPv4-only), UDP Service ports through the proxy (not proxied yet, #43). Re-evaluating established connections (kube-network-policies' strict mode) can come later.

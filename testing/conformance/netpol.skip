@@ -1,0 +1,5 @@
+# [sig-network] Netpol tests of e2e.test v1.37.3 that kubemu does not run
+# (ADR 0037, E1). One ginkgo regex per line, then `# #ISSUE why`; every
+# other [sig-network] Netpol test must pass (scripts/conformance.sh netpol).
+\[LinuxOnly\] NetworkPolicy between server and client using UDP # #43 UDP Service ports are not proxied; upstream probes go through ClusterIPs
+\[Feature:SCTPConnectivity\] # #43 SCTP Service ports are not proxied; upstream probes go through ClusterIPs
