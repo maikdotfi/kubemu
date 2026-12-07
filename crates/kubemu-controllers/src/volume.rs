@@ -23,6 +23,15 @@
 //!   once no unfinished pod uses it; a deleting volume loses
 //!   `kubernetes.io/pv-protection` once it is not `Bound`.
 //!
+//! - **Ephemeral volumes** (ADR 0018's M5 amendment): each `ephemeral`
+//!   volume of a running pod gets the claim `<pod>-<volume>` from its
+//!   template, owned by the pod, so the garbage collector deletes it with
+//!   the pod. Everything else treats it as that claim.
+//! - **Resize:** a bound claim whose request grows past its provisioned
+//!   volume's capacity raises the capacity; the claim's status follows.
+//! - **Data sources:** a claim asking to be cloned or restored is not
+//!   provisioned, with one `ProvisioningFailed` warning.
+//!
 //! Access modes, capacity and `WaitForFirstConsumer` are metadata only:
 //! matched, never enforced, and every claim binds at once (one node).
 
@@ -34,7 +43,10 @@ use kubemu_env::MonoTime;
 use kubemu_validation::quantity::Quantity;
 use serde_json::{Value, json};
 
-use crate::workload::{is_terminal, labels_of, selector_matches, with_status};
+use crate::events::{Event, WARNING};
+use crate::workload::{
+    controlled_by, controller_ref, is_terminal, labels_of, selector_matches, with_status,
+};
 use crate::{Action, Controller, View, res};
 
 pub const BIND_COMPLETED: &str = "pv.kubernetes.io/bind-completed";
@@ -45,6 +57,8 @@ const BETA_CLASS: &str = "volume.beta.kubernetes.io/storage-class";
 #[derive(Debug)]
 pub struct VolumeController {
     root: String,
+    /// Claims already warned about their data source.
+    warned: BTreeSet<String>,
 }
 
 impl VolumeController {
@@ -52,6 +66,7 @@ impl VolumeController {
     pub fn new(root: &str) -> Self {
         Self {
             root: root.trim_end_matches('/').to_owned(),
+            warned: BTreeSet::new(),
         }
     }
 }
@@ -142,6 +157,23 @@ fn satisfies(pv: &Value, claim: &Value) -> bool {
         && (!selector.is_object() || selector_matches(selector, labels_of(pv)))
 }
 
+/// The claim a pod volume uses: its `persistentVolumeClaim`'s, or for a
+/// generic ephemeral volume `<pod>-<volume>` (`ephemeral.VolumeClaimName`).
+pub fn claim_name(pod: &Value, v: &Value) -> Option<String> {
+    if let Some(n) = v["persistentVolumeClaim"]["claimName"].as_str() {
+        return Some(n.to_owned());
+    }
+    v["ephemeral"]
+        .is_object()
+        .then(|| format!("{}-{}", object::name(pod), v["name"].as_str().unwrap_or("")))
+}
+
+/// `ephemeral.VolumeIsForPod`: an ephemeral volume's claim must be the
+/// pod's own, never one that happens to have its name.
+fn not_pods_own(pod: &Value, v: &Value, claim: &Value) -> bool {
+    v["ephemeral"].is_object() && !controlled_by(claim, object::uid(pod).unwrap_or(""))
+}
+
 /// Whether an unfinished pod in the claim's namespace mounts it.
 fn in_use(pods: &[&Value], claim: &Value) -> bool {
     pods.iter().any(|p| {
@@ -151,8 +183,25 @@ fn in_use(pods: &[&Value], claim: &Value) -> bool {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .any(|v| v["persistentVolumeClaim"]["claimName"] == object::name(claim))
+                .any(|v| claim_name(p, v).as_deref() == Some(object::name(claim)))
     })
+}
+
+/// The claim for an `ephemeral` volume, from its template, owned by the
+/// pod (upstream's ephemeral volume controller).
+fn ephemeral_claim(pod: &Value, v: &Value, name: &str) -> Value {
+    let t = &v["ephemeral"]["volumeClaimTemplate"];
+    let mut meta = json!({
+        "name": name,
+        "ownerReferences": [controller_ref(pod, res("", "pods"))],
+    });
+    for k in ["labels", "annotations"] {
+        if t["metadata"][k].is_object() {
+            meta[k] = t["metadata"][k].clone();
+        }
+    }
+    json!({"apiVersion": "v1", "kind": "PersistentVolumeClaim",
+        "metadata": meta, "spec": t["spec"]})
 }
 
 /// One round's writes, at most one per object.
@@ -266,7 +315,7 @@ impl VolumeController {
     }
 
     fn sync_claim(
-        &self,
+        &mut self,
         claim: &Value,
         pvs: &[&Value],
         classes: &[&Value],
@@ -311,6 +360,22 @@ impl VolumeController {
                         .or_insert_with(|| json!({}))[BIND_COMPLETED] = json!("yes");
                     plan.claim(claim, Action::update(pvc_r, &o, None));
                 } else {
+                    let request = &claim["spec"]["resources"]["requests"]["storage"];
+                    let grown = match (
+                        quantity(request),
+                        quantity(&pv["spec"]["capacity"]["storage"]),
+                    ) {
+                        (Some(r), Some(c)) => r.cmp_value(&c).is_gt(),
+                        _ => false,
+                    };
+                    if grown
+                        && pv["metadata"]["annotations"][PROVISIONED_BY] == DIR_PROVISIONER
+                        && !plan.pv_written(vn)
+                    {
+                        let mut o = (*pv).clone();
+                        o["spec"]["capacity"]["storage"] = request.clone();
+                        plan.pv(pv, Action::update(pv_r, &o, None));
+                    }
                     let mut s = claim["status"].clone();
                     if !s.is_object() {
                         s = json!({});
@@ -403,6 +468,26 @@ impl VolumeController {
             return;
         }
         let uid = object::uid(claim).unwrap_or("");
+        let source = ["dataSourceRef", "dataSource"]
+            .into_iter()
+            .find(|k| claim["spec"][k].is_object());
+        if let Some(k) = source {
+            if self.warned.insert(uid.to_owned()) {
+                let m = format!(
+                    "{DIR_PROVISIONER} cannot clone or restore volumes: spec.{k} ({} {:?}) is not supported by kubemu",
+                    claim["spec"][k]["kind"].as_str().unwrap_or(""),
+                    claim["spec"][k]["name"].as_str().unwrap_or("")
+                );
+                plan.actions.push(Action::Event(Event::about(
+                    "persistentvolume-controller",
+                    claim,
+                    WARNING,
+                    "ProvisioningFailed",
+                    m,
+                )));
+            }
+            return;
+        }
         let name = format!("pvc-{uid}");
         if pvs.iter().any(|p| object::name(p) == name) || plan.pv_written(&name) {
             return;
@@ -439,6 +524,30 @@ impl Controller for VolumeController {
         let classes = view.list(res("storage.k8s.io", "storageclasses"), None);
         let pods = view.list(res("", "pods"), None);
         let mut plan = Plan::default();
+        let pvc_r = res("", "persistentvolumeclaims");
+        for p in &pods {
+            if object::is_deleting(p) || is_terminal(p) {
+                continue;
+            }
+            let ns = object::namespace(p);
+            for v in p["spec"]["volumes"].as_array().into_iter().flatten() {
+                if !v["ephemeral"].is_object() {
+                    continue;
+                }
+                let name = claim_name(p, v).unwrap_or_default();
+                if claims
+                    .iter()
+                    .any(|c| object::namespace(c) == ns && object::name(c) == name)
+                {
+                    continue;
+                }
+                let claim = ephemeral_claim(p, v, &name);
+                plan.write(
+                    format!("pvc/{ns}/{name}"),
+                    Action::create(pvc_r, ns, &claim),
+                );
+            }
+        }
         for c in &claims {
             self.sync_claim(c, &pvs, &classes, &pods, &mut plan);
         }
@@ -496,20 +605,23 @@ impl Controller for VolumeSweepController {
 /// replaced by its bound volume's source (ADR 0018), or `None` while a
 /// claim is missing, deleting, or not bound.
 pub fn resolve_claims(view: View<'_>, pod: &Value) -> Option<Value> {
-    let Some(vols) = pod["spec"]["volumes"]
-        .as_array()
-        .filter(|vs| vs.iter().any(|v| v["persistentVolumeClaim"].is_object()))
-    else {
+    let Some(vols) = pod["spec"]["volumes"].as_array().filter(|vs| {
+        vs.iter()
+            .any(|v| v["persistentVolumeClaim"].is_object() || v["ephemeral"].is_object())
+    }) else {
         return Some(pod.clone());
     };
     let ns = object::namespace(pod);
     let mut out = Vec::with_capacity(vols.len());
     for v in vols {
-        let Some(name) = v["persistentVolumeClaim"]["claimName"].as_str() else {
+        let Some(name) = claim_name(pod, v) else {
             out.push(v.clone());
             continue;
         };
-        let claim = view.get(res("", "persistentvolumeclaims"), ns, name)?;
+        let claim = view.get(res("", "persistentvolumeclaims"), ns, &name)?;
+        if not_pods_own(pod, v, claim) {
+            return None;
+        }
         let vn = claim["spec"]["volumeName"]
             .as_str()
             .filter(|s| !s.is_empty())?;
@@ -557,11 +669,22 @@ pub fn unschedulable_claims(view: View<'_>, pod: &Value) -> Option<String> {
     let ns = object::namespace(pod);
     let mut unbound = false;
     for v in pod["spec"]["volumes"].as_array().into_iter().flatten() {
-        let Some(name) = v["persistentVolumeClaim"]["claimName"].as_str() else {
+        let Some(name) = claim_name(pod, v) else {
             continue;
         };
-        match view.get(res("", "persistentvolumeclaims"), ns, name) {
+        match view.get(res("", "persistentvolumeclaims"), ns, &name) {
+            None if v["ephemeral"].is_object() => {
+                return Some(format!(
+                    "waiting for ephemeral volume controller to create the persistentvolumeclaim \"{name}\""
+                ));
+            }
             None => return Some(format!("persistentvolumeclaim \"{name}\" not found")),
+            Some(c) if not_pods_own(pod, v, c) => {
+                return Some(format!(
+                    "PVC {ns}/{name} was not created for pod {ns}/{} (pod is not owner)",
+                    object::name(pod)
+                ));
+            }
             Some(c) if object::is_deleting(c) => {
                 return Some(format!("persistentvolumeclaim \"{name}\" is being deleted"));
             }

@@ -37,6 +37,7 @@ impl Cluster {
         let m = Manager::new(vec![
             Box::new(crate::serviceaccount::ServiceAccountController),
             Box::new(crate::rootca::RootCaPublisher),
+            Box::new(crate::gc::GarbageCollector::default()),
             Box::new(VolumeController::new(ROOT)),
             Box::new(crate::nodeipam::NodeIpamController::new(pod_cidr)),
             Box::new(Kubelet::sim(sim.env.clone(), "n1")),
@@ -248,5 +249,134 @@ fn scheduler_messages_for_claims() {
     assert_eq!(
         msg(&c).as_deref(),
         Some("pod has unbound immediate PersistentVolumeClaims")
+    );
+}
+
+const PODS: &str = "/api/v1/namespaces/default/pods";
+
+fn ephemeral_pod(name: &str) -> Value {
+    json!({"metadata": {"name": name}, "spec": {
+        "nodeName": "n1",
+        "containers": [{"name": "c", "image": "busybox",
+            "volumeMounts": [{"name": "scratch", "mountPath": "/scratch"}]}],
+        "volumes": [{"name": "scratch", "ephemeral": {"volumeClaimTemplate": {
+            "metadata": {"labels": {"type": "scratch"}},
+            "spec": {"accessModes": ["ReadWriteOnce"],
+                "resources": {"requests": {"storage": "1Gi"}}}}}}]}})
+}
+
+#[test]
+fn ephemeral_volumes_get_a_claim_owned_by_their_pod() {
+    let mut c = Cluster::new(6);
+    c.post(PODS, ephemeral_pod("web"));
+    c.run(3);
+    let pod = c.get(&format!("{PODS}/web")).unwrap();
+    assert_eq!(pod["status"]["phase"], "Running");
+    let claim = c.claim("web-scratch");
+    assert_eq!(claim["metadata"]["labels"], json!({"type": "scratch"}));
+    let owner = &claim["metadata"]["ownerReferences"][0];
+    assert_eq!(owner["kind"], "Pod");
+    assert_eq!(owner["uid"], pod["metadata"]["uid"]);
+    assert_eq!(owner["controller"], true);
+    assert_eq!(claim["status"]["phase"], "Bound");
+    let pv = format!("pvc-{}", object::uid(&claim).unwrap());
+    let view = View::new(c.api.store().cluster("c").unwrap());
+    let sandbox = resolve_claims(view, &pod).unwrap();
+    assert_eq!(
+        sandbox["spec"]["volumes"][0],
+        json!({"name": "scratch", "hostPath": {"path": format!("{ROOT}/{pv}"), "type": "DirectoryOrCreate"}})
+    );
+
+    // The claim and its volume go with the pod.
+    c.req(
+        "DELETE",
+        &format!("{PODS}/web"),
+        Some(json!({"gracePeriodSeconds": 0})),
+    );
+    c.run(3);
+    assert!(c.get(&format!("{PVCS}/web-scratch")).is_none());
+    assert!(c.get(&format!("{PVS}/{pv}")).is_none());
+}
+
+#[test]
+fn an_ephemeral_volume_never_uses_a_claim_its_pod_does_not_own() {
+    let mut c = Cluster::new(7);
+    c.post(PVCS, claim("web-scratch", "1Gi", None));
+    c.run(1);
+    let mut pod = ephemeral_pod("web");
+    pod["spec"].as_object_mut().unwrap().remove("nodeName");
+    pod["metadata"]["namespace"] = json!("default");
+    let msg = unschedulable_claims(View::new(c.api.store().cluster("c").unwrap()), &pod);
+    assert_eq!(
+        msg.as_deref(),
+        Some("PVC default/web-scratch was not created for pod default/web (pod is not owner)")
+    );
+    // Even when the kubelet is handed the pod.
+    c.post(PODS, ephemeral_pod("web"));
+    c.run(3);
+    let p = c.get(&format!("{PODS}/web")).unwrap();
+    assert!(
+        p["status"]["podIP"].is_null(),
+        "no sandbox: {}",
+        p["status"]
+    );
+    assert!(c.claim("web-scratch")["metadata"]["ownerReferences"].is_null());
+}
+
+#[test]
+fn growing_a_request_resizes_a_provisioned_volume_only() {
+    let mut c = Cluster::new(8);
+    c.post(PVS, host_pv("static", "1Gi", "manual", "Retain"));
+    c.post(PVCS, claim("data", "1Gi", None));
+    c.post(PVCS, claim("fixed", "1Gi", Some("manual")));
+    c.run(1);
+    for n in ["data", "fixed"] {
+        let req = HttpRequest::new("PATCH", &format!("{PVCS}/{n}"))
+            .json(&json!({"spec": {"resources": {"requests": {"storage": "5Gi"}}}}))
+            .with_content_type("application/merge-patch+json");
+        assert_eq!(c.api.handle("c", &req).response().status, 200);
+    }
+    c.run(1);
+    let data = c.claim("data");
+    let pv = c
+        .get(&format!("{PVS}/pvc-{}", object::uid(&data).unwrap()))
+        .unwrap();
+    assert_eq!(pv["spec"]["capacity"]["storage"], "5Gi");
+    assert_eq!(data["status"]["capacity"]["storage"], "5Gi");
+    // No resizer for a volume kubemu did not provision.
+    assert_eq!(c.claim("fixed")["status"]["capacity"]["storage"], "1Gi");
+    let st = c.get(&format!("{PVS}/static")).unwrap();
+    assert_eq!(st["spec"]["capacity"]["storage"], "1Gi");
+}
+
+#[test]
+fn a_claim_with_a_data_source_is_refused_once_not_provisioned_empty() {
+    let mut c = Cluster::new(9);
+    c.post(PVCS, claim("src", "1Gi", None));
+    let mut clone = claim("clone", "1Gi", None);
+    clone["spec"]["dataSource"] = json!({"kind": "PersistentVolumeClaim", "name": "src"});
+    c.post(PVCS, clone);
+    c.run(3);
+    let clone = c.claim("clone");
+    assert_eq!(clone["status"]["phase"], "Pending");
+    let pv = format!("{PVS}/pvc-{}", object::uid(&clone).unwrap());
+    assert!(c.get(&pv).is_none());
+    let (_, evs) = c.req("GET", "/api/v1/namespaces/default/events", None);
+    let warnings: Vec<&Value> = evs["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["reason"] == "ProvisioningFailed")
+        .collect();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(warnings[0]["involvedObject"]["name"], "clone");
+    assert_eq!(warnings[0]["count"].as_i64().unwrap_or(1), 1);
+    assert!(
+        warnings[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("spec.dataSource (PersistentVolumeClaim \"src\")"),
+        "{}",
+        warnings[0]["message"]
     );
 }

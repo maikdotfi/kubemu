@@ -8,7 +8,8 @@
 # Succeeded with its output in a CRI log; a failing one reports its exit
 # code; a server pod gets Ready through httpGet and tcpSocket probes and
 # shares an emptyDir; a non-root pod with an fsGroup writes its emptyDir
-# and PVC and runs a 0750 binary it installed, and a missing executable's
+# and PVC and runs a 0750 binary it installed, a pod writes a generic
+# ephemeral volume whose claim goes with it (ADR 0018), and a missing executable's
 # StartError says why in terminated.message (ADR 0031); deleting a pod whose container ignores SIGTERM kills
 # it after the grace period; RuntimeDefault seccomp runs with a
 # SeccompNotApplied warning (ADR 0029); unsupported fields fail with
@@ -196,6 +197,22 @@ spec:
 ---
 apiVersion: v1
 kind: Pod
+metadata: {name: eph}
+spec:
+  restartPolicy: Never
+  volumes:
+  - name: scratch
+    ephemeral:
+      volumeClaimTemplate:
+        spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Mi}}}
+  containers:
+  - name: main
+    image: $IMAGE
+    command: ["sh", "-c", "echo eph > /scratch/f && cat /scratch/f"]
+    volumeMounts: [{name: scratch, mountPath: /scratch}]
+---
+apiVersion: v1
+kind: Pod
 metadata: {name: missing}
 spec:
   restartPolicy: Never
@@ -302,6 +319,13 @@ expect "$(jp fail '{.status.containerStatuses[0].state.terminated.exitCode}')" 3
 wait_for 60 "nonroot Succeeded" is nonroot '{.status.phase}' Succeeded
 nlog=$(k logs nonroot)
 expect "$nlog" "$(printf '2777 0:26\n750 26:26\nran')" "nonroot output"
+# A generic ephemeral volume: a claim owned by the pod, deleted with it.
+wait_for 60 "eph Succeeded" is eph '{.status.phase}' Succeeded
+expect "$(k logs eph)" eph "eph output"
+expect "$(k get pvc eph-scratch -o jsonpath='{.metadata.ownerReferences[0].name}')" eph "eph-scratch's owner"
+k delete pod eph --wait=true --timeout=30s >/dev/null
+no_eph_claim() { ! k get pvc eph-scratch >/dev/null 2>&1; }
+wait_for 20 "eph-scratch deleted with its pod" no_eph_claim
 wait_for 30 "missing StartError" is missing '{.status.containerStatuses[0].state.terminated.reason}' StartError
 grep -q 'exec: "/nope": no such file or directory' <<<"$(jp missing '{.status.containerStatuses[0].state.terminated.message}')" ||
   fail "missing's terminated.message: $(jp missing '{.status.containerStatuses[0].state.terminated}')"
@@ -756,4 +780,4 @@ no_links() { ! ip -o link show | grep -q "kmu${pid}[: uv@]" && [ ! -e "$netns" ]
 wait_for 10 "links kmu$pid* and $netns removed after shutdown" no_links
 zygote_gone() { [ ! -d "/proc/$zpid" ]; }
 wait_for 10 "the zygote to exit after shutdown" zygote_gone
-echo "real pod check passed: run to completion, exit codes, logs, kubectl logs/exec/attach/port-forward, probes, emptyDir, config env and volumes with updates, tokens, SIGKILL after grace, pod IPs, Service by DNS and cluster IP, NodePort, ingress by host, path and TLS, image pull secrets, image load from stdin, in-cluster client-go over the kubernetes Service, concurrent kubemus, a SIGKILLed kubemu swept, cleanup"
+echo "real pod check passed: run to completion, exit codes, logs, kubectl logs/exec/attach/port-forward, probes, emptyDir, ephemeral volumes, config env and volumes with updates, tokens, SIGKILL after grace, pod IPs, Service by DNS and cluster IP, NodePort, ingress by host, path and TLS, image pull secrets, image load from stdin, in-cluster client-go over the kubernetes Service, concurrent kubemus, a SIGKILLed kubemu swept, cleanup"

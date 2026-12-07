@@ -464,7 +464,7 @@ fn up(o: Opts) -> ExitCode {
     }
     if real {
         eprintln!(
-            "kubemu: real containers on node {}-node (state in {}); not supported yet, and failing a container with CreateContainerConfigError: volumes other than emptyDir, hostPath, PersistentVolumeClaims, Secrets, ConfigMaps, downward API and projected, subPathExpr, Localhost seccomp, shareProcessNamespace; RuntimeDefault seccomp is not applied (containers run unconfined, with a SeccompNotApplied warning event)",
+            "kubemu: real containers on node {}-node (state in {}); not supported yet, and failing a container with CreateContainerConfigError: volumes other than emptyDir, hostPath, PersistentVolumeClaims, generic ephemeral volumes, Secrets, ConfigMaps, downward API and projected, subPathExpr, Localhost seccomp, shareProcessNamespace; RuntimeDefault seccomp is not applied (containers run unconfined, with a SeccompNotApplied warning event)",
             o.cluster,
             o.state_dir.display()
         );

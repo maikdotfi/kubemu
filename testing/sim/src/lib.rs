@@ -2196,13 +2196,42 @@ fn workload_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
 /// Claims of the default class (provisioned), of class `manual` (bound
 /// to static volumes, or Pending), and static volumes coming and going.
 /// Bound volumes are not deleted: their protection would hold them for
-/// as long as their claim lives, as upstream.
+/// as long as their claim lives, as upstream. Pods with a generic
+/// ephemeral volume come and go; `eph-0-scratch` is also a claim name
+/// the client takes for itself, which pod `eph-0` must never use.
 fn storage_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
     let pvcs = format!("/api/v1/namespaces/{ns}/persistentvolumeclaims");
     let pvs = "/api/v1/persistentvolumes";
-    match sim.rng.below(4) {
+    match sim.rng.below(6) {
+        4..=5 => {
+            let name = sim.pick(&["eph-0", "eph-1"]);
+            let pods = format!("/api/v1/namespaces/{ns}/pods");
+            if sim.rng.chance(0.4) {
+                let (s, _) = sim.call(
+                    c,
+                    HttpRequest::new("DELETE", &format!("{pods}/{name}")),
+                    &[200, 404],
+                );
+                return format!("delete pod {ns}/{name} -> {s}");
+            }
+            if name == "eph-0" && sim.rng.chance(0.5) {
+                // Take the pod's claim name first.
+                let body = json!({"metadata": {"name": "eph-0-scratch"}, "spec": {
+                    "accessModes": ["ReadWriteOnce"],
+                    "resources": {"requests": {"storage": "1Gi"}}}});
+                sim.call(c, HttpRequest::new("POST", &pvcs).json(&body), CREATE_OK);
+            }
+            let body = json!({"metadata": {"name": name}, "spec": {
+                "containers": [{"name": "c", "image": "app:1",
+                    "volumeMounts": [{"name": "scratch", "mountPath": "/scratch"}]}],
+                "volumes": [{"name": "scratch", "ephemeral": {"volumeClaimTemplate": {"spec": {
+                    "accessModes": ["ReadWriteOnce"],
+                    "resources": {"requests": {"storage": "1Gi"}}}}}}]}});
+            let (s, _) = sim.call(c, HttpRequest::new("POST", &pods).json(&body), CREATE_OK);
+            format!("create pod {ns}/{name} with an ephemeral volume -> {s}")
+        }
         0 => {
-            let name = sim.pick(&["vol-a", "vol-b", "vol-c"]);
+            let name = sim.pick(&["vol-a", "vol-b", "vol-c", "eph-0-scratch"]);
             let mut spec = json!({"accessModes": [sim.pick(&["ReadWriteOnce", "ReadWriteMany"])],
                 "resources": {"requests": {"storage": sim.pick(&["1Gi", "2Gi", "5Gi"])}}});
             if sim.rng.chance(0.5) {
@@ -2213,7 +2242,7 @@ fn storage_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
             format!("create pvc {ns}/{name} -> {s}")
         }
         1 => {
-            let name = sim.pick(&["vol-a", "vol-b", "vol-c"]);
+            let name = sim.pick(&["vol-a", "vol-b", "vol-c", "eph-0-scratch"]);
             let req = HttpRequest::new("DELETE", &format!("{pvcs}/{name}"));
             let (s, _) = sim.call(c, req, &[200, 404]);
             format!("delete pvc {ns}/{name} -> {s}")
@@ -2743,7 +2772,9 @@ fn check_ingress_settled(sim: &mut Sim<'_>, c: &str, applied: &Applied) {
 /// Volume binding invariants after every step, from the store (ADR
 /// 0018): a volume serves at most one claim and a claim one volume; a
 /// Bound claim's volume exists and points back at it; every provisioned
-/// volume is a directory under its cluster's volume root.
+/// volume is a directory under its cluster's volume root; a pod with a
+/// sandbox that is not deleting has its ephemeral volumes' claims, owned
+/// by it (the M5 amendment).
 fn check_volumes(sim: &mut Sim<'_>, c: &str) {
     let Ok(cs) = sim.api.store().cluster(c) else {
         return;
@@ -2759,6 +2790,28 @@ fn check_volumes(sim: &mut Sim<'_>, c: &str) {
     let (claims, pvs) = (list("persistentvolumeclaims"), list("persistentvolumes"));
     let root = volume_root(c);
     let mut bad = Vec::new();
+    for p in list("pods") {
+        if p["status"]["podIP"].is_null() || object::is_deleting(&p) {
+            continue;
+        }
+        let ns = object::namespace(&p);
+        for v in p["spec"]["volumes"].as_array().into_iter().flatten() {
+            if !v["ephemeral"].is_object() {
+                continue;
+            }
+            let name = kubemu_controllers::volume::claim_name(&p, v).unwrap_or_default();
+            let claim = claims
+                .iter()
+                .find(|c| object::namespace(c) == ns && object::name(c) == name);
+            let uid = object::uid(&p).unwrap_or("");
+            if !claim.is_some_and(|c| kubemu_controllers::workload::controlled_by(c, uid)) {
+                bad.push(format!(
+                    "pod {ns}/{} runs without its own ephemeral claim {name}",
+                    object::name(&p)
+                ));
+            }
+        }
+    }
     let mut by_claim: BTreeMap<&str, &str> = BTreeMap::new();
     for pv in &pvs {
         let name = object::name(pv);
@@ -3290,6 +3343,21 @@ fn check_config(sim: &mut Sim<'_>, c: &str) {
     }
 }
 
+/// A pod whose ephemeral volume's claim name another claim took stays
+/// unschedulable, as upstream (ADR 0018's M5 amendment).
+fn claim_not_owned(pod: &Value) -> bool {
+    pod["status"]["conditions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|c| {
+            c["type"] == "PodScheduled"
+                && c["message"]
+                    .as_str()
+                    .is_some_and(|m| m.ends_with("(pod is not owner)."))
+        })
+}
+
 /// End-state invariants once controllers have settled.
 fn check_settled(sim: &mut Sim<'_>, c: &str) {
     check_config(sim, c);
@@ -3325,6 +3393,7 @@ fn check_settled(sim: &mut Sim<'_>, c: &str) {
             && (v["spec"]["nodeName"].is_null() || (v["status"]["phase"] != "Running" && !finished))
             && !config_error_explained(sim, c, v)
             && !pull_error_explained(sim, c, v)
+            && !claim_not_owned(v)
         {
             bad.push(format!("{what} not running: {}", v["status"]));
         }
@@ -3627,9 +3696,10 @@ mod tests {
     #[test]
     fn forks_faults_and_relists_happen() {
         let cfg = Config::default();
-        // Any seed that draws a fault; seed 0 happens not to since ADR 0020's
-        // pod variant shifted its draws (seeds 1-4 inject 3-5).
-        let o = run(1, &cfg);
+        // Any seed that draws faults, forks and denials; seed 1 stopped
+        // drawing a denied connection once the storage client gained
+        // ephemeral pods (seeds 3-5 do all four).
+        let o = run(3, &cfg);
         assert!(o.faults > 0, "default config should inject faults");
         assert!(o.forks > 0, "default config should fork clusters");
         assert!(o.denied > 0, "NetworkPolicies should deny some connections");
