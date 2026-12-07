@@ -1,6 +1,6 @@
 # 0040: Gateway API: the upstream CRDs install, a built-in HTTPRoute implementation on the ingress port
 
-- Status: Proposed
+- Status: Accepted (signed off by the project owner, 2026-12-07)
 - Date: 2026-12-07
 
 ## Context
