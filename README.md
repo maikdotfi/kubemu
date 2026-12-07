@@ -16,6 +16,7 @@
 - **Not yet:** HPA, Gateway API (undecided, see Status), `certificates.k8s.io` (CSRs, ClusterTrustBundles), conversion webhooks, API aggregation.
 
 **Using it:** [`docs/quickstart.md`](docs/quickstart.md) goes from nothing to `curl`ing a web app through an Ingress.
+On a MacBook, follow the [Podman Machine guide](docs/macos-podman.md) to build and run kubemu inside a Linux VM and connect to it from macOS.
 
 **Developing**
 ```sh
