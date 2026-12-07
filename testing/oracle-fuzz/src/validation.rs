@@ -343,6 +343,18 @@ pub fn default_case(oracle: &mut Oracle, seed: u64) -> CaseResult {
     if g.chance(3, 4) {
         obj["metadata"]["name"] = json!(*g.pick(&["a", "b-1"]));
     }
+    // Go keeps an empty `policies` list as set (no default policies), and
+    // its typed round trip (the baseline) drops it: such an input says
+    // nothing about defaulting.
+    for k in ["scaleUp", "scaleDown"] {
+        if let Some(rules) = obj
+            .pointer_mut(&format!("/spec/behavior/{k}"))
+            .and_then(Value::as_object_mut)
+            && rules.get("policies") == Some(&json!([]))
+        {
+            rules.remove("policies");
+        }
+    }
     let theirs = match oracle.call("default", json!({"object": obj}))? {
         Ok(v) => v,
         // The typed decode refused the input: nothing to default.

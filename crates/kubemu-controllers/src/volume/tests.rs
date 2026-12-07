@@ -321,6 +321,17 @@ fn an_ephemeral_volume_never_uses_a_claim_its_pod_does_not_own() {
         p["status"]
     );
     assert!(c.claim("web-scratch")["metadata"]["ownerReferences"].is_null());
+    // Nor does the pod protect it: deleting it completes (`podUsesPVC`).
+    let (s, _) = c.req("DELETE", &format!("{PVCS}/web-scratch"), None);
+    assert_eq!(s, 200);
+    c.run(3);
+    // Gone, or replaced by the pod's own claim.
+    let left = c.get(&format!("{PVCS}/web-scratch"));
+    assert!(
+        left.as_ref()
+            .is_none_or(|v| v["metadata"]["ownerReferences"].is_array()),
+        "the squatter claim is still held: {left:?}"
+    );
 }
 
 #[test]

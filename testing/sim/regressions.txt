@@ -19,3 +19,5 @@
 166 500  # as 88: the foreground-deleted StatefulSet stays in foregroundDeletion
 56 500  # as 0: the apply client's data: {} conflicts on .data with another manager
 46 500  # an update to a terminating namespace deleted it before /finalize, stranding its contents (upstream's ShouldDeleteNamespaceDuringUpdate)
+142 500  # PVC protection held a claim named like a pod's ephemeral volume but not owned by it (upstream's podUsesPVC checks VolumeIsForPod)
+221 500  # as 142: a recreated pod held the claim its deleted namesake owned, so it outlived its owner
