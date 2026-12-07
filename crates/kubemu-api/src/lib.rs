@@ -36,7 +36,7 @@ pub mod object;
 pub mod pki;
 mod read;
 mod reviews;
-mod scale;
+pub mod scale;
 mod selector;
 pub use kubemu_net::selector_matches;
 pub use selector::LabelSelector;

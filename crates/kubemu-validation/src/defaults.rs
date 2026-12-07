@@ -101,6 +101,7 @@ pub fn default(group: &str, kind: &str, obj: &mut Value) {
         // Ingress has no defaulters.
         ("networking.k8s.io", "IngressClass") => ingress_class(m),
         ("networking.k8s.io", "NetworkPolicy") => network_policy(m),
+        ("autoscaling", "HorizontalPodAutoscaler") => horizontal_pod_autoscaler(m),
         ("discovery.k8s.io", "EndpointSlice") => {
             for p in each(m, "ports") {
                 default_ptr(p, "name", json!(""));
@@ -225,6 +226,43 @@ fn network_policy(np: &mut Obj) {
         for rule in each(spec, rules) {
             for p in each(rule, "ports") {
                 default_ptr(p, "protocol", json!("TCP"));
+            }
+        }
+    }
+}
+
+/// `autoscaling/v2`'s `SetDefaults_HorizontalPodAutoscaler`: `minReplicas`
+/// 1, no metrics means CPU at 80% utilization, and a `behavior` gets both
+/// rules filled from upstream's (`GenerateHPAScaleUpRules`,
+/// `GenerateHPAScaleDownRules`: only unset fields; scale-down keeps no
+/// stabilization window, which the controller takes from its flag).
+fn horizontal_pod_autoscaler(hpa: &mut Obj) {
+    let spec = child(hpa, "spec");
+    default_ptr(spec, "minReplicas", json!(1));
+    if spec
+        .get("metrics")
+        .and_then(Value::as_array)
+        .is_none_or(Vec::is_empty)
+    {
+        spec.insert(
+            "metrics".into(),
+            json!([{"type": "Resource", "resource": {"name": "cpu",
+                "target": {"type": "Utilization", "averageUtilization": 80}}}]),
+        );
+    }
+    let Some(behavior) = obj(spec, "behavior") else {
+        return;
+    };
+    let up = json!({"stabilizationWindowSeconds": 0, "selectPolicy": "Max", "policies": [
+        {"type": "Pods", "value": 4, "periodSeconds": 15},
+        {"type": "Percent", "value": 100, "periodSeconds": 15}]});
+    let down = json!({"selectPolicy": "Max", "policies": [
+        {"type": "Percent", "value": 100, "periodSeconds": 15}]});
+    for (key, defaults) in [("scaleUp", up), ("scaleDown", down)] {
+        let rules = child(behavior, key);
+        if let Value::Object(d) = defaults {
+            for (k, v) in d {
+                default_ptr(rules, &k, v);
             }
         }
     }

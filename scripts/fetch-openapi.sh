@@ -17,6 +17,7 @@ V3=(
   apis__apiextensions.k8s.io__v1
   apis__apiregistration.k8s.io__v1
   apis__apps__v1
+  apis__autoscaling__v2
   apis__batch__v1
   apis__coordination.k8s.io__v1
   apis__discovery.k8s.io__v1

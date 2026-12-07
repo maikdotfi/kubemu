@@ -72,3 +72,12 @@ Feature: The reference app under faults
     Then the app eventually fails while the control service keeps answering
     And the app eventually serves the greeting again
     And the fault log shows "dns servfail" at point "dns" for "ref-db.default.svc.cluster.local A"
+
+  # ADR 0039: as on kind without metrics-server, an HPA keeps its target
+  # within its bounds and never scales on load.
+  Scenario: The control service is kept within its autoscaler's bounds
+    When the control service gets an autoscaler with 2 to 3 replicas
+    Then the control service eventually runs 2 ready replicas
+    When the control service is scaled to 5 replicas
+    Then the control service eventually runs 3 ready replicas
+    And the control service still answers

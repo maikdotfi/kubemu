@@ -34,6 +34,9 @@
 //!   provisions dir-backed `hostPath` volumes under the cluster's volume
 //!   root (ADR 0018).
 //!
+//! - [`hpa::HorizontalPodAutoscalerController`]: keeps HPA targets within
+//!   their bounds, without metrics (ADR 0039).
+//!
 //! - [`network::ServiceProxyController`]: the Service proxy's and cluster
 //!   DNS's plan, for a `Dataplane` (real pods only, ADR 0003).
 //!
@@ -51,6 +54,7 @@ pub mod disruption;
 pub mod endpoints;
 pub mod events;
 pub mod gc;
+pub mod hpa;
 pub mod ingress;
 pub mod job;
 pub mod kubelet;
@@ -313,6 +317,7 @@ pub fn standard_with(
         Box::new(disruption::DisruptionController::new(env.clone())),
         Box::new(rbac::ClusterRoleAggregationController),
         Box::new(apiservice::ApiServiceController::new(env.clone())),
+        Box::new(hpa::HorizontalPodAutoscalerController::new(env.clone())),
     ]
 }
 

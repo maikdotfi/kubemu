@@ -26,6 +26,8 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("apps/v1", "apps", "Deployment"),
     ("apps/v1", "apps", "ReplicaSet"),
     ("apps/v1", "apps", "StatefulSet"),
+    ("autoscaling/v2", "autoscaling", "HorizontalPodAutoscaler"),
+    ("autoscaling/v2", "autoscaling", "HorizontalPodAutoscaler"),
     ("batch/v1", "batch", "CronJob"),
     ("batch/v1", "batch", "Job"),
     ("discovery.k8s.io/v1", "discovery.k8s.io", "EndpointSlice"),
@@ -109,6 +111,84 @@ impl G<'_> {
             m.insert(k.into(), json!(v));
         }
         Value::Object(m)
+    }
+
+    /// A metric of an HPA and a status for it: the controller's empty one
+    /// when metrics are missing, or a current value.
+    fn hpa_metric(&mut self) -> (Value, Value) {
+        let q = |g: &mut Self| json!(g.pick(&["500m", "1", "100Mi"]));
+        let ty = self.pick(&[
+            "Resource",
+            "ContainerResource",
+            "Pods",
+            "Object",
+            "External",
+        ]);
+        let avg = self.chance(1, 2);
+        let (key, src, mut cur) = match ty {
+            "Resource" | "ContainerResource" => {
+                let key = if ty == "Resource" {
+                    "resource"
+                } else {
+                    "containerResource"
+                };
+                let name = self.pick(&["cpu", "memory"]);
+                let mut src = json!({"name": name});
+                let mut cur = json!({"name": name});
+                if ty == "ContainerResource" {
+                    src["container"] = json!("app");
+                    cur["container"] = json!("app");
+                }
+                if avg {
+                    src["target"] = json!({"type": "AverageValue", "averageValue": q(self)});
+                    cur["current"] = json!({"averageValue": q(self)});
+                } else {
+                    src["target"] = json!({"type": "Utilization"});
+                    if self.chance(3, 4) {
+                        src["target"]["averageUtilization"] = json!(self.pick(&[50, 80]));
+                    }
+                    cur["current"] = json!({"averageValue": q(self)});
+                    if self.chance(3, 4) {
+                        cur["current"]["averageUtilization"] = json!(self.pick(&[12, 95]));
+                    }
+                }
+                (key, src, cur)
+            }
+            "Pods" => (
+                "pods",
+                json!({"metric": {"name": "rps"}, "target": {"type": "AverageValue", "averageValue": q(self)}}),
+                json!({"metric": {"name": "rps"}, "current": {"averageValue": q(self)}}),
+            ),
+            _ => {
+                let key = if ty == "Object" { "object" } else { "external" };
+                let mut src = json!({"metric": {"name": "queue"}});
+                let mut cur = src.clone();
+                if avg {
+                    src["target"] = json!({"type": "AverageValue", "averageValue": q(self)});
+                    cur["current"] = json!({"averageValue": q(self)});
+                } else {
+                    src["target"] = json!({"type": "Value", "value": q(self)});
+                    cur["current"] = json!({"value": q(self)});
+                }
+                if ty == "Object" {
+                    let d = json!({"apiVersion": "v1", "kind": "Service", "name": "web"});
+                    src["describedObject"] = d.clone();
+                    cur["describedObject"] = d;
+                }
+                (key, src, cur)
+            }
+        };
+        if self.chance(1, 6)
+            && let Some(m) = cur["current"].as_object_mut()
+        {
+            m.clear();
+        }
+        let st = if self.chance(1, 3) {
+            json!({"type": ""})
+        } else {
+            json!({"type": ty, key: cur.take()})
+        };
+        (json!({"type": ty, key: src}), st)
     }
 
     fn selector(&mut self) -> Value {
@@ -558,6 +638,30 @@ impl G<'_> {
                 let sel = self.selector();
                 if !sel.is_null() {
                     spec.insert("podSelector".into(), sel);
+                }
+            }
+            "HorizontalPodAutoscaler" => {
+                spec.insert(
+                    "scaleTargetRef".into(),
+                    json!({"apiVersion": "apps/v1", "kind": "Deployment", "name": "web"}),
+                );
+                spec.insert("maxReplicas".into(), self.int());
+                self.maybe(&mut spec, "minReplicas", G::int);
+                self.maybe(&mut status, "currentReplicas", G::int);
+                let n = self.g.below(4);
+                let mut metrics = Vec::new();
+                let mut current = Vec::new();
+                for _ in 0..n {
+                    let (m, st) = self.hpa_metric();
+                    metrics.push(m);
+                    current.push(st);
+                }
+                if n > 0 || self.chance(1, 2) {
+                    spec.insert("metrics".into(), json!(metrics));
+                }
+                if self.chance(2, 3) {
+                    let k = self.g.below(n + 1) as usize;
+                    status.insert("currentMetrics".into(), json!(current[..k]));
                 }
             }
             "StorageClass" => {

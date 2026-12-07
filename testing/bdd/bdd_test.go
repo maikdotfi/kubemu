@@ -105,6 +105,10 @@ func initScenario(dir string) func(*godog.ScenarioContext) {
 		sc.Step(`^the app eventually fails while the control service keeps answering$`, w.failsWhileControlAnswers)
 		sc.Step(`^a client that retries reads the greeting (\d+) times$`, w.retryingClient)
 		sc.Step(`^the fault log shows "([^"]*)" at point "([^"]*)" for "([^"]*)"$`, w.logShows)
+		sc.Step(`^the control service gets an autoscaler with (\d+) to (\d+) replicas$`, w.autoscale)
+		sc.Step(`^the control service eventually runs (\d+) ready replicas$`, w.controlReady)
+		sc.Step(`^the control service is scaled to (\d+) replicas$`, w.scaleControl)
+		sc.Step(`^the control service still answers$`, w.controlAnswers)
 		sc.Step(`^replaying the fault log on a new fork of snapshot "([^"]*)" takes the same decisions and the app serves the greeting again$`, w.replay)
 	}
 }
@@ -325,4 +329,49 @@ func (w *world) replay(snapshot string) error {
 		}
 	}
 	return kubemuhelper.WaitFor(3*time.Minute, 250*time.Millisecond, func() error { return greets(c) })
+}
+
+// kubectl against this scenario's fork.
+func (w *world) kubectl(args ...string) (string, error) {
+	args = append([]string{"--kubeconfig", w.fork.Kubeconfig}, args...)
+	out, err := exec.Command(env("KUBECTL", "kubectl"), args...).CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("kubectl %s: %v: %s", strings.Join(args, " "), err, out)
+	}
+	return string(out), nil
+}
+
+func (w *world) autoscale(min, max int) error {
+	_, err := w.kubectl("autoscale", "deployment/control", fmt.Sprintf("--min=%d", min), fmt.Sprintf("--max=%d", max))
+	return err
+}
+
+func (w *world) scaleControl(n int) error {
+	_, err := w.kubectl("scale", "deployment/control", fmt.Sprintf("--replicas=%d", n))
+	return err
+}
+
+// The Deployment asks for exactly n replicas and n are ready.
+func (w *world) controlReady(n int) error {
+	want := fmt.Sprintf("%d/%d", n, n)
+	return kubemuhelper.WaitFor(2*time.Minute, 500*time.Millisecond, func() error {
+		out, err := w.kubectl("get", "deployment/control", "-o", "jsonpath={.spec.replicas}/{.status.readyReplicas}")
+		if err != nil {
+			return err
+		}
+		if out != want {
+			return fmt.Errorf("control: replicas/ready %s, want %s", out, want)
+		}
+		return nil
+	})
+}
+
+func (w *world) controlAnswers() error {
+	return kubemuhelper.WaitFor(30*time.Second, 250*time.Millisecond, func() error {
+		status, body, err := get(w.fork, "control.test", "/")
+		if err != nil || status != 200 || !strings.Contains(body, "control ok") {
+			return fmt.Errorf("control.test: %d %q %v", status, body, err)
+		}
+		return nil
+	})
 }

@@ -1,7 +1,7 @@
 
 2.0
 
-KubernetesunversionedB˚ô#Ó
+KubernetesunversionedBåæ$Ó
 /api/‰·
 coreget available API versions*getCoreAPIVersions2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJl
 Q
@@ -8022,7 +8022,442 @@ Jû
 õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†J&$
 "#/parameters/fieldManager-Qy4HdaTWJ‹
 Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J 
-#/parameters/pretty-tJGM1-ngÒ
+#/parameters/pretty-tJGM1-ngÉ
+/apis/autoscaling/ÏÈ
+autoscalingget information of a group*getAutoscalingAPIGroup2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJi
+N
+200G
+E
+OK?
+=
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.APIGroup
+
+401
+
+UnauthorizedRhttpsì
+/apis/autoscaling/v2/˘ˆ
+autoscaling_v2get available resources*getAutoscalingV2APIResources2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJp
+U
+200N
+L
+OKF
+D
+B#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.APIResourceList
+
+401
+
+UnauthorizedRhttpsﬂ
+-/apis/autoscaling/v2/horizontalpodautoscalers≠∆
+autoscaling_v25list or watch objects of kind HorizontalPodAutoscaler*8listAutoscalingV2HorizontalPodAutoscalerForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jq
+V
+200O
+M
+OKG
+E
+C#/definitions/io.k8s.api.autoscaling.v2.HorizontalPodAutoscalerList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jb
+x-kubernetes-group-version-kind?=group: autoscaling
+kind: HorizontalPodAutoscaler
+version: v2
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKÙ#
+D/apis/autoscaling/v2/namespaces/{namespace}/horizontalpodautoscalers´#Ç
+autoscaling_v25list or watch objects of kind HorizontalPodAutoscaler*2listAutoscalingV2NamespacedHorizontalPodAutoscaler2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*B-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JB" 
+#/parameters/continue-QfD61s0iB'%
+##/parameters/fieldSelector-xIcQKXFGB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCB
+#/parameters/watch-XNNPZGbKJq
+V
+200O
+M
+OKG
+E
+C#/definitions/io.k8s.api.autoscaling.v2.HorizontalPodAutoscalerList
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionlist
+jb
+x-kubernetes-group-version-kind?=group: autoscaling
+kind: HorizontalPodAutoscaler
+version: v2
+"ı
+autoscaling_v2 create a HorizontalPodAutoscaler*4createAutoscalingV2NamespacedHorizontalPodAutoscaler2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BU
+S
+Qbodybody *A
+?#/definitions/io.k8s.api.autoscaling.v2.HorizontalPodAutoscalerBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J†
+R
+200K
+I
+OKC
+A
+?#/definitions/io.k8s.api.autoscaling.v2.HorizontalPodAutoscaler
+W
+201P
+N
+CreatedC
+A
+?#/definitions/io.k8s.api.autoscaling.v2.HorizontalPodAutoscaler
+X
+202Q
+O
+AcceptedC
+A
+?#/definitions/io.k8s.api.autoscaling.v2.HorizontalPodAutoscaler
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpost
+jb
+x-kubernetes-group-version-kind?=group: autoscaling
+kind: HorizontalPodAutoscaler
+version: v2
+*‰
+
+autoscaling_v2,delete collection of HorizontalPodAutoscaler*>deleteAutoscalingV2CollectionNamespacedHorizontalPodAutoscaler2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQB" 
+#/parameters/continue-QfD61s0iBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B'%
+##/parameters/fieldSelector-xIcQKXFGB,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB'%
+##/parameters/labelSelector-5Zw57w4CB
+#/parameters/limit-1NfNmdNHB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOB)'
+%#/parameters/resourceVersion-5WAnf1kxB.,
+*#/parameters/resourceVersionMatch-t8XhRHeCB+)
+'#/parameters/sendInitialEvents-rLXlEK_kB'%
+##/parameters/shardSelector-Kgyki_3_B(&
+$#/parameters/timeoutSeconds-yvYezaOCJg
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj*
+x-kubernetes-actiondeletecollection
+jb
+x-kubernetes-group-version-kind?=group: autoscaling
+kind: HorizontalPodAutoscaler
+version: v2
+J#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ng∂-
+K/apis/autoscaling/v2/namespaces/{namespace}/horizontalpodautoscalers/{name}Ê,…
+autoscaling_v2*read the specified HorizontalPodAutoscaler*2readAutoscalingV2NamespacedHorizontalPodAutoscaler2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Jm
+R
+200K
+I
+OKC
+A
+?#/definitions/io.k8s.api.autoscaling.v2.HorizontalPodAutoscaler
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jb
+x-kubernetes-group-version-kind?=group: autoscaling
+kind: HorizontalPodAutoscaler
+version: v2
+®
+autoscaling_v2-replace the specified HorizontalPodAutoscaler*5replaceAutoscalingV2NamespacedHorizontalPodAutoscaler2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BU
+S
+Qbodybody *A
+?#/definitions/io.k8s.api.autoscaling.v2.HorizontalPodAutoscalerBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J∆
+R
+200K
+I
+OKC
+A
+?#/definitions/io.k8s.api.autoscaling.v2.HorizontalPodAutoscaler
+W
+201P
+N
+CreatedC
+A
+?#/definitions/io.k8s.api.autoscaling.v2.HorizontalPodAutoscaler
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jb
+x-kubernetes-group-version-kind?=group: autoscaling
+kind: HorizontalPodAutoscaler
+version: v2
+*ß
+autoscaling_v2 delete a HorizontalPodAutoscaler*4deleteAutoscalingV2NamespacedHorizontalPodAutoscaler2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*B
+#/parameters/body-2Y1dVQaQBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B,*
+(#/parameters/gracePeriodSeconds--K5HaBOSBJH
+F#/parameters/ignoreStoreReadErrorWithClusterBreakingPotential-QbNkfIqjB*(
+&#/parameters/orphanDependents-uRB25kX5B+)
+'#/parameters/propagationPolicy-6jk3prlOJª
+L
+200E
+C
+OK=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+R
+202K
+I
+Accepted=
+;
+9#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status
+
+401
+
+UnauthorizedRhttpsj 
+x-kubernetes-action	delete
+jb
+x-kubernetes-group-version-kind?=group: autoscaling
+kind: HorizontalPodAutoscaler
+version: v2
+Bµ
+autoscaling_v26partially update the specified HorizontalPodAutoscaler*3patchAutoscalingV2NamespacedHorizontalPodAutoscaler2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJ∆
+R
+200K
+I
+OKC
+A
+?#/definitions/io.k8s.api.autoscaling.v2.HorizontalPodAutoscaler
+W
+201P
+N
+CreatedC
+A
+?#/definitions/io.k8s.api.autoscaling.v2.HorizontalPodAutoscaler
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jb
+x-kubernetes-group-version-kind?=group: autoscaling
+kind: HorizontalPodAutoscaler
+version: v2
+JD
+B@">path#name of the HorizontalPodAutoscaler"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ng√%
+R/apis/autoscaling/v2/namespaces/{namespace}/horizontalpodautoscalers/{name}/statusÏ$Ÿ
+autoscaling_v24read status of the specified HorizontalPodAutoscaler*8readAutoscalingV2NamespacedHorizontalPodAutoscalerStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*Jm
+R
+200K
+I
+OKC
+A
+?#/definitions/io.k8s.api.autoscaling.v2.HorizontalPodAutoscaler
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionget
+jb
+x-kubernetes-group-version-kind?=group: autoscaling
+kind: HorizontalPodAutoscaler
+version: v2
+∏
+autoscaling_v27replace status of the specified HorizontalPodAutoscaler*;replaceAutoscalingV2NamespacedHorizontalPodAutoscalerStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:*/*BU
+S
+Qbodybody *A
+?#/definitions/io.k8s.api.autoscaling.v2.HorizontalPodAutoscalerBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-Qy4HdaTWB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†J∆
+R
+200K
+I
+OKC
+A
+?#/definitions/io.k8s.api.autoscaling.v2.HorizontalPodAutoscaler
+W
+201P
+N
+CreatedC
+A
+?#/definitions/io.k8s.api.autoscaling.v2.HorizontalPodAutoscaler
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionput
+jb
+x-kubernetes-group-version-kind?=group: autoscaling
+kind: HorizontalPodAutoscaler
+version: v2
+B≈
+autoscaling_v2@partially update status of the specified HorizontalPodAutoscaler*9patchAutoscalingV2NamespacedHorizontalPodAutoscalerStatus2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json-patch+json:application/merge-patch+json:&application/strategic-merge-patch+json:application/apply-patch+yaml:application/apply-patch+cborB
+#/parameters/body-78PwaGsrBû
+õòïquery¯When present, indicates that modifications should not be persisted. An invalid or unrecognized dryRun directive will result in an error response and no further processing of the request. Valid values are: - All: all dry run stages will be processed"dryRun2string†B&$
+"#/parameters/fieldManager-7c6nTn1TB‹
+Ÿ÷”query≠fieldValidation instructs the server on how to handle objects in the request (POST/PUT/PATCH) containing unknown or duplicate fields. Valid values are: - Ignore: This will ignore any unknown fields that are silently dropped from the object, and will ignore all but the last duplicate field that the decoder encounters. This is the default behavior prior to v1.23. - Warn: This will send a warning via the standard warning response header for each unknown field that is dropped from the object, and for each duplicate field that is encountered. The request will still succeed if there are no other errors, and will only persist the last of any duplicate fields. This is the default in v1.23+ - Strict: This will fail the request with a BadRequest error if any unknown fields would be dropped from the object, or if any duplicate fields are present. The error returned from the server will contain all unknown and duplicate fields encountered."fieldValidation2string†B
+#/parameters/force-tOGGb0YiJ∆
+R
+200K
+I
+OKC
+A
+?#/definitions/io.k8s.api.autoscaling.v2.HorizontalPodAutoscaler
+W
+201P
+N
+CreatedC
+A
+?#/definitions/io.k8s.api.autoscaling.v2.HorizontalPodAutoscaler
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionpatch
+jb
+x-kubernetes-group-version-kind?=group: autoscaling
+kind: HorizontalPodAutoscaler
+version: v2
+JD
+B@">path#name of the HorizontalPodAutoscaler"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ng∏	
+3/apis/autoscaling/v2/watch/horizontalpodautoscalersÄ	ô
+autoscaling_v2Éwatch individual changes to a list of HorizontalPodAutoscaler. deprecated: use the 'watch' parameter with a list operation instead.*=watchAutoscalingV2HorizontalPodAutoscalerListForAllNamespaces2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jb
+x-kubernetes-group-version-kind?=group: autoscaling
+kind: HorizontalPodAutoscaler
+version: v2
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKÓ	
+J/apis/autoscaling/v2/watch/namespaces/{namespace}/horizontalpodautoscalersü	ì
+autoscaling_v2Éwatch individual changes to a list of HorizontalPodAutoscaler. deprecated: use the 'watch' parameter with a list operation instead.*7watchAutoscalingV2NamespacedHorizontalPodAutoscalerList2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj#
+x-kubernetes-action
+watchlist
+jb
+x-kubernetes-group-version-kind?=group: autoscaling
+kind: HorizontalPodAutoscaler
+version: v2
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKÓ
+
+Q/apis/autoscaling/v2/watch/namespaces/{namespace}/horizontalpodautoscalers/{name}ò
+∆
+autoscaling_v2æwatch changes to an object of kind HorizontalPodAutoscaler. deprecated: use the 'watch' parameter with a list operation instead, filtered to a single item with the 'fieldSelector' parameter.*3watchAutoscalingV2NamespacedHorizontalPodAutoscaler2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor2application/json;stream=watch20application/vnd.kubernetes.protobuf;stream=watch2application/cbor-seq:*/*Jk
+P
+200I
+G
+OKA
+?
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.WatchEvent
+
+401
+
+UnauthorizedRhttpsj
+x-kubernetes-actionwatch
+jb
+x-kubernetes-group-version-kind?=group: autoscaling
+kind: HorizontalPodAutoscaler
+version: v2
+J-+
+)#/parameters/allowWatchBookmarks-HC2hJt-JJ" 
+#/parameters/continue-QfD61s0iJ'%
+##/parameters/fieldSelector-xIcQKXFGJ'%
+##/parameters/labelSelector-5Zw57w4CJ
+#/parameters/limit-1NfNmdNHJD
+B@">path#name of the HorizontalPodAutoscaler"name*stringòJ#!
+#/parameters/namespace-vgWSWtn3J 
+#/parameters/pretty-tJGM1-ngJ)'
+%#/parameters/resourceVersion-5WAnf1kxJ.,
+*#/parameters/resourceVersionMatch-t8XhRHeCJ+)
+'#/parameters/sendInitialEvents-rLXlEK_kJ'%
+##/parameters/shardSelector-Kgyki_3_J(&
+$#/parameters/timeoutSeconds-yvYezaOCJ
+#/parameters/watch-XNNPZGbKÒ
 /apis/batch/‡›
 batchget information of a group*getBatchAPIGroup2application/json2application/yaml2#application/vnd.kubernetes.protobuf2application/cbor:application/json:application/yaml:#application/vnd.kubernetes.protobuf:application/cborJi
 N
@@ -12567,7 +13002,7 @@ J-+
 '#/parameters/sendInitialEvents-rLXlEK_kJ'%
 ##/parameters/shardSelector-Kgyki_3_J(&
 $#/parameters/timeoutSeconds-yvYezaOCJ
-#/parameters/watch-XNNPZGbKJˆ¨%
+#/parameters/watch-XNNPZGbKJ∑Í&
 ò
 2io.k8s.api.admissionregistration.v1.MatchCondition·"dMatchCondition represents a condition which must by fulfilled for a request to be sent to a webhook.önameö
 expression≤
@@ -14136,6 +14571,373 @@ j
 integer
 Ò
 selector‰"÷selector is the label query over pods that should match the replicas count. This is same as the label selector but in the string format to avoid introspection by clients. The string will be in the same format as the query-param syntax. More info about label selectors: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/≤
+string
+ﬂ
+7io.k8s.api.autoscaling.v2.ContainerResourceMetricSource£"”ContainerResourceMetricSource indicates how to scale on a resource metric known to Kubernetes, as specified in requests and limits, describing each pod in the current scale target (e.g. CPU or memory).  The values will be averaged together before being compared to the target.  Such metrics are built in to Kubernetes, and have special scaling options on top of those available to normal per-pod metrics using the "pods" source.  Only one "target" type should be set.önameötargetö	container≤
+object ¢
+b
+	containerU"Hcontainer is the name of the container in the pods of the scaling target≤
+string
+B
+name:"-name is the name of the resource in question.≤
+string
+x
+targetn
+4#/definitions/io.k8s.api.autoscaling.v2.MetricTarget"6target specifies the target value for the given metric
+ê
+7io.k8s.api.autoscaling.v2.ContainerResourceMetricStatus‘"¸ContainerResourceMetricStatus indicates the current value of a resource metric known to Kubernetes, as specified in requests and limits, describing a single container in each pod in the current scale target (e.g. CPU or memory).  Such metrics are built in to Kubernetes, and have special scaling options on top of those available to normal per-pod metrics using the "pods" source.önameöcurrentö	container≤
+object ©
+b
+	containerU"Hcontainer is the name of the container in the pods of the scaling target≤
+string
+
+currentt
+9#/definitions/io.k8s.api.autoscaling.v2.MetricValueStatus"7current contains the current value for the given metric
+B
+name:"-name is the name of the resource in question.≤
+string
+ø
+5io.k8s.api.autoscaling.v2.CrossVersionObjectReferenceÖ"bCrossVersionObjectReference contains enough information to let you identify the referred resource.ökindöname≤
+object Ñ
+H
+
+apiVersion:"-apiVersion is the API version of the referent≤
+string
+£
+kindö"åkind is the kind of the referent; More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+ë
+nameà"{name is the name of the referent; More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names≤
+string
+°
+.io.k8s.api.autoscaling.v2.ExternalMetricSourceÓ"–ExternalMetricSource indicates how to scale on a metric not associated with any Kubernetes object (for example length of queue in cloud messaging service, or QPS from loadbalancer running outside of cluster).ömetricötarget≤
+object ˙
+~
+metrict
+8#/definitions/io.k8s.api.autoscaling.v2.MetricIdentifier"8metric identifies the target metric by name and selector
+x
+targetn
+4#/definitions/io.k8s.api.autoscaling.v2.MetricTarget"6target specifies the target value for the given metric
+∆
+.io.k8s.api.autoscaling.v2.ExternalMetricStatusì"nExternalMetricStatus indicates the current value of a global metric not associated with any Kubernetes object.ömetricöcurrent≤
+object Å
+
+currentt
+9#/definitions/io.k8s.api.autoscaling.v2.MetricValueStatus"7current contains the current value for the given metric
+~
+metrict
+8#/definitions/io.k8s.api.autoscaling.v2.MetricIdentifier"8metric identifies the target metric by name and selector
+»
+*io.k8s.api.autoscaling.v2.HPAScalingPolicyô"WHPAScalingPolicy is a single policy which must hold true for a specified past interval.ötypeövalueöperiodSeconds≤
+object í
+ 
+periodSeconds∏int32"¢periodSeconds specifies the window of time for which the policy should hold true. PeriodSeconds must be greater than zero and less than or equal to 1800 (30 min).≤	
+integer
+@
+type8"+type is used to specify the scaling policy.≤
+string
+Ä
+valuewint32"bvalue contains the amount of change which is permitted by the policy. It must be greater than zero≤	
+integer
+ÿ
+)io.k8s.api.autoscaling.v2.HPAScalingRules™"»HPAScalingRules configures the scaling behavior for one direction via scaling Policy Rules and a configurable metric tolerance.
+
+Scaling Policy Rules are applied after calculating DesiredReplicas from metrics for the HPA. They can limit the scaling velocity by specifying scaling policies. They can prevent flapping by specifying the stabilization window, so that the number of replicas is not set instantly, instead, the safest value from the stabilization window is chosen.
+
+The tolerance is applied to the metric values and prevents scaling too eagerly for small metric variations.≤
+object –
+ò
+policiesã"ôpolicies is a list of potential scaling polices which can be used during scaling. If not set, use the default values: - For scale up: allow doubling the number of pods, or an absolute change of 4 pods in a 15s window. - For scale down: allow all pods to be removed in a 15s window.≤
+array∫<
+:
+8#/definitions/io.k8s.api.autoscaling.v2.HPAScalingPolicy˙#
+x-kubernetes-list-type	atomic
+
+Ñ
+selectPolicyt"gselectPolicy is used to specify which policy should be used. If not set, the default value Max is used.≤
+string
+Ã
+stabilizationWindowSeconds≠int32"óstabilizationWindowSeconds is the number of seconds for which past recommendations should be considered while scaling up or scaling down. StabilizationWindowSeconds must be greater than or equal to zero and less than or equal to 3600 (one hour). If not set, use the default values: - For scale up: 0 (i.e. no stabilization is done). - For scale down: 300 (i.e. the stabilization window is 300 seconds long).≤	
+integer
+‹
+	toleranceŒ
+;#/definitions/io.k8s.apimachinery.pkg.api.resource.Quantity"étolerance is the tolerance on the ratio between the current and desired metric value under which no updates are made to the desired number of replicas (e.g. 0.01 for 1%). Must be greater than or equal to zero. If not set, the default cluster-wide tolerance is applied (by default 10%).
+
+For example, if autoscaling is configured with a memory consumption target of 100Mi, and scale-down and scale-up tolerances of 5% and 1% respectively, scaling will be triggered when the actual consumption falls below 95Mi or exceeds 101Mi.
+¯
+1io.k8s.api.autoscaling.v2.HorizontalPodAutoscaler¬"ŒHorizontalPodAutoscaler is the configuration for a horizontal pod autoscaler, which automatically manages the replica count of any resource implementing the scale subresource based on the metrics specified.öspec≤
+object 	
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+‡
+metadata”
+=#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"ëmetadata is the standard object metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
+ˇ
+specˆ
+C#/definitions/io.k8s.api.autoscaling.v2.HorizontalPodAutoscalerSpec"Æspec is the specification for the behaviour of the autoscaler. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status.
+ã
+statusÄ
+E#/definitions/io.k8s.api.autoscaling.v2.HorizontalPodAutoscalerStatus"7status is the current information about the autoscaler.˙h
+x-kubernetes-group-version-kindEC- group: autoscaling
+  kind: HorizontalPodAutoscaler
+  version: v2
+
+≤
+9io.k8s.api.autoscaling.v2.HorizontalPodAutoscalerBehaviorÙ"ôHorizontalPodAutoscalerBehavior configures the scaling behavior of the target in both Up and Down directions (scaleUp and scaleDown fields respectively).≤
+object …
+´
+	scaleDownù
+7#/definitions/io.k8s.api.autoscaling.v2.HPAScalingRules"·scaleDown is scaling policy for scaling Down. If not set, the default value is to allow to scale down to minReplicas pods, with a 300 second stabilization window (i.e., the highest recommendation for the last 300sec is used).
+ò
+scaleUpå
+7#/definitions/io.k8s.api.autoscaling.v2.HPAScalingRules"–scaleUp is scaling policy for scaling Up. If not set, the default value is the higher of:
+  * increase no more than 4 pods per 60 seconds
+  * double the number of pods per 60 seconds
+No stabilization is used.
+â
+:io.k8s.api.autoscaling.v2.HorizontalPodAutoscalerCondition "eHorizontalPodAutoscalerCondition describes the state of a HorizontalPodAutoscaler at a certain point.ötypeöstatus≤
+object ƒ
+´
+lastTransitionTimeî
+7#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Time"YlastTransitionTime is the last time the condition transitioned from one status to another
+g
+message\"Omessage is a human-readable explanation containing details about the transition≤
+string
+»
+observedGeneration±int64"õobservedGeneration represents the .metadata.generation that the condition was set based upon. For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date with respect to the current state of the instance.≤	
+integer
+P
+reasonF"9reason is the reason for the condition's last transition.≤
+string
+S
+statusI"<status is the status of the condition (True, False, Unknown)≤
+string
+9
+type1"$type describes the current condition≤
+string
+î	
+5io.k8s.api.autoscaling.v2.HorizontalPodAutoscalerList⁄"KHorizontalPodAutoscalerList is a list of horizontal pod autoscaler objects.öitems≤
+object á
+æ
+
+apiVersionØ"°APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources≤
+string
+ì
+itemsâ"7items is the list of horizontal pod autoscaler objects.≤
+array∫C
+A
+?#/definitions/io.k8s.api.autoscaling.v2.HorizontalPodAutoscaler
+π
+kind∞"¢Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds≤
+string
+r
+metadataf
+;#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"'metadata is the standard list metadata.˙l
+x-kubernetes-group-version-kindIG- group: autoscaling
+  kind: HorizontalPodAutoscalerList
+  version: v2
+
+ø
+5io.k8s.api.autoscaling.v2.HorizontalPodAutoscalerSpecÖ"_HorizontalPodAutoscalerSpec describes the desired functionality of the HorizontalPodAutoscaler.öscaleTargetRefömaxReplicas≤
+object ˆ
+©
+behaviorú
+G#/definitions/io.k8s.api.autoscaling.v2.HorizontalPodAutoscalerBehavior"–behavior configures the scaling behavior of the target in both Up and Down directions (scaleUp and scaleDown fields respectively). If not set, the default HPAScalingRules for scale up and scale down are used.
+©
+maxReplicasôint32"ÉmaxReplicas is the upper limit for the number of replicas to which the autoscaler can scale up. It cannot be less that minReplicas.≤	
+integer
+¢
+metricsñ"™metrics contains the specifications for which to use to calculate the desired replica count (the maximum replica count across all metrics will be used).  The desired replica count is calculated multiplying the ratio between the target value and the current value by the current number of pods.  Ergo, metrics used must decrease as the pod count is increased, and vice-versa.  See the individual metric source types for more information about how each type of metric must respond. If not set, the default metric will be set to 80% average CPU utilization.≤
+array∫6
+4
+2#/definitions/io.k8s.api.autoscaling.v2.MetricSpec˙#
+x-kubernetes-list-type	atomic
+
+Ú
+minReplicas‚int32"ÃminReplicas is the lower limit for the number of replicas to which the autoscaler can scale down.  It defaults to 1 pod.  minReplicas is allowed to be 0 if the alpha feature gate HPAScaleToZero is enabled and at least one Object or External metric is configured.  Scaling is active as long as at least one metric value is available.≤	
+integer
+Å
+scaleTargetRefÓ
+C#/definitions/io.k8s.api.autoscaling.v2.CrossVersionObjectReference"¶scaleTargetRef points to the target resource to scale, and is used to the pods for which metrics should be collected, as well as to actually change the replica count.
+”
+7io.k8s.api.autoscaling.v2.HorizontalPodAutoscalerStatusó"ZHorizontalPodAutoscalerStatus describes the current status of a horizontal pod autoscaler.ödesiredReplicas≤
+object ö
+
+ò
+
+conditionsâ"åconditions is the set of conditions required for this autoscaler to scale its target, and indicates whether or not those conditions are met.≤
+array∫L
+J
+H#/definitions/io.k8s.api.autoscaling.v2.HorizontalPodAutoscalerCondition˙'
+x-kubernetes-list-map-keys	- type
+˙ 
+x-kubernetes-list-typemap
+˙'
+x-kubernetes-patch-merge-keytype
+˙'
+x-kubernetes-patch-strategymerge
+
+Õ
+currentMetrics∫"McurrentMetrics is the last read state of the metrics used by this autoscaler.≤
+array∫8
+6
+4#/definitions/io.k8s.api.autoscaling.v2.MetricStatus˙#
+x-kubernetes-list-type	atomic
+
+ö
+currentReplicasÜint32"qcurrentReplicas is current number of replicas of pods managed by this autoscaler, as last seen by the autoscaler.≤	
+integer
+§
+desiredReplicasêint32"{desiredReplicas is the desired number of replicas of pods managed by this autoscaler, as last calculated by the autoscaler.≤	
+integer
+Ó
+lastScaleTime‹
+7#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Time"†lastScaleTime is the last time the HorizontalPodAutoscaler scaled the number of pods, used by the autoscaler to control how often the number of pods is changed.
+x
+observedGenerationbint64"MobservedGeneration is the most recent generation observed by this autoscaler.≤	
+integer
+®
+*io.k8s.api.autoscaling.v2.MetricIdentifier˘"FMetricIdentifier defines the name and optionally selector for a metricöname≤
+object õ
+9
+name1"$name is the name of the given metric≤
+string
+›
+selector–
+@#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.LabelSelector"ãselector is the string-encoded form of a standard kubernetes label selector for the given metric When set, it is passed as an additional parameter to the metrics server for more specific metrics scoping. When unset, just the metricName will be used to gather metrics.
+£
+$io.k8s.api.autoscaling.v2.MetricSpec˙"|MetricSpec specifies how to scale based on a single metric (only `type` and one other matching field should be set at once).ötype≤
+object Ê
+≈
+containerResourceØ
+E#/definitions/io.k8s.api.autoscaling.v2.ContainerResourceMetricSource"ÂcontainerResource refers to a resource metric (such as those specified in requests and limits) known to Kubernetes describing a single container in each pod of the current scale target (e.g. CPU or memory). Such metrics are built in to Kubernetes, and have special scaling options on top of those available to normal per-pod metrics using the "pods" source.
+Ô
+external‚
+<#/definitions/io.k8s.api.autoscaling.v2.ExternalMetricSource"°external refers to a global metric that is not associated with any Kubernetes object. It allows autoscaling based on information coming from components running outside of cluster (for example length of queue in cloud messaging service, or QPS from loadbalancer running outside of cluster).
+Ω
+object≤
+:#/definitions/io.k8s.api.autoscaling.v2.ObjectMetricSource"tobject refers to a metric describing a single kubernetes object (for example, hits-per-second on an Ingress object).
+ê
+podsá
+8#/definitions/io.k8s.api.autoscaling.v2.PodsMetricSource" pods refers to a metric describing each pod in the current scale target (for example, transactions-processed-per-second).  The values will be averaged together before being compared to the target value.
+î
+resourceá
+<#/definitions/io.k8s.api.autoscaling.v2.ResourceMetricSource"∆resource refers to a resource metric (such as those specified in requests and limits) known to Kubernetes describing each pod in the current scale target (e.g. CPU or memory). Such metrics are built in to Kubernetes, and have special scaling options on top of those available to normal per-pod metrics using the "pods" source.
+ø
+type∂"®type is the type of metric source.  It should be one of "ContainerResource", "External", "Object", "Pods" or "Resource", each mapping to a matching field in the object.≤
+string
+È
+&io.k8s.api.autoscaling.v2.MetricStatusæ">MetricStatus describes the last-read state of a single metric.ötype≤
+object Ë
+≈
+containerResourceØ
+E#/definitions/io.k8s.api.autoscaling.v2.ContainerResourceMetricStatus"ÂcontainerResource refers to a resource metric (such as those specified in requests and limits) known to Kubernetes describing a single container in each pod in the current scale target (e.g. CPU or memory). Such metrics are built in to Kubernetes, and have special scaling options on top of those available to normal per-pod metrics using the "pods" source.
+Ô
+external‚
+<#/definitions/io.k8s.api.autoscaling.v2.ExternalMetricStatus"°external refers to a global metric that is not associated with any Kubernetes object. It allows autoscaling based on information coming from components running outside of cluster (for example length of queue in cloud messaging service, or QPS from loadbalancer running outside of cluster).
+Ω
+object≤
+:#/definitions/io.k8s.api.autoscaling.v2.ObjectMetricStatus"tobject refers to a metric describing a single kubernetes object (for example, hits-per-second on an Ingress object).
+ê
+podsá
+8#/definitions/io.k8s.api.autoscaling.v2.PodsMetricStatus" pods refers to a metric describing each pod in the current scale target (for example, transactions-processed-per-second).  The values will be averaged together before being compared to the target value.
+î
+resourceá
+<#/definitions/io.k8s.api.autoscaling.v2.ResourceMetricStatus"∆resource refers to a resource metric (such as those specified in requests and limits) known to Kubernetes describing each pod in the current scale target (e.g. CPU or memory). Such metrics are built in to Kubernetes, and have special scaling options on top of those available to normal per-pod metrics using the "pods" source.
+¡
+type∏"™type is the type of metric source.  It will be one of "ContainerResource", "External", "Object", "Pods" or "Resource", each corresponds to a matching field in the object.≤
+string
+·
+&io.k8s.api.autoscaling.v2.MetricTarget∂"aMetricTarget defines the target value, average value, or average utilization of a specific metricötype≤
+object Ω
+ô
+averageUtilizationÇint32"ÏaverageUtilization is the target value of the average of the resource metric across all relevant pods, represented as a percentage of the requested value of the resource for the pods. Currently only valid for Resource metric source type≤	
+integer
+∂
+averageValue•
+;#/definitions/io.k8s.apimachinery.pkg.api.resource.Quantity"faverageValue is the target value of the average of the metric across all relevant pods (as a quantity)
+c
+type["Ntype represents whether the metric type is Utilization, Value, or AverageValue≤
+string
+Ä
+valuew
+;#/definitions/io.k8s.apimachinery.pkg.api.resource.Quantity"8value is the target value of the metric (as a quantity).
+ù
++io.k8s.api.autoscaling.v2.MetricValueStatusÌ"6MetricValueStatus holds the current value for a metric≤
+object ¶
+Â
+averageUtilizationŒint32"∏averageUtilization is the current value of the average of the resource metric across all relevant pods, represented as a percentage of the requested value of the resource for the pods.≤	
+integer
+∑
+averageValue¶
+;#/definitions/io.k8s.apimachinery.pkg.api.resource.Quantity"gaverageValue is the current value of the average of the metric across all relevant pods (as a quantity)
+Å
+valuex
+;#/definitions/io.k8s.apimachinery.pkg.api.resource.Quantity"9value is the current value of the metric (as a quantity).
+õ
+,io.k8s.api.autoscaling.v2.ObjectMetricSourceÍ"âObjectMetricSource indicates how to scale on a metric describing a kubernetes object (for example, hits-per-second on an Ingress object).ödescribedObjectötargetömetric≤
+object ´
+Æ
+describedObjectö
+C#/definitions/io.k8s.api.autoscaling.v2.CrossVersionObjectReference"SdescribedObject specifies the descriptions of a object,such as kind,name apiVersion
+~
+metrict
+8#/definitions/io.k8s.api.autoscaling.v2.MetricIdentifier"8metric identifies the target metric by name and selector
+x
+targetn
+4#/definitions/io.k8s.api.autoscaling.v2.MetricTarget"6target specifies the target value for the given metric
+®
+,io.k8s.api.autoscaling.v2.ObjectMetricStatus˜"éObjectMetricStatus indicates the current value of a metric describing a kubernetes object (for example, hits-per-second on an Ingress object).ömetricöcurrentödescribedObject≤
+object ≤
+
+currentt
+9#/definitions/io.k8s.api.autoscaling.v2.MetricValueStatus"7current contains the current value for the given metric
+Æ
+describedObjectö
+C#/definitions/io.k8s.api.autoscaling.v2.CrossVersionObjectReference"SdescribedObject specifies the descriptions of a object,such as kind,name apiVersion
+~
+metrict
+8#/definitions/io.k8s.api.autoscaling.v2.MetricIdentifier"8metric identifies the target metric by name and selector
+≤
+*io.k8s.api.autoscaling.v2.PodsMetricSourceÉ"ÂPodsMetricSource indicates how to scale on a metric describing each pod in the current scale target (for example, transactions-processed-per-second). The values will be averaged together before being compared to the target value.ömetricötarget≤
+object ˙
+~
+metrict
+8#/definitions/io.k8s.api.autoscaling.v2.MetricIdentifier"8metric identifies the target metric by name and selector
+x
+targetn
+4#/definitions/io.k8s.api.autoscaling.v2.MetricTarget"6target specifies the target value for the given metric
+Ô
+*io.k8s.api.autoscaling.v2.PodsMetricStatus¿"öPodsMetricStatus indicates the current value of a metric describing each pod in the current scale target (for example, transactions-processed-per-second).ömetricöcurrent≤
+object Å
+
+currentt
+9#/definitions/io.k8s.api.autoscaling.v2.MetricValueStatus"7current contains the current value for the given metric
+~
+metrict
+8#/definitions/io.k8s.api.autoscaling.v2.MetricIdentifier"8metric identifies the target metric by name and selector
+›
+.io.k8s.api.autoscaling.v2.ResourceMetricSource™" ResourceMetricSource indicates how to scale on a resource metric known to Kubernetes, as specified in requests and limits, describing each pod in the current scale target (e.g. CPU or memory).  The values will be averaged together before being compared to the target.  Such metrics are built in to Kubernetes, and have special scaling options on top of those available to normal per-pod metrics using the "pods" source.  Only one "target" type should be set.önameötarget≤
+object æ
+B
+name:"-name is the name of the resource in question.≤
+string
+x
+targetn
+4#/definitions/io.k8s.api.autoscaling.v2.MetricTarget"6target specifies the target value for the given metric
+¯
+.io.k8s.api.autoscaling.v2.ResourceMetricStatus≈"›ResourceMetricStatus indicates the current value of a resource metric known to Kubernetes, as specified in requests and limits, describing each pod in the current scale target (e.g. CPU or memory).  Such metrics are built in to Kubernetes, and have special scaling options on top of those available to normal per-pod metrics using the "pods" source.önameöcurrent≤
+object ≈
+
+currentt
+9#/definitions/io.k8s.api.autoscaling.v2.MetricValueStatus"7current contains the current value for the given metric
+B
+name:"-name is the name of the resource in question.≤
 string
 ‡
 io.k8s.api.batch.v1.CronJob¿":CronJob represents the configuration of a single cron job.öspec≤

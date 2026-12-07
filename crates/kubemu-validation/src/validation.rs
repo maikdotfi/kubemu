@@ -12,7 +12,8 @@
 //! cluster IPs and IP families (on create, and that they do not change).
 //! For the `apps/v1` and `batch/v1` kinds, see `workloads`; for claims,
 //! volumes and storage classes, `storage`; for Ingresses,
-//! IngressClasses and NetworkPolicies, `networking`.
+//! IngressClasses and NetworkPolicies, `networking`; for
+//! HorizontalPodAutoscalers, `autoscaling`.
 //! Everything else is listed in [`UNPORTED`] and accepted unchecked.
 
 use std::collections::BTreeSet;
@@ -184,6 +185,7 @@ fn validate_with(
             crate::storage::validate(kind, obj, old, &mut c)
         }
         ("networking.k8s.io", kind) => crate::networking::validate(kind, obj, old, &mut c),
+        ("autoscaling", _) => crate::autoscaling::validate(obj, old, status, &mut c),
         ("admissionregistration.k8s.io", kind) => {
             crate::admission::validate(kind == "MutatingWebhookConfiguration", obj, old, &mut c)
         }

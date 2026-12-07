@@ -163,6 +163,20 @@
       "baseline": {"type": "assertions", "ref": "expected values from upstream behaviour; the rollback is also in deployment-rollback"}
     },
     {
+      "id": "hpa-bounds",
+      "title": "kubectl autoscale: an autoscaling/v2 HPA raises its Deployment to minReplicas and reports its missing metrics, as on kind without metrics-server",
+      "kinds": ["HorizontalPodAutoscaler", "Deployment"],
+      "verbs": ["create", "get", "watch", "delete"],
+      "subresources": ["deployments/scale", "horizontalpodautoscalers/status"],
+      "executor": "sim",
+      "requires": [],
+      "support": "partial",
+      "notes": "Bounds only: no metrics APIs, so no load-driven scaling; autoscaling/v1 not served (ADR 0039)",
+      "test": "scripts/kubectl-smoke.sh",
+      "run": "mise run smoke",
+      "baseline": {"type": "go-oracle", "ref": "mise run fuzz -- --op autoscaling (defaulting and validation); controller behaviour from v1.37.3 reconcileAutoscaler"}
+    },
+    {
       "id": "job-completion",
       "title": "A Job gets its generated labels and completes; kubectl get all",
       "kinds": ["Job", "Pod", "Deployment"],

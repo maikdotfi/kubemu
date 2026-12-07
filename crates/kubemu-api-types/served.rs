@@ -271,6 +271,16 @@ pub const SERVED: &[Served] = &[
         &["sts"],
         &["scale", "status"],
     ),
+    // ADR 0039: v2 only; the controller keeps targets within their bounds.
+    Served {
+        group: "autoscaling",
+        version: "v2",
+        kind: "HorizontalPodAutoscaler",
+        plural: "horizontalpodautoscalers",
+        short_names: &["hpa"],
+        categories: &["all"],
+        subresources: &["status"],
+    },
     batch("CronJob", "cronjobs", &["cj"]),
     batch("Job", "jobs", &[]),
     Served {

@@ -44,6 +44,7 @@ import (
 	"k8s.io/kubernetes/pkg/registry/apps/deployment"
 	"k8s.io/kubernetes/pkg/registry/apps/replicaset"
 	"k8s.io/kubernetes/pkg/registry/apps/statefulset"
+	"k8s.io/kubernetes/pkg/registry/autoscaling/horizontalpodautoscaler"
 	"k8s.io/kubernetes/pkg/registry/batch/cronjob"
 	"k8s.io/kubernetes/pkg/registry/batch/job"
 	"k8s.io/kubernetes/pkg/registry/coordination/lease"
@@ -72,6 +73,7 @@ import (
 
 	_ "k8s.io/kubernetes/pkg/apis/admissionregistration/install"
 	_ "k8s.io/kubernetes/pkg/apis/apps/install"
+	_ "k8s.io/kubernetes/pkg/apis/autoscaling/install"
 	_ "k8s.io/kubernetes/pkg/apis/batch/install"
 	_ "k8s.io/kubernetes/pkg/apis/coordination/install"
 	_ "k8s.io/kubernetes/pkg/apis/core/install"
@@ -96,29 +98,30 @@ var strategies = map[string]struct {
 	plural string
 	s      strategy
 }{
-	"/ConfigMap":                      {"configmaps", configmap.Strategy},
-	"/Endpoints":                      {"endpoints", endpoint.Strategy},
-	"/Event":                          {"events", event.Strategy},
-	"/Namespace":                      {"namespaces", namespace.Strategy},
-	"/Node":                           {"nodes", node.Strategy},
-	"/PersistentVolume":               {"persistentvolumes", persistentvolume.Strategy},
-	"/PersistentVolumeClaim":          {"persistentvolumeclaims", persistentvolumeclaim.Strategy},
-	"/Pod":                            {"pods", pod.Strategy},
-	"/Secret":                         {"secrets", secret.Strategy},
-	"/Service":                        {"services", service.Strategy},
-	"/ServiceAccount":                 {"serviceaccounts", serviceaccount.Strategy},
-	"discovery.k8s.io/EndpointSlice":  {"endpointslices", endpointslice.Strategy},
-	"apps/ControllerRevision":         {"controllerrevisions", controllerrevision.Strategy},
-	"apps/DaemonSet":                  {"daemonsets", daemonset.Strategy},
-	"apps/Deployment":                 {"deployments", deployment.Strategy},
-	"apps/ReplicaSet":                 {"replicasets", replicaset.Strategy},
-	"apps/StatefulSet":                {"statefulsets", statefulset.Strategy},
-	"batch/CronJob":                   {"cronjobs", cronjob.Strategy},
-	"batch/Job":                       {"jobs", job.Strategy},
-	"networking.k8s.io/Ingress":       {"ingresses", ingress.Strategy},
-	"networking.k8s.io/IngressClass":  {"ingressclasses", ingressclass.Strategy},
-	"networking.k8s.io/NetworkPolicy": {"networkpolicies", networkpolicy.Strategy},
-	"storage.k8s.io/StorageClass":     {"storageclasses", storageclass.Strategy},
+	"/ConfigMap":                          {"configmaps", configmap.Strategy},
+	"/Endpoints":                          {"endpoints", endpoint.Strategy},
+	"/Event":                              {"events", event.Strategy},
+	"/Namespace":                          {"namespaces", namespace.Strategy},
+	"/Node":                               {"nodes", node.Strategy},
+	"/PersistentVolume":                   {"persistentvolumes", persistentvolume.Strategy},
+	"/PersistentVolumeClaim":              {"persistentvolumeclaims", persistentvolumeclaim.Strategy},
+	"/Pod":                                {"pods", pod.Strategy},
+	"/Secret":                             {"secrets", secret.Strategy},
+	"/Service":                            {"services", service.Strategy},
+	"/ServiceAccount":                     {"serviceaccounts", serviceaccount.Strategy},
+	"discovery.k8s.io/EndpointSlice":      {"endpointslices", endpointslice.Strategy},
+	"apps/ControllerRevision":             {"controllerrevisions", controllerrevision.Strategy},
+	"apps/DaemonSet":                      {"daemonsets", daemonset.Strategy},
+	"apps/Deployment":                     {"deployments", deployment.Strategy},
+	"apps/ReplicaSet":                     {"replicasets", replicaset.Strategy},
+	"apps/StatefulSet":                    {"statefulsets", statefulset.Strategy},
+	"autoscaling/HorizontalPodAutoscaler": {"horizontalpodautoscalers", horizontalpodautoscaler.Strategy},
+	"batch/CronJob":                       {"cronjobs", cronjob.Strategy},
+	"batch/Job":                           {"jobs", job.Strategy},
+	"networking.k8s.io/Ingress":           {"ingresses", ingress.Strategy},
+	"networking.k8s.io/IngressClass":      {"ingressclasses", ingressclass.Strategy},
+	"networking.k8s.io/NetworkPolicy":     {"networkpolicies", networkpolicy.Strategy},
+	"storage.k8s.io/StorageClass":         {"storageclasses", storageclass.Strategy},
 	"admissionregistration.k8s.io/MutatingWebhookConfiguration":   {"mutatingwebhookconfigurations", mutatingwebhookconfiguration.Strategy},
 	"admissionregistration.k8s.io/ValidatingWebhookConfiguration": {"validatingwebhookconfigurations", validatingwebhookconfiguration.Strategy},
 	"coordination.k8s.io/Lease":                                   {"leases", lease.Strategy},
@@ -133,8 +136,9 @@ var strategies = map[string]struct {
 // statusStrategies are the `/status` update strategies of the kinds the
 // fuzz sends status updates of.
 var statusStrategies = map[string]rest.RESTUpdateStrategy{
-	"networking.k8s.io/Ingress":         ingress.StatusStrategy,
-	"apiregistration.k8s.io/APIService": apiservice.NewStatusStrategy(legacyscheme.Scheme),
+	"networking.k8s.io/Ingress":           ingress.StatusStrategy,
+	"autoscaling/HorizontalPodAutoscaler": horizontalpodautoscaler.StatusStrategy,
+	"apiregistration.k8s.io/APIService":   apiservice.NewStatusStrategy(legacyscheme.Scheme),
 }
 
 type quantityPayload struct {

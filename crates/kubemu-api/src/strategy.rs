@@ -57,6 +57,7 @@ pub fn tracks_generation(r: &ResourceDescriptor<'_>) -> bool {
     is(r, "", "pods")
         || is(r, "discovery.k8s.io", "endpointslices")
         || r.group == "networking.k8s.io"
+        || r.group == "autoscaling"
         || is(r, "policy", "poddisruptionbudgets")
         || is_workload(r)
 }
@@ -77,7 +78,8 @@ pub fn orphans_by_default(r: &ResourceDescriptor<'_>) -> bool {
 pub const DAEMONSET_TEMPLATE_GENERATION: &str = "deprecated.daemonset.template.generation";
 
 /// Whether an update bumps `metadata.generation`: the spec of a pod, a
-/// workload, an Ingress, an IngressClass or a PodDisruptionBudget changed (or a Deployment's annotations, which it copies to its
+/// workload, an Ingress, an IngressClass, a PodDisruptionBudget or an
+/// HorizontalPodAutoscaler changed (or a Deployment's annotations, which it copies to its
 /// ReplicaSets); an endpoint slice changed anywhere outside metadata, or
 /// in its labels.
 fn generation_changes(r: &ResourceDescriptor<'_>, new: &Value, old: &Value) -> bool {
@@ -89,6 +91,7 @@ fn generation_changes(r: &ResourceDescriptor<'_>, new: &Value, old: &Value) -> b
     if is(r, "", "pods")
         || is_workload(r)
         || r.group == "networking.k8s.io"
+        || r.group == "autoscaling"
         || is(r, "policy", "poddisruptionbudgets")
     {
         return new.get("spec") != old.get("spec");

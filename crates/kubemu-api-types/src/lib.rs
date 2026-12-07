@@ -383,6 +383,12 @@ mod tests {
         assert!(np.namespaced && np.subresources.is_empty());
         assert_eq!(np.short_names, ["netpol"]);
         assert!(resource("autoscaling", "v1", "horizontalpodautoscalers").is_none());
+        let hpa = resource("autoscaling", "v2", "horizontalpodautoscalers").unwrap();
+        assert!(hpa.namespaced && hpa.subresource("status").is_some());
+        assert_eq!(
+            (hpa.short_names, hpa.categories),
+            (&["hpa"][..], &["all"][..])
+        );
     }
 
     #[test]
@@ -437,6 +443,7 @@ mod tests {
         ));
         assert!(!v2("/apis/autoscaling/v1"));
         assert!(!v2("io.k8s.api.autoscaling.v1.HorizontalPodAutoscaler\""));
+        assert!(v2("io.k8s.api.autoscaling.v2.HorizontalPodAutoscaler\""));
         assert!(v2("io.k8s.api.policy.v1.Eviction\""));
         assert!(v2("io.k8s.api.networking.v1.Ingress\""));
         assert!(v2("io.k8s.api.networking.v1.NetworkPolicy\""));
@@ -451,6 +458,7 @@ mod tests {
                 "apis/apps/v1",
                 "apis/authentication.k8s.io/v1",
                 "apis/authorization.k8s.io/v1",
+                "apis/autoscaling/v2",
                 "apis/batch/v1",
                 "apis/coordination.k8s.io/v1",
                 "apis/discovery.k8s.io/v1",

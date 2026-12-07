@@ -307,6 +307,8 @@ pub(crate) fn stored_kind(g: &mut Gen) -> &'static kubemu_api_types::ResourceInf
         ("networking.k8s.io", "ingressclasses"),
         ("networking.k8s.io", "networkpolicies"),
         ("networking.k8s.io", "networkpolicies"),
+        ("autoscaling", "horizontalpodautoscalers"),
+        ("autoscaling", "horizontalpodautoscalers"),
         ("coordination.k8s.io", "leases"),
         ("policy", "poddisruptionbudgets"),
         ("rbac.authorization.k8s.io", "roles"),
@@ -322,7 +324,10 @@ pub(crate) fn stored_kind(g: &mut Gen) -> &'static kubemu_api_types::ResourceInf
         ),
         ("apiregistration.k8s.io", "apiservices"),
     ]);
-    kubemu_api_types::resource(group, "v1", plural).expect("served")
+    kubemu_api_types::RESOURCES
+        .iter()
+        .find(|r| r.group == group && r.plural == plural)
+        .expect("served")
 }
 
 /// One defaulting case. The oracle answers with its typed round trip of

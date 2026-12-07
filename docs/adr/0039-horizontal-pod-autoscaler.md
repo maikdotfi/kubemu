@@ -1,6 +1,6 @@
 # 0039: HorizontalPodAutoscaler: served, kept within its bounds, no metrics (as kind)
 
-- Status: Proposed
+- Status: Accepted (signed off by the project owner, 2026-12-07)
 - Date: 2026-12-07
 
 ## Context

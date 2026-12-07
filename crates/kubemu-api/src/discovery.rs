@@ -336,6 +336,7 @@ mod tests {
                 "apps",
                 "authentication.k8s.io",
                 "authorization.k8s.io",
+                "autoscaling",
                 "batch",
                 "coordination.k8s.io",
                 "discovery.k8s.io",
@@ -345,7 +346,7 @@ mod tests {
                 "storage.k8s.io"
             ]
         );
-        assert!(api_group(&Catalog::default(), "autoscaling").is_err());
+        assert!(api_resource_list(&Catalog::default(), "autoscaling", "v1").is_err());
         assert!(api_resource_list(&Catalog::default(), "apps", "v2").is_err());
     }
 

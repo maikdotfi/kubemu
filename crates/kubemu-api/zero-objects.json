@@ -112,6 +112,19 @@
       "allowed": false
     }
   },
+  "autoscaling/v2/HorizontalPodAutoscaler": {
+    "metadata": {},
+    "spec": {
+      "maxReplicas": 0,
+      "scaleTargetRef": {
+        "kind": "",
+        "name": ""
+      }
+    },
+    "status": {
+      "desiredReplicas": 0
+    }
+  },
   "batch/v1/CronJob": {
     "metadata": {},
     "spec": {

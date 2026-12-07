@@ -2151,7 +2151,11 @@ fn workload_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
             };
             let body = json!({"metadata": {"name": name}, "spec": spec});
             let (s, _) = sim.call(c, HttpRequest::new("POST", &coll).json(&body), CREATE_OK);
-            format!("create {plural} {ns}/{name} -> {s}")
+            let mut line = format!("create {plural} {ns}/{name} -> {s}");
+            if plural == "statefulsets" && sim.rng.chance(0.5) {
+                line.push_str(&autoscale(sim, c, ns, name));
+            }
+            line
         }
         1 if matches!(plural, "statefulsets" | "daemonsets") => {
             let (s, mut w) = sim.call(c, HttpRequest::new("GET", &one), &[200, 404]);
@@ -2191,6 +2195,24 @@ fn workload_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
             format!("delete {plural} {ns}/{name} {policy} -> {s}")
         }
     }
+}
+
+/// Creates or replaces an HPA for StatefulSet `name` (ADR 0039), whose
+/// bounds the set's random scaling then strays from.
+fn autoscale(sim: &mut Sim<'_>, c: &str, ns: &str, name: &str) -> String {
+    let hpas = format!("/apis/autoscaling/v2/namespaces/{ns}/horizontalpodautoscalers");
+    sim.call(
+        c,
+        HttpRequest::new("DELETE", &format!("{hpas}/{name}")),
+        &[200, 404],
+    );
+    let min = 1 + sim.rng.below(MAX_REPLICAS);
+    let max = min + sim.rng.below(MAX_REPLICAS - min + 1);
+    let body = json!({"metadata": {"name": name}, "spec": {
+        "scaleTargetRef": {"apiVersion": "apps/v1", "kind": "StatefulSet", "name": name},
+        "minReplicas": min, "maxReplicas": max}});
+    let (s, _) = sim.call(c, HttpRequest::new("POST", &hpas).json(&body), CREATE_OK);
+    format!("; hpa [{min}, {max}] -> {s}")
 }
 
 /// Claims of the default class (provisioned), of class `manual` (bound
@@ -3358,6 +3380,31 @@ fn claim_not_owned(pod: &Value) -> bool {
         })
 }
 
+/// Every HPA whose target exists and has replicas keeps it within
+/// `[minReplicas, maxReplicas]` (ADR 0039).
+fn check_autoscalers(all: &[(&str, Value)], bad: &mut Vec<String>) {
+    for (_, h) in all.iter().filter(|(p, _)| *p == "horizontalpodautoscalers") {
+        let ns = object::namespace(h);
+        let t = &h["spec"]["scaleTargetRef"];
+        let Some((_, target)) = all.iter().find(|(p, o)| {
+            *p == "statefulsets" && object::namespace(o) == ns && object::name(o) == t["name"]
+        }) else {
+            continue;
+        };
+        let n = target["spec"]["replicas"].as_i64().unwrap_or(0);
+        let (min, max) = (
+            h["spec"]["minReplicas"].as_i64().unwrap_or(1),
+            h["spec"]["maxReplicas"].as_i64().unwrap_or(0),
+        );
+        if n != 0 && !(min..=max).contains(&n) {
+            bad.push(format!(
+                "hpa {ns}/{} leaves its target at {n} replicas, outside [{min}, {max}]",
+                object::name(h)
+            ));
+        }
+    }
+}
+
 /// End-state invariants once controllers have settled.
 fn check_settled(sim: &mut Sim<'_>, c: &str) {
     check_config(sim, c);
@@ -3371,6 +3418,7 @@ fn check_settled(sim: &mut Sim<'_>, c: &str) {
     }
     let uids: Vec<&str> = all.iter().filter_map(|(_, v)| object::uid(v)).collect();
     let mut bad = Vec::new();
+    check_autoscalers(&all, &mut bad);
     for (plural, v) in &all {
         let what = format!("{plural} {}/{}", object::namespace(v), object::name(v));
         if object::is_deleting(v) {
@@ -3696,10 +3744,10 @@ mod tests {
     #[test]
     fn forks_faults_and_relists_happen() {
         let cfg = Config::default();
-        // Any seed that draws faults, forks and denials; seed 1 stopped
-        // drawing a denied connection once the storage client gained
-        // ephemeral pods (seeds 3-5 do all four).
-        let o = run(3, &cfg);
+        // Any seed that draws faults, forks and denials; seed 3 stopped
+        // drawing a denied connection once the workload client gained
+        // HPAs (seeds 2, 4, 5 and 7 do all four).
+        let o = run(2, &cfg);
         assert!(o.faults > 0, "default config should inject faults");
         assert!(o.forks > 0, "default config should fork clusters");
         assert!(o.denied > 0, "NetworkPolicies should deny some connections");

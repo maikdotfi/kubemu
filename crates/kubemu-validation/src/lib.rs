@@ -7,6 +7,7 @@
 
 mod admission;
 mod apiregistration;
+mod autoscaling;
 pub mod crd_cel;
 pub mod cron;
 pub mod defaults;

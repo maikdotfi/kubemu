@@ -292,6 +292,23 @@ pub fn rows(group: &str, kind: &str, items: &[&Value], list: bool, now: i128) ->
                     c
                 }
                 ("batch", "Job") => p.job(o),
+                ("autoscaling", "HorizontalPodAutoscaler") => vec![
+                    name(o),
+                    json!(format!(
+                        "{}/{}",
+                        s(o, "/spec/scaleTargetRef/kind"),
+                        s(o, "/spec/scaleTargetRef/name")
+                    )),
+                    json!(format_hpa_metrics(o)),
+                    json!(
+                        o.pointer("/spec/minReplicas")
+                            .and_then(Value::as_i64)
+                            .map_or("<unset>".into(), |m| m.to_string())
+                    ),
+                    json!(int(o, "/spec/maxReplicas")),
+                    json!(int(o, "/status/currentReplicas")),
+                    p.age(o),
+                ],
                 ("discovery.k8s.io", "EndpointSlice") => vec![
                     name(o),
                     json!(s(o, "/addressType")),
@@ -938,6 +955,86 @@ fn time(v: Option<&Value>) -> Option<i128> {
             f.parse::<i128>().unwrap_or(0) * 10i128.pow(9 - f.len() as u32)
         });
     Some(secs * 1_000_000_000 + frac)
+}
+
+/// `formatHPAMetrics`: each metric's current value (from the status at
+/// the same index) over its target, at most two and a count of the rest.
+fn format_hpa_metrics(o: &Value) -> String {
+    let specs = arr(o, "/spec/metrics");
+    if specs.is_empty() {
+        return "<none>".into();
+    }
+    let statuses = arr(o, "/status/currentMetrics");
+    // `Quantity.String()`, `<nil>` for a nil pointer.
+    let q = |v: Option<&Value>| v.and_then(Value::as_str).unwrap_or("<nil>").to_owned();
+    let list: Vec<String> = specs
+        .iter()
+        .enumerate()
+        .map(|(i, spec)| {
+            let current = |key: &str| {
+                statuses
+                    .get(i)
+                    .and_then(|st| st.get(key))
+                    .filter(|v| v.is_object())
+            };
+            let ty = spec["type"].as_str().unwrap_or("");
+            match ty {
+                "External" | "Object" => {
+                    let key = if ty == "External" {
+                        "external"
+                    } else {
+                        "object"
+                    };
+                    let t = &spec[key]["target"];
+                    if t.get("averageValue").is_some_and(|v| !v.is_null()) {
+                        let cur = current(key)
+                            .and_then(|c| c["current"].get("averageValue"))
+                            .filter(|v| !v.is_null())
+                            .map_or("<unknown>".into(), |v| q(Some(v)));
+                        format!("{cur}/{} (avg)", q(t.get("averageValue")))
+                    } else {
+                        let cur = current(key)
+                            .map_or("<unknown>".into(), |c| q(c["current"].get("value")));
+                        format!("{cur}/{}", q(t.get("value")))
+                    }
+                }
+                "Pods" => {
+                    let cur = current("pods")
+                        .map_or("<unknown>".into(), |c| q(c["current"].get("averageValue")));
+                    format!("{cur}/{}", q(spec["pods"]["target"].get("averageValue")))
+                }
+                "Resource" | "ContainerResource" => {
+                    let key = if ty == "Resource" {
+                        "resource"
+                    } else {
+                        "containerResource"
+                    };
+                    let src = &spec[key];
+                    let name = src["name"].as_str().unwrap_or("");
+                    let t = &src["target"];
+                    if t.get("averageValue").is_some_and(|v| !v.is_null()) {
+                        let cur = current(key)
+                            .map_or("<unknown>".into(), |c| q(c["current"].get("averageValue")));
+                        format!("{name}: {cur}/{}", q(t.get("averageValue")))
+                    } else {
+                        let cur = current(key)
+                            .and_then(|c| c["current"]["averageUtilization"].as_i64())
+                            .map_or("<unknown>".into(), |u| format!("{u}%"));
+                        let target = t["averageUtilization"]
+                            .as_i64()
+                            .map_or("<auto>".into(), |u| format!("{u}%"));
+                        format!("{name}: {cur}/{target}")
+                    }
+                }
+                _ => "<unknown type>".into(),
+            }
+        })
+        .collect();
+    if list.len() > 2 {
+        format!("{} + {} more...", list[..2].join(", "), list.len() - 2)
+    } else {
+        list.join(", ")
+    }
 }
 
 fn s<'a>(v: &'a Value, ptr: &str) -> &'a str {

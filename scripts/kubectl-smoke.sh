@@ -174,6 +174,14 @@ expect "$(k -n smoke rollout history deploy web | awk 'NR>2 && NF {print $1}' | 
 k -n smoke rollout undo deploy web >/dev/null || fail "rollout undo"
 k -n smoke rollout status deploy web --timeout=30s >/dev/null || fail "rollout status after undo"
 expect "$(k -n smoke get deploy web -o jsonpath='{.spec.template.spec.containers[0].image}/{.metadata.annotations.deployment\.kubernetes\.io/revision}/{.status.readyReplicas}')" "nginx/3/3" "rollout undo"
+compat_scenario hpa-bounds
+# ADR 0039: autoscaling/v2 HPAs, kept within their bounds, no metrics.
+k -n smoke autoscale deploy web --min=4 --max=5 >/dev/null || fail "kubectl autoscale"
+k -n smoke wait --for=jsonpath='{.spec.replicas}'=4 deploy/web --timeout=30s >/dev/null || fail "hpa raises to minReplicas"
+k -n smoke wait --for=condition=ScalingActive=False hpa/web --timeout=30s >/dev/null || fail "hpa reports missing metrics"
+expect "$(k -n smoke get hpa web -o jsonpath='{.status.conditions[?(@.type=="ScalingActive")].reason}')" "FailedGetResourceMetric" "hpa without metrics"
+grep -q 'cpu: <unknown>/80%' <<<"$(k -n smoke get hpa web)" || fail "kubectl get hpa targets column"
+k -n smoke delete hpa web >/dev/null
 compat_scenario job-completion
 k -n smoke create job pi --image=perl -- perl -e 1 >/dev/null
 expect "$(k -n smoke get job pi -o jsonpath='{.spec.template.metadata.labels.job-name}')" "pi" "generated job labels"
