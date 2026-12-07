@@ -41,3 +41,4 @@ The decisions in README §14 are written here first. Copy `0000-template.md`, ta
 | [0035](0035-test-reports-and-bdd-suite.md) | Test reports and the example BDD suite: `kubemu report` joins the runner's JUnit with each fork's faults; a godog suite drives kubemu through its CLI | Accepted |
 | [0036](0036-rbac-enforcement.md) | RBAC enforcement: upstream's authorizer ported into the core, on by default, impersonation and escalation checks (amends 0027) | Accepted |
 | [0037](0037-network-policy.md) | NetworkPolicy: served and enforced, decided in the core per new connection, kind's model (nfqueue) in the shell | Accepted |
+| [0039](0039-horizontal-pod-autoscaler.md) | HorizontalPodAutoscaler: `autoscaling/v2` served, targets kept within their bounds, no metrics (as kind) | Proposed |
