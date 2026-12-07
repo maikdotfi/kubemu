@@ -53,3 +53,29 @@ Run [46528142559](https://github.com/maikdotfi/kubemu/actions/runs/46528142559) 
 | Reset: tearing the cluster down | 0.29 s | 2.2 s | 7.6× |
 
 With a cold cache, kubemu's priming run pulled the images inside its total of 8.0 s. kind's priming run loaded the same cached images and took 54 s to cluster readiness, against 42 s in the warm runs. These numbers do not include the API startup and fork figures above, which measure an empty cluster and the store alone.
+
+## Real Helm charts launched, scaled and torn down, kubemu vs kind
+
+[`scripts/workload-bench.sh`](../../scripts/workload-bench.sh) runs the Gherkin scenarios of [`workloads/lifecycle.feature`](workloads/lifecycle.feature) step by step on either target and times each step. The scenarios use public charts with their own images: [podinfo](https://github.com/stefanprodan/podinfo) 6.9.4, scaled 2 → 20 → 1 and uninstalled; [NATS](https://github.com/nats-io/k8s) 2.15.3 with JetStream (a StatefulSet with a volume), with a message stored through `kubectl exec` and its namespace deleted; and ten podinfo releases installed at once, then their namespaces deleted. Each run starts one fresh cluster. An untimed priming run fills the image caches first (kind: the images go into the node with `kind load image-archive`, timed as part of the cluster start). It is a manual comparison, not a CI gate. `.github/workflows/workload-bench.yml` runs both targets on one runner (`workflow_dispatch`, input `runs`).
+
+Run [47915883985](https://github.com/maikdotfi/kubemu/actions/runs/47915883985) on 2026-12-07: GitHub `ubuntu-latest`, release build, kind 0.33.0. Medians of 3 warm runs:
+
+| Step | kubemu | kind | kind / kubemu |
+|---|---|---|---|
+| Cluster ready (kind: `kind create cluster` and image load) | 0.17 s | 16.5 s | 97× |
+| podinfo: `helm install` until 2 replicas are available | 2.3 s | 14.9 s | 6.4× |
+| podinfo: scaled to 20 until available | 2.5 s | 5.3 s | 2.1× |
+| podinfo: scaled to 1 until the other 19 pods are gone | 3.2 s | 5.7 s | 1.8× |
+| podinfo: `helm uninstall` until no pods are left | 3.1 s | 4.0 s | 1.3× |
+| NATS: `helm install` until the StatefulSet is ready | 10.3 s | 15.1 s | 1.5× |
+| NATS: a stream created and a message stored through `kubectl exec` | 0.27 s | 0.37 s | 1.4× |
+| NATS: namespace deleted until gone | 0.11 s | 15.5 s | 140× |
+| NATS three-node cluster (`@kubemu-gap`, #52) | skipped | 15.8 s to ready | - |
+| Ten podinfo releases: parallel `helm install` until all are available | 3.5 s | 14.2 s | 4.0× |
+| Ten podinfo releases: namespaces deleted until gone | 3.2 s | 12.1 s | 3.8× |
+| Teardown | 0.06 s | 1.1 s | 18× |
+| Total, without the three-node scenario (kind: 112.7 s of its 144.9 s) | 29.0 s | 112.7 s | 3.9× |
+
+The apps set a floor that is the same on both targets. podinfo sleeps 3 s on `SIGTERM` before it exits, so scaling down and deleting take at least 3 s. The NATS chart's startup probe waits 10 s before its first check. kubemu's times are mostly that floor. kind adds its control plane: system pods still starting when the first chart installs, the namespace controller and local-path volume cleanup. On a 2-vCPU orb the kubemu run takes 34.3 s in total. kind does not start in an orb.
+
+Two gaps showed up and are worked around or skipped in the scenarios. The NATS chart's config-reloader sidecar needs `shareProcessNamespace` (#53), so the scenarios turn it off. A three-node NATS cluster never forms because EndpointSlices ignore `publishNotReadyAddresses` (#52). Scaling podinfo past this benchmark on a 2-vCPU orb (100, then 200 replicas) showed that `kubemu up`'s idle CPU (#54) and its RSS and thread count (#55) grow with the number of pods.
