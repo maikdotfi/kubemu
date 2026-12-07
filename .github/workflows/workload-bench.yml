@@ -1,0 +1,48 @@
+name: Workload bench
+
+# Real Helm charts launched, scaled and torn down, timed on kubemu and on
+# kind on the same runner (scripts/workload-bench.sh,
+# testing/bench/workloads/lifecycle.feature). On demand: the numbers go
+# into testing/bench/README.md.
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Warm runs per target
+        default: "3"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: jdx/mise-action@v4
+        with:
+          install_args: kubectl helm kind
+      - name: machine
+        run: nproc; free -m; docker version --format '{{.Server.Version}}'
+      - name: kubemu
+        run: |
+          cargo build -q --release -p kubemu-cli
+          sudo KUBEMU=target/release/kubemu KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" \
+            scripts/workload-bench.sh kubemu ${{ inputs.runs }}
+      - name: kind
+        run: |
+          sudo KIND="$(mise which kind)" KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" \
+            scripts/workload-bench.sh kind ${{ inputs.runs }}
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workload-bench
+          path: target/workload-bench/
