@@ -177,6 +177,19 @@
       "baseline": {"type": "go-oracle", "ref": "mise run fuzz -- --op autoscaling (defaulting and validation); controller behaviour from v1.37.3 reconcileAutoscaler"}
     },
     {
+      "id": "gateway-api-crds",
+      "title": "Gateway API's standard bundle applies server-side: its CRDs (CEL rules with the IP library) and its ValidatingAdmissionPolicy",
+      "kinds": ["CustomResourceDefinition", "ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"],
+      "verbs": ["create", "get", "patch"],
+      "executor": "sim",
+      "requires": [],
+      "support": "partial",
+      "notes": "Admission policies are stored, never enforced (ADR 0040)",
+      "test": "scripts/kubectl-smoke.sh",
+      "run": "mise run smoke",
+      "baseline": {"type": "go-oracle", "ref": "mise run fuzz -- --op admission (policies and bindings); --op crd-cel (IP and CIDR library)"}
+    },
+    {
       "id": "job-completion",
       "title": "A Job gets its generated labels and completes; kubectl get all",
       "kinds": ["Job", "Pod", "Deployment"],

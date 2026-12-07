@@ -198,6 +198,7 @@ impl Rule {
         let meter = Meter {
             remaining: Cell::new((*budget).min(1_000_000)),
             sizes: RefCell::default(),
+            strings: RefCell::default(),
         };
         let result = self.program.eval_metered(&activation, &meter);
         if meter.remaining.get() < 0 && *budget > 1_000_000 {
@@ -266,6 +267,7 @@ impl Condition {
         let meter = Meter {
             remaining: Cell::new(MATCH_CONDITIONS_BUDGET),
             sizes: RefCell::default(),
+            strings: RefCell::default(),
         };
         match self.program.eval_metered(&activation, &meter) {
             Value::Bool(b) => Ok(b),
@@ -278,6 +280,8 @@ impl Condition {
 struct Meter {
     remaining: Cell<i64>,
     sizes: RefCell<BTreeMap<i64, i64>>,
+    /// Expressions whose value was a string.
+    strings: RefCell<std::collections::BTreeSet<i64>>,
 }
 
 fn size(v: &Value) -> i64 {
@@ -286,7 +290,7 @@ fn size(v: &Value) -> i64 {
         Value::Bytes(b) => b.len() as i64,
         Value::List(l) => l.len() as i64,
         Value::Map(m) => m.len() as i64,
-        _ => 1,
+        v => library::size(v).unwrap_or(1),
     }
 }
 
@@ -337,6 +341,35 @@ impl EvaluationMeter for Meter {
                 _ => 1,
             },
             Expr::Call { expr, args } => match (&expr.node, args.as_slice()) {
+                // The IP and CIDR library's costs (`library/cost.go`).
+                (Expr::Ident(name), [arg])
+                    if matches!(name.as_str(), "ip" | "isIP" | "cidr" | "isCIDR") =>
+                {
+                    traversal(operand(arg))
+                }
+                (Expr::Member { expr, field, .. }, [arg])
+                    if field == "isCanonical"
+                        && matches!(&expr.node, Expr::Ident(i) if i == "ip") =>
+                {
+                    traversal(2 * operand(arg))
+                }
+                (Expr::Member { expr, field, .. }, [arg])
+                    if matches!(field.as_str(), "containsIP" | "containsCIDR") =>
+                {
+                    let cidr = operand(expr);
+                    // A string argument is parsed first.
+                    let parse = if self.strings.borrow().contains(&arg.id) {
+                        traversal(operand(arg))
+                    } else {
+                        0
+                    };
+                    let mask = if field == "containsCIDR" {
+                        traversal(cidr) + 1
+                    } else {
+                        0
+                    };
+                    traversal(2 * cidr) + mask + parse
+                }
                 (Expr::Member { expr, field, .. }, [arg]) => match field.as_str() {
                     "matches" => traversal(operand(expr) + 1) * ((operand(arg) + 3) / 4),
                     "contains" => traversal(operand(expr)) * traversal(operand(arg)),
@@ -348,6 +381,9 @@ impl EvaluationMeter for Meter {
             _ => 1,
         };
         sizes.insert(expr.id, size(result));
+        if matches!(result, Value::String(_)) {
+            self.strings.borrow_mut().insert(expr.id);
+        }
         self.remaining.set((self.remaining.get() - cost).max(-1));
     }
 
@@ -390,6 +426,72 @@ mod tests {
             rule.evaluate(s, &object, Some(&json!([3])), &mut 100),
             Ok(false)
         );
+    }
+
+    /// Kubernetes' IP and CIDR library (ADR 0040), on the cases where
+    /// Go's netip and a naive parser disagree.
+    #[test]
+    fn ip_and_cidr_library() {
+        let doc = json!({"type": "string"});
+        let s = SchemaView::Custom(&doc);
+        let eval = |src: &str, v: &str| {
+            Rule::compile(s, src)
+                .unwrap_or_else(|e| panic!("{src}: {e}"))
+                .evaluate(s, &json!(v), None, &mut 1000)
+        };
+        for (v, ip) in [
+            ("10.0.0.1", true),
+            ("010.0.0.1", false),
+            ("::ffff:1.2.3.4", false),
+            ("fe80::1%eth0", false),
+            ("10.0.0.1/8", false),
+        ] {
+            assert_eq!(eval("isIP(self)", v), Ok(ip), "{v}");
+        }
+        assert_eq!(eval("ip.isCanonical(self)", "2001:DB8::1"), Ok(false));
+        assert_eq!(eval("ip.isCanonical(self)", "2001:db8::1"), Ok(true));
+        assert_eq!(
+            eval("string(ip(self)) == '::102:304'", "::1.2.3.4"),
+            Ok(true)
+        );
+        assert_eq!(
+            eval(
+                "string(ip(self)) == '2001:db8::1:0:0:1'",
+                "2001:db8:0:0:1:0:0:1"
+            ),
+            Ok(true)
+        );
+        assert_eq!(
+            eval("ip(self).isGlobalUnicast()", "255.255.255.255"),
+            Ok(false)
+        );
+        assert_eq!(eval("ip(self).isLinkLocalMulticast()", "ff02::1"), Ok(true));
+        for (v, cidr) in [
+            ("10.0.0.0/8", true),
+            ("10.0.0.0/08", false),
+            ("10.0.0.0/33", false),
+            ("::/0", true),
+        ] {
+            assert_eq!(eval("isCIDR(self)", v), Ok(cidr), "{v}");
+        }
+        assert_eq!(
+            eval("string(cidr(self).masked()) == '10.0.0.0/8'", "10.1.2.3/8"),
+            Ok(true)
+        );
+        assert_eq!(
+            eval("cidr('10.0.0.0/8').containsCIDR(self)", "10.1.0.0/16"),
+            Ok(true)
+        );
+        // A shorter prefix is not contained, though it overlaps.
+        assert_eq!(
+            eval("cidr('10.0.0.0/8').containsCIDR(self)", "10.0.0.0/7"),
+            Ok(false)
+        );
+        assert_eq!(
+            eval("cidr('10.0.0.0/8').containsIP(self)", "11.0.0.1"),
+            Ok(false)
+        );
+        assert_eq!(eval("cidr('::/0').containsIP(self)", "10.0.0.1"), Ok(false));
     }
 
     #[test]

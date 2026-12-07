@@ -1,5 +1,9 @@
 //! Kubernetes CEL library overloads used by CRD validation.
-use std::{any::Any, collections::BTreeMap};
+use std::{
+    any::Any,
+    collections::BTreeMap,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
+};
 
 use crate::{
     meta::{NameRule, name_errors},
@@ -17,6 +21,10 @@ enum Object {
         absolute_path: bool,
     },
     Format(String),
+    /// `net.IP`: an address without a zone, never IPv4-mapped IPv6.
+    Ip(IpAddr),
+    /// `net.CIDR`: an address and a prefix length, not masked.
+    Cidr(IpAddr, u8),
     /// `kubernetes.authorization.*` (ADR 0028): checks against kubemu's
     /// allow-all authorization (ADR 0027), so every decision allows.
     Authz(&'static str),
@@ -54,6 +62,8 @@ impl MessageValue for Object {
             Self::Quantity(_) => "kubernetes.Quantity",
             Self::Url { .. } => "kubernetes.URL",
             Self::Format(_) => "kubernetes.NamedFormat",
+            Self::Ip(_) => "net.IP",
+            Self::Cidr(..) => "net.CIDR",
             Self::Authz(t) => t,
         }
     }
@@ -71,6 +81,8 @@ impl MessageValue for Object {
                 }),
             ) => a == b && x == y,
             (Self::Format(a), Some(Self::Format(b))) => a == b,
+            (Self::Ip(a), Some(Self::Ip(b))) => a == b,
+            (Self::Cidr(a, x), Some(Self::Cidr(b, y))) => a == b && x == y,
             (Self::Authz(a), Some(Self::Authz(b))) => a == b,
             _ => false,
         }
@@ -80,6 +92,16 @@ impl MessageValue for Object {
     }
     fn clone_boxed(&self) -> Box<dyn MessageValue> {
         Box::new(self.clone())
+    }
+}
+
+/// The size the cost model gives a value of this library: an IP's bytes,
+/// a CIDR's prefix bytes (`IP.Size`, `CIDR.Size`).
+pub(super) fn size(v: &V) -> Option<i64> {
+    match object(v)? {
+        Object::Ip(ip) => Some(if ip.is_ipv4() { 4 } else { 16 }),
+        Object::Cidr(_, bits) => Some(i64::from(bits.div_ceil(8))),
+        _ => None,
     }
 }
 
@@ -112,6 +134,139 @@ fn parse_url(input: &str) -> Result<Object, String> {
         url,
         absolute_path: path,
     })
+}
+
+/// `parseIPAddr` of the Kubernetes IP library: Go's `netip.ParseAddr`
+/// (no leading zeros in IPv4 octets), without a zone, not IPv4-mapped.
+/// A parse error gives no reason (Go names the offending part); the
+/// `crd-cel` fuzz op compares the rest of the message.
+fn parse_ip(raw: &str) -> Result<IpAddr, String> {
+    if raw.contains('%') {
+        return Err(format!("IP address {raw:?} with zone value is not allowed"));
+    }
+    let addr: IpAddr = raw.parse().map_err(|_| {
+        format!("IP Address {raw:?} parse error during conversion from string: ParseAddr({raw:?}): unable to parse IP")
+    })?;
+    if let IpAddr::V6(v6) = addr
+        && v6.to_ipv4_mapped().is_some()
+    {
+        return Err(format!("IPv4-mapped IPv6 address {raw:?} is not allowed"));
+    }
+    Ok(addr)
+}
+
+/// `parseCIDR`: Go's `netip.ParsePrefix` (decimal bits, no sign or
+/// leading zero, at most the address length), not IPv4-mapped.
+fn parse_cidr(raw: &str) -> Result<(IpAddr, u8), String> {
+    let bad = || {
+        format!(
+            "network address parse error during conversion from string: netip.ParsePrefix({raw:?}): bad prefix"
+        )
+    };
+    let (addr, bits) = raw.rsplit_once('/').ok_or_else(bad)?;
+    if addr.contains('%') {
+        return Err(bad());
+    }
+    let addr: IpAddr = addr.parse().map_err(|_| bad())?;
+    if bits.is_empty()
+        || !bits.bytes().all(|b| b.is_ascii_digit())
+        || (bits.len() > 1 && bits.starts_with('0'))
+    {
+        return Err(bad());
+    }
+    let max = if addr.is_ipv4() { 32 } else { 128 };
+    let bits: u8 = bits.parse().ok().filter(|b| *b <= max).ok_or_else(bad)?;
+    if let IpAddr::V6(v6) = addr
+        && v6.to_ipv4_mapped().is_some()
+    {
+        return Err(format!("IPv4-mapped IPv6 address {raw:?} is not allowed"));
+    }
+    Ok((addr, bits))
+}
+
+/// Go's `netip.Addr.String`: IPv6 per RFC 5952, with no dotted IPv4 tail
+/// (Rust's `Display` writes one for IPv4-compatible addresses).
+fn ip_string(ip: &IpAddr) -> String {
+    match ip {
+        IpAddr::V4(v4) => v4.to_string(),
+        IpAddr::V6(v6) => {
+            let seg = v6.segments();
+            // The longest run of two or more zero groups, the first on a tie.
+            let (mut best, mut run) = ((0, 0), (0, 0));
+            for (i, s) in seg.iter().enumerate() {
+                if *s == 0 {
+                    if run.1 == 0 {
+                        run.0 = i;
+                    }
+                    run.1 += 1;
+                    if run.1 > best.1 {
+                        best = run;
+                    }
+                } else {
+                    run.1 = 0;
+                }
+            }
+            let hex = |r: &[u16]| {
+                r.iter()
+                    .map(|s| format!("{s:x}"))
+                    .collect::<Vec<_>>()
+                    .join(":")
+            };
+            if best.1 < 2 {
+                hex(&seg)
+            } else {
+                format!("{}::{}", hex(&seg[..best.0]), hex(&seg[best.0 + best.1..]))
+            }
+        }
+    }
+}
+
+fn mask(ip: &IpAddr, bits: u8) -> IpAddr {
+    match ip {
+        IpAddr::V4(v4) => {
+            let m = u32::MAX.checked_shl(32 - u32::from(bits)).unwrap_or(0);
+            IpAddr::V4(Ipv4Addr::from(u32::from(*v4) & m))
+        }
+        IpAddr::V6(v6) => {
+            let m = u128::MAX.checked_shl(128 - u32::from(bits)).unwrap_or(0);
+            IpAddr::V6(Ipv6Addr::from(u128::from(*v6) & m))
+        }
+    }
+}
+
+fn cidr_contains(net: (&IpAddr, u8), ip: &IpAddr) -> bool {
+    net.0.is_ipv4() == ip.is_ipv4() && mask(net.0, net.1) == mask(ip, net.1)
+}
+
+/// `netip.Addr`'s predicates, as Go defines them.
+fn ip_op(name: &str, ip: &IpAddr) -> V {
+    let multicast = match ip {
+        IpAddr::V4(v4) => v4.octets()[0] & 0xf0 == 224,
+        IpAddr::V6(v6) => v6.octets()[0] == 0xff,
+    };
+    let link_local_unicast = match ip {
+        IpAddr::V4(v4) => v4.octets()[..2] == [169, 254],
+        IpAddr::V6(v6) => v6.segments()[0] & 0xffc0 == 0xfe80,
+    };
+    match name {
+        "family" => V::Int(if ip.is_ipv4() { 4 } else { 6 }),
+        "isUnspecified" => V::Bool(ip.is_unspecified()),
+        "isLoopback" => V::Bool(ip.is_loopback()),
+        "isLinkLocalMulticast" => V::Bool(match ip {
+            IpAddr::V4(v4) => v4.octets()[..3] == [224, 0, 0],
+            IpAddr::V6(v6) => v6.segments()[0] & 0xff0f == 0xff02,
+        }),
+        "isLinkLocalUnicast" => V::Bool(link_local_unicast),
+        "isGlobalUnicast" => V::Bool(
+            *ip != IpAddr::V4(Ipv4Addr::BROADCAST)
+                && !ip.is_unspecified()
+                && !ip.is_loopback()
+                && !multicast
+                && !link_local_unicast,
+        ),
+        "string" => V::from(ip_string(ip)),
+        _ => error("no matching IP overload"),
+    }
 }
 
 const FORMATS: &[&str] = &[
@@ -186,6 +341,19 @@ fn run(name: &str, args: &[V]) -> V {
             "isQuantity" => V::Bool(Quantity::parse(s).is_ok()),
             "url" => parse_url(s).map_or_else(error, value),
             "isURL" => V::Bool(parse_url(s).is_ok()),
+            "ip" => parse_ip(s).map_or_else(error, |ip| value(Object::Ip(ip))),
+            "isIP" => V::Bool(parse_ip(s).is_ok()),
+            "ip.isCanonical" => parse_ip(s).map_or_else(error, |ip| V::Bool(ip_string(&ip) == **s)),
+            // `stringToCIDR` wraps `parseCIDR`'s error once more.
+            "cidr" => parse_cidr(s).map_or_else(
+                |e| {
+                    error(format!(
+                        "network address parse error during conversion from string: {e}"
+                    ))
+                },
+                |(ip, b)| value(Object::Cidr(ip, b)),
+            ),
+            "isCIDR" => V::Bool(parse_cidr(s).is_ok()),
             "format.named" => {
                 if FORMATS.contains(&s.as_ref()) {
                     V::optional_some(value(Object::Format(s.to_string())))
@@ -234,6 +402,48 @@ fn run(name: &str, args: &[V]) -> V {
                     V::map(map.into_iter().map(|(k, vals)| (k, V::list(vals))))
                 }
                 _ => error("no matching URL overload"),
+            },
+            Some(Object::Ip(ip)) => match rest {
+                [] => ip_op(name, ip),
+                _ => error("no matching IP overload"),
+            },
+            Some(Object::Cidr(net, bits)) => match (name, rest) {
+                ("prefixLength", []) => V::Int(i64::from(*bits)),
+                ("ip", []) => value(Object::Ip(*net)),
+                ("masked", []) => value(Object::Cidr(mask(net, *bits), *bits)),
+                ("string", []) => V::from(format!("{}/{bits}", ip_string(net))),
+                ("containsIP", [arg]) => {
+                    let ip = match arg {
+                        V::String(s) => match parse_ip(s) {
+                            Ok(ip) => ip,
+                            Err(e) => return error(e),
+                        },
+                        v => match object(v) {
+                            Some(Object::Ip(ip)) => *ip,
+                            _ => return error("expected IP"),
+                        },
+                    };
+                    V::Bool(cidr_contains((net, *bits), &ip))
+                }
+                ("containsCIDR", [arg]) => {
+                    let (other, other_bits) = match arg {
+                        V::String(s) => match parse_cidr(s) {
+                            Ok(c) => c,
+                            Err(e) => {
+                                return error(format!(
+                                    "network address parse error during conversion from string: {e}"
+                                ));
+                            }
+                        },
+                        v => match object(v) {
+                            Some(Object::Cidr(ip, b)) => (*ip, *b),
+                            _ => return error("expected CIDR"),
+                        },
+                    };
+                    // `Overlaps` and a prefix no longer than the other's.
+                    V::Bool(*bits <= other_bits && cidr_contains((net, *bits), &other))
+                }
+                _ => error("no matching CIDR overload"),
             },
             Some(Object::Format(fmt)) => match rest {
                 [V::String(s)] if name == "validate" => {
@@ -314,6 +524,40 @@ pub(super) fn environment() -> Env {
     let q = T::message("kubernetes.Quantity");
     let u = T::message("kubernetes.URL");
     let f = T::message("kubernetes.NamedFormat");
+    let (ip, cidr) = (T::message("net.IP"), T::message("net.CIDR"));
+    for (name, result) in [
+        ("ip", ip.clone()),
+        ("isIP", T::Bool),
+        ("ip.isCanonical", T::Bool),
+        ("cidr", cidr.clone()),
+        ("isCIDR", T::Bool),
+    ] {
+        add(name, false, vec![T::String], result);
+    }
+    add("family", true, vec![ip.clone()], T::Int);
+    for name in [
+        "isUnspecified",
+        "isLoopback",
+        "isLinkLocalMulticast",
+        "isLinkLocalUnicast",
+        "isGlobalUnicast",
+    ] {
+        add(name, true, vec![ip.clone()], T::Bool);
+    }
+    add("string", false, vec![ip.clone()], T::String);
+    add("string", false, vec![cidr.clone()], T::String);
+    add("containsIP", true, vec![cidr.clone(), T::String], T::Bool);
+    add("containsIP", true, vec![cidr.clone(), ip.clone()], T::Bool);
+    add("containsCIDR", true, vec![cidr.clone(), T::String], T::Bool);
+    add(
+        "containsCIDR",
+        true,
+        vec![cidr.clone(), cidr.clone()],
+        T::Bool,
+    );
+    add("ip", true, vec![cidr.clone()], ip);
+    add("prefixLength", true, vec![cidr.clone()], T::Int);
+    add("masked", true, vec![cidr.clone()], cidr);
     for (name, result) in [
         ("quantity", q.clone()),
         ("url", u.clone()),

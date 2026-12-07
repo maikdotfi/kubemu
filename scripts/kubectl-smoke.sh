@@ -286,6 +286,23 @@ sed -i 's/{a: b}/{a: c}/' "$work/chart/templates/cm.yaml"
 expect "$(k -n smoke get cm from-helm -o jsonpath='{.data.a}')" "c" "helm upgraded"
 "$HELM" uninstall rel -n smoke >/dev/null || fail "helm uninstall"
 expect "$(k -n smoke get cm from-helm --ignore-not-found -o name)" "" "helm uninstalled"
+compat_scenario gateway-api-crds
+# Gateway API's standard bundle (sha256-pinned; ADR 0040): ten CRDs whose
+# CEL rules use the IP library, and an admission policy that is stored.
+gw_version=$(cat testing/corpus/gateway-api/VERSION)
+curl -fsSL -o "$work/standard-install.yaml" \
+  "https://github.com/kubernetes-sigs/gateway-api/releases/download/$gw_version/standard-install.yaml" ||
+  fail "downloading Gateway API $gw_version"
+(cd "$work" && sha256sum -c --quiet "$OLDPWD/testing/corpus/gateway-api/standard-install.yaml.sha256") ||
+  fail "Gateway API's bundle changed"
+k apply --server-side -f "$work/standard-install.yaml" >/dev/null || fail "applying Gateway API's bundle"
+expect "$(k get crd -o name | grep -c gateway.networking.k8s.io)" "10" "Gateway API CRDs"
+expect "$(k get validatingadmissionpolicybinding -o name)" \
+  "validatingadmissionpolicybinding.admissionregistration.k8s.io/safe-upgrades.gateway.networking.k8s.io" "the bundle's policy binding"
+out=$(printf 'apiVersion: gateway.networking.k8s.io/v1\nkind: TLSRoute\nmetadata: {name: ip, namespace: smoke}\nspec: {hostnames: ["10.0.0.1"], parentRefs: [{name: gw}], rules: [{backendRefs: [{name: s, port: 443}]}]}\n' |
+  k apply -f - 2>&1) && fail "a TLSRoute with an IP hostname was accepted"
+grep -q 'Hostnames cannot contain an IP' <<<"$out" || fail "TLSRoute's isIP rule: $out"
+k apply --server-side -f "$work/standard-install.yaml" >/dev/null || fail "reapplying Gateway API's bundle"
 compat_scenario namespace-deletion
 # Namespace deletion completes (namespace controller, GC of the slice).
 k delete ns smoke --timeout=10s >/dev/null

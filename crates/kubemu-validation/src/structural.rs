@@ -23,6 +23,10 @@ struct ValidationRule {
     message_expression: Option<Rule>,
     field_path: String,
     reason: &'static str,
+    /// The rule's source, and what an evaluation error names it by
+    /// (`ruleErrorString`: its message if it has one).
+    source: String,
+    error_name: String,
 }
 
 fn child(path: &str, name: &str) -> String {
@@ -194,6 +198,13 @@ impl Structural {
                 message_expression,
                 reason,
                 field_path: spec["fieldPath"].as_str().unwrap_or("").into(),
+                source: src.to_owned(),
+                error_name: spec["message"]
+                    .as_str()
+                    .filter(|m| !m.is_empty())
+                    .unwrap_or(src)
+                    .trim()
+                    .to_owned(),
             });
         }
         Ok(Self {
@@ -408,7 +419,14 @@ impl Structural {
                     cause.reason = rule.reason;
                     errors.push(cause);
                 }
-                Err(e) => errors.push(field::invalid(path, s["type"].as_str().unwrap_or(""), &e)),
+                Err(e) => {
+                    let suffix = format!(" evaluating rule: {}", rule.source);
+                    let e = match e.strip_suffix(&suffix) {
+                        Some(head) => format!("{head} evaluating rule: {}", rule.error_name),
+                        None => e,
+                    };
+                    errors.push(field::invalid(path, s["type"].as_str().unwrap_or(""), &e))
+                }
             }
         }
     }
