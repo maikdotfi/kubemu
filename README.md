@@ -302,7 +302,6 @@ ADRs live in [`docs/adr/`](docs/adr/); the accepted ones there cover M0–M4 and
 | [0009](docs/adr/0009-license-and-naming.md) | License and naming (check that "kubemu" is free on crates.io and GitHub) | Proposed, not written | M7 |
 | [0036](docs/adr/0036-rbac-enforcement.md) | RBAC enforcement (T3) | Accepted | M5 |
 | [0037](docs/adr/0037-network-policy.md) | NetworkPolicy: served and enforced, decided in the core per new connection (T3) | Accepted | M5 |
-| [0038](docs/adr/0038-dynamic-provisioning.md) | Dynamic provisioning: `WaitForFirstConsumer` (also the default class's, as kind), generic ephemeral volumes, expansion, the other storage kinds stored (T3) | Proposed | M5 |
 ---
 
 ## 15. Definition of success for v1

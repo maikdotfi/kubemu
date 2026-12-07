@@ -21,7 +21,7 @@ The decisions in README §14 are written here first. Copy `0000-template.md`, ta
 | [0015](0015-pod-lifecycle-and-executor.md) | Pod lifecycle in the core, `WorkloadExecutor` as a non-blocking effect trait | Accepted |
 | [0016](0016-zygote.md) | The zygote: a single-threaded fork server and its protocol | Accepted |
 | [0017](0017-container-runtime.md) | Containers: youki's libcontainer, a pinned-namespace sandbox, CRI logs | Accepted |
-| [0018](0018-dir-backed-volumes.md) | Dir-backed PVCs: built-in provisioner of `hostPath` PVs, directories left to the shell | Accepted |
+| [0018](0018-dir-backed-volumes.md) | Dir-backed PVCs: built-in provisioner of `hostPath` PVs, directories left to the shell | Accepted; amended for M5 (ephemeral volumes, resize, data sources refused) |
 | [0019](0019-self-hosted-orb-go-cache.md) | Persistent Go caches for self-hosted Amp orbs | Accepted |
 | [0020](0020-config-volumes-and-env.md) | Config volumes and env: resolved in the kubelet core, files written by the executor (amends 0015's trait) | Accepted |
 | [0021](0021-streaming.md) | Streaming: requests resolved in the core, protocols in the shell, a shell-side `PodStreams` trait | Accepted |
@@ -41,4 +41,3 @@ The decisions in README §14 are written here first. Copy `0000-template.md`, ta
 | [0035](0035-test-reports-and-bdd-suite.md) | Test reports and the example BDD suite: `kubemu report` joins the runner's JUnit with each fork's faults; a godog suite drives kubemu through its CLI | Accepted |
 | [0036](0036-rbac-enforcement.md) | RBAC enforcement: upstream's authorizer ported into the core, on by default, impersonation and escalation checks (amends 0027) | Accepted |
 | [0037](0037-network-policy.md) | NetworkPolicy: served and enforced, decided in the core per new connection, kind's model (nfqueue) in the shell | Accepted |
-| [0038](0038-dynamic-provisioning.md) | Dynamic provisioning proper: late binding as kind, generic ephemeral volumes, expansion, upstream's storage e2e suite as the check | Proposed |

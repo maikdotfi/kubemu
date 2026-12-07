@@ -2,6 +2,7 @@
 
 - Status: Accepted (signed off by the project owner, 2026-11-29)
 - Date: 2026-11-29
+- Amended: 2026-12-07 (signed off by the project owner): M5's dynamic provisioning is kept minimal, emulating what charts and operators observe of PVCs rather than upstream's machinery: generic ephemeral volumes get a claim owned by their pod; a bound claim's grown request is copied to its provisioned volume and status at once; a claim that asks to be cloned or restored (`dataSource`, `dataSourceRef`) stays `Pending` with a warning event instead of getting an empty directory. `WaitForFirstConsumer`, `allowVolumeExpansion`, `ReadWriteOncePod`, CSI kinds and upstream's storage e2e suite stay out (a broader proposal, 0038, was withdrawn). See "M5 amendment" below.
 
 ## Context
 
@@ -46,3 +47,14 @@ Constraints: ADR 0001 (synchronous core, no fs), ADR 0012 (served kinds come fro
 - The executor's contract grows by one rule (claim volumes arrive as `hostPath`), with no change to the `WorkloadExecutor` trait. Directory removal is level-triggered in the shell, so a crash between deleting a PV and its directory leaves a directory the next sweep removes.
 - Not done at M2: expansion, `WaitForFirstConsumer` topology, volume snapshots, `Recycle`, CSI, `VolumeAttachment`, capacity enforcement (§8 places them at M5+).
 - Follow-ups: step 5 implements the mount and the sweep; M4 decides forks' directories.
+
+## M5 amendment (2026-12-07)
+
+M5 (README §8, §12) asks for "StorageClass/PV dynamic provisioning". kubemu emulates the behaviour of PVCs that charts, operators and tests observe; it does not reimplement upstream's volume subsystem. The gaps that make a chart or operator fail or hang today are closed, and nothing else:
+
+- **Generic ephemeral volumes.** For each `volumes[].ephemeral` of a pod, the volume controller creates the claim `<pod>-<volume>` from `volumeClaimTemplate` (its labels, annotations and spec), owned by the pod (`controller: true`, `blockOwnerDeletion: true`), so the garbage collector deletes it with the pod. From then on the scheduler, the kubelet and protection treat the volume as a `persistentVolumeClaim` volume of that claim. A claim of that name not owned by the pod is never used: the pod stays `Unschedulable` with upstream's message (`PVC <ns>/<name> was not created for pod <ns>/<pod> (pod is not owner)`). Before this, such pods failed with `CreateContainerConfigError`.
+- **Resize.** When a bound claim's `resources.requests.storage` grows past the capacity of its volume and the volume was provisioned by `kubemu.dev/dir`, the volume controller raises the volume's `spec.capacity` to the request; the claim's `status.capacity` follows in the next write as it already does. Directories have no size, so nothing else changes. Upstream's `allowVolumeExpansion` admission check, the `Resizing` conditions and node expansion are not ported: a resize kind would refuse succeeds on kubemu. Statically provisioned volumes are not resized (no resizer for them, as upstream).
+- **Data sources.** A claim with `spec.dataSource` or `spec.dataSourceRef` is not provisioned by `kubemu.dev/dir`: it stays `Pending` with one `ProvisioningFailed` warning event saying kubemu cannot clone or restore volumes. It may still bind to a matching existing volume, as upstream.
+- **Unchanged:** every claim still binds at once (`WaitForFirstConsumer` ignored, the default class stays `Immediate`), access modes and capacity stay metadata, and no other `storage.k8s.io` kind is served.
+- **Checks:** unit tests of the controller, a DST invariant (every `ephemeral` volume of a pod that is not deleting is served only by a claim the pod owns), and the real-executor test of claim volumes extended with an ephemeral volume.
+
