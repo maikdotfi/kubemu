@@ -8,8 +8,8 @@
 # Checks, with a web pod behind a Service, a client pod and an HTTP
 # server on the host: without policies the client reaches web by name and
 # by IP, the API server on the node, and the host; a default-deny ingress
-# policy on web stalls the client's connections through the Service and
-# drops them by IP, and kubemu logs both denials; allowing the client's
+# policy on web makes the client's connections through the Service time
+# out at connect, as on kind, and drops them by IP, and kubemu logs both denials; allowing the client's
 # label on web's named port lets them through again; a default-deny
 # egress policy on the client breaks its DNS too, and cuts it off web by
 # IP, the node and the host; allowing egress to kube-system's kube-dns
@@ -123,6 +123,8 @@ nft list table bridge kubemu-netpol >/dev/null 2>&1 && fail "the queue table bel
 wait_for 20 "the client reaches web by name" reaches http://web/
 by_ip || fail "no policy: web by IP"
 to_node || fail "no policy: the API server on the node"
+connects() { k exec -n app client -- nc -z -w 2 "$cluster_ip" 80 >/dev/null 2>&1; }
+connects || fail "no policy: no handshake with web's Service"
 wait_for 10 "the client reaches the host" to_host
 echo "no policy: reached web by name and IP, the node, the host"
 
@@ -136,11 +138,13 @@ YAML
 wait_for 10 "web's default-deny ingress applied" sh -c "! $KUBECTL exec -n app client -- wget -qO- -T 2 http://$cluster_ip/"
 start=$(date +%s)
 if reaches "http://$cluster_ip/"; then fail "default-deny ingress let the client through"; fi
-[ $(($(date +%s) - start)) -ge 3 ] || fail "a denied connection should stall, not fail fast"
+[ $(($(date +%s) - start)) -ge 3 ] || fail "a denied connection should time out, not fail fast"
+# Dropped on its SYN, so the connect itself fails (ADR 0037, amended).
+if connects; then fail "a denied Service connection completed its handshake"; fi
 grep -q "NetworkPolicy denied (no ingress rule of app/web's policies allows it)" "$log" || fail "no denial in the log"
 if by_ip; then fail "default-deny ingress let the client reach web by IP"; fi
 grep -qF "NetworkPolicy denied (no ingress rule of app/web's policies allows it): $client_ip -> $web_ip:8080/TCP" "$log" || fail "no NFQUEUE denial in the log"
-echo "default-deny ingress: stalled through the Service, dropped by IP, logged"
+echo "default-deny ingress: connects through the Service time out, dropped by IP, logged"
 
 policy <<'YAML'
 apiVersion: networking.k8s.io/v1

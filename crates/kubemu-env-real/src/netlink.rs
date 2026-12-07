@@ -608,9 +608,10 @@ pub const NETPOL_TABLE: &str = "kubemu-netpol";
 /// `num`, in table [`NETPOL_TABLE`] of the current network namespace:
 /// bridged pod-to-pod traffic (`bridge` family, forward), pod traffic
 /// routed out of the namespace (`ip`, forward from `bridge`) and pod
-/// traffic to the node's address `node` (`ip`, input from `bridge`).
-/// What the node itself opens is never queued. Replaces existing tables.
-pub fn add_netpol_queue(node: Ipv4Addr, bridge: &str, num: u16) -> io::Result<()> {
+/// traffic to the namespace's own addresses, the node's and the Service
+/// IPs (`ip`, input from `bridge`). What the node itself opens is never
+/// queued. Replaces existing tables.
+pub fn add_netpol_queue(bridge: &str, num: u16) -> io::Result<()> {
     delete_table_in(nft::NFPROTO_IPV4, NETPOL_TABLE)?;
     delete_table_in(nft::NFPROTO_BRIDGE, NETPOL_TABLE)?;
     let new_table = (
@@ -618,27 +619,9 @@ pub fn add_netpol_queue(node: Ipv4Addr, bridge: &str, num: u16) -> io::Result<()
         NLM_F_CREATE,
         nft::Attrs::default().str(1, NETPOL_TABLE),
     );
-    let mut to_node = Vec::from(ifname_cmp(6, 0, bridge));
-    to_node.extend([
-        // ip daddr == node
-        expr(
-            "payload",
-            nft::Attrs::default()
-                .u32(1, 1)
-                .u32(2, 1)
-                .u32(3, 16)
-                .u32(4, 4),
-        ),
-        expr(
-            "cmp",
-            nft::Attrs::default()
-                .u32(1, 1)
-                .u32(2, 0)
-                .nest(3, data_value(&node.octets())),
-        ),
-    ]);
-    to_node.extend(ct_new());
-    to_node.push(queue(num));
+    let mut to_local = Vec::from(ifname_cmp(6, 0, bridge));
+    to_local.extend(ct_new());
+    to_local.push(queue(num));
     let mut out = Vec::from(ifname_cmp(6, 0, bridge));
     out.extend(ct_new());
     out.push(queue(num));
@@ -646,7 +629,7 @@ pub fn add_netpol_queue(node: Ipv4Addr, bridge: &str, num: u16) -> io::Result<()
         new_table.clone(),
         base_chain(NETPOL_TABLE, "input", "filter", 1, 0), // NF_INET_LOCAL_IN
         base_chain(NETPOL_TABLE, "forward", "filter", 2, 0), // NF_INET_FORWARD
-        rule(NETPOL_TABLE, "input", to_node),
+        rule(NETPOL_TABLE, "input", to_local),
         rule(NETPOL_TABLE, "forward", out),
     ])?;
     let mut bridged = Vec::from(ct_new());

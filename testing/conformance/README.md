@@ -14,8 +14,10 @@ Passing: ServiceAccounts (lifecycle, update, token mount and opt-out, projected 
 
 ## [sig-network] Netpol (M5's NetworkPolicy exit criterion, ADR 0037)
 
-`mise run conformance-netpol` (`scripts/conformance.sh netpol`) runs the `[sig-network] Netpol` tests of upstream `e2e.test` v1.37.3 against `kubemu up --executor real`. Every test not in [`netpol.skip`](netpol.skip) must pass; each skip names its issue. Not in CI yet: it does not pass (below).
+`mise run conformance-netpol` (`scripts/conformance.sh netpol`, CI's privileged job, about 10 minutes) runs the `[sig-network] Netpol` tests of upstream `e2e.test` v1.37.3 against `kubemu up --executor real`. Every test not in [`netpol.skip`](netpol.skip) must pass; each skip names its issue.
 
-51 tests at v1.37.3; 6 are skipped because UDP and SCTP Service ports are not proxied and every probe goes through a ClusterIP (#43).
+| Date | Tests | Pass | Skipped | Why skipped |
+|---|---|---|---|---|
+| 2026-12-07 | 51 | 44 | 7 | They need UDP or SCTP Service ports, which are not proxied, and every probe goes through a ClusterIP (#43) |
 
-Failing as of 2026-12-07: every test that expects a Service connection denied. kubemu accepts the connection and stalls it (ADR 0037 B1), and upstream's probe (`agnhost connect`) counts the handshake as connectivity; also a pod's connection to its own Service is always allowed in kubemu, denied by its ingress policy upstream. ADR 0037's proposed amendment of 2026-12-07 fixes both.
+Passing needed ADR 0037's amendment of 2026-12-07: a pod's Service connection is decided on its SYN, so a denied one times out at connect (upstream's probe, `agnhost connect`, counts a handshake as connectivity), and a pod reaching itself through its Service follows its own policies.

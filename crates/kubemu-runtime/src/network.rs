@@ -9,17 +9,19 @@
 //! accepted connection, by Service and port, and DNS once per query, by
 //! name and type, and carries the answer out here.
 //!
-//! NetworkPolicy (ADR 0037): the proxy asks `kubemu_net::policy` once per
-//! accepted connection, about the client and the backend it picked; a
-//! denied connection is held without data for the connect timeout, then
-//! closed (on kind the SYN is dropped and the client times out). DNS asks
-//! once per query, as egress to the virtual `kube-system/kube-dns` pod; a
-//! denied query gets no answer. Connections that do not cross the proxy
-//! or DNS (pod to pod by IP, pod to the node, pod egress out of the
-//! cluster) reach the core through NFQUEUE: the table `kubemu-netpol`
-//! queues the first packet of each new connection from a pod, the
-//! verdict drops or accepts it, and conntrack keeps that verdict for the
-//! connection's later packets.
+//! NetworkPolicy (ADR 0037): the table `kubemu-netpol` queues the first
+//! packet of each new connection a pod opens to NFQUEUE, the verdict
+//! drops or accepts it, and conntrack keeps that verdict for the
+//! connection's later packets. A pod's connection to a Service is decided
+//! on its SYN (ADR 0037, amended): the reader picks the backend and asks
+//! `kubemu_net::policy` about the client and that backend; denied, the
+//! SYN is dropped and the client times out at connect, as on kind;
+//! allowed, the proxy connects to that backend when it accepts the
+//! connection. Connections the proxy accepts without a pick (NodePorts
+//! from the host, the node, `--network-policy off`) are picked and
+//! decided at accept, the denied ones held without data for the connect
+//! timeout, then closed. DNS asks once per query, as egress to the
+//! virtual `kube-system/kube-dns` pod; a denied query gets no answer.
 //!
 //! A cluster's bridge (`kmu0`), gateway, Service addresses, DNS, the API
 //! server's pod listener and the host ends of pod veths live in its own
@@ -42,11 +44,11 @@ use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::os::fd::AsFd;
 use std::path::Path;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use kubemu_controllers::network::{Dataplane, Objects};
-use kubemu_env::Env;
+use kubemu_env::{Env, MonoTime};
 use kubemu_env_real::fs;
 use kubemu_env_real::linux::{self, NetNs};
 use kubemu_env_real::net::Dialer;
@@ -305,15 +307,15 @@ pub fn start(
         enforce: network_policy,
         gateway: net.gateway,
     };
+    let picks = Picks::default();
     if network_policy {
         // The reader first: the rules drop what no reader takes.
-        let gateway = net.gateway;
         let queue = net
             .ns
             .run(move || -> io::Result<NfQueue> {
                 let q = NfQueue::open(QUEUE)
                     .map_err(|e| io::Error::other(format!("NFQUEUE (nfnetlink_queue): {e}")))?;
-                netlink::add_netpol_queue(gateway, links::BRIDGE, QUEUE).map_err(|e| {
+                netlink::add_netpol_queue(links::BRIDGE, QUEUE).map_err(|e| {
                     io::Error::other(format!(
                         "nftables queue and bridge conntrack (nft_queue, nf_conntrack_bridge): {e}"
                     ))
@@ -330,7 +332,13 @@ pub fn start(
                      run with --network-policy off to store NetworkPolicies without enforcing them (ADR 0037)"
                 )
             })?;
-        rt.spawn(serve_queue(queue, rx.clone(), policy));
+        rt.spawn(serve_queue(
+            queue,
+            rx.clone(),
+            policy,
+            env.clone(),
+            Arc::clone(&picks),
+        ));
     }
     rt.spawn(serve_dns(
         Arc::new(sock),
@@ -347,6 +355,7 @@ pub fn start(
             faults,
             policy,
             snap: rx.clone(),
+            picks,
         },
         rtnl,
         net.bridge_index,
@@ -358,6 +367,15 @@ pub fn start(
 
 type Backends = Arc<RwLock<Route>>;
 
+/// Backends the NFQUEUE reader picked and allowed on a connection's SYN,
+/// by the client's and the Service's addresses, until the proxy accepts
+/// the connection (ADR 0037, amended).
+type Picks = Arc<Mutex<BTreeMap<(SocketAddrV4, SocketAddrV4), (SocketAddrV4, MonoTime)>>>;
+
+/// How long a pick waits for its connection; one whose handshake never
+/// completes is dropped after it.
+const PICK_TTL: Duration = Duration::from_secs(60);
+
 /// What every connection of a cluster's proxy needs.
 #[derive(Clone, Debug)]
 struct Ctx {
@@ -367,6 +385,7 @@ struct Ctx {
     policy: Policy,
     /// The latest objects, for NetworkPolicy decisions.
     snap: watch::Receiver<Arc<Snapshot>>,
+    picks: Picks,
 }
 
 async fn run_proxy(
@@ -440,16 +459,27 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const STALL: Duration = Duration::from_secs(600);
 
 async fn serve_tcp(sock: tokio::net::TcpListener, route: Backends, ctx: Ctx) {
+    let local = sock.local_addr().ok();
     loop {
         let Ok((client, from)) = sock.accept().await else {
             tokio::time::sleep(Duration::from_millis(100)).await;
             continue;
         };
+        // Picked and allowed on the SYN (ADR 0037, amended).
+        let picked = match (from, local) {
+            (SocketAddr::V4(from), Some(SocketAddr::V4(svc))) => ctx
+                .picks
+                .lock()
+                .expect("picks poisoned")
+                .remove(&(from, svc))
+                .map(|(b, _)| b),
+            _ => None,
+        };
         let (backend, fault, service) = {
             let r = route.read().expect("routes poisoned");
             let fault = ctx.faults.on_connection(&r.name, r.port);
             (
-                kubemu_net::proxy::pick(&r.backends, ctx.env.rng.as_ref()),
+                picked.or_else(|| kubemu_net::proxy::pick(&r.backends, ctx.env.rng.as_ref())),
                 fault,
                 r.service.clone(),
             )
@@ -457,6 +487,7 @@ async fn serve_tcp(sock: tokio::net::TcpListener, route: Backends, ctx: Ctx) {
         // ADR 0037 B1: the backend is picked first, as kube-proxy's DNAT,
         // then the client to that backend is decided.
         let denied = match (backend, from) {
+            _ if picked.is_some() => false,
             (Some(b), SocketAddr::V4(from)) => !ctx.policy.allows(
                 &ctx.snap.borrow(),
                 || format!("{from} -> {b} (Service {service})"),
@@ -599,10 +630,16 @@ async fn copy_until(
 /// The NFQUEUE queue of a cluster's namespace (queues are per namespace).
 const QUEUE: u16 = 100;
 
-/// ADR 0037's kernel path: decides each new connection a pod opens that
-/// does not go through the proxy or DNS (pod to pod by IP, to the node,
-/// out of the cluster), from the latest objects.
-async fn serve_queue(mut q: AsyncFd<NfQueue>, rx: watch::Receiver<Arc<Snapshot>>, policy: Policy) {
+/// ADR 0037's kernel path: decides each new connection a pod opens (to
+/// pods by IP, the node, a Service, out of the cluster) from the latest
+/// objects; DNS queries pass, since DNS decides per query.
+async fn serve_queue(
+    mut q: AsyncFd<NfQueue>,
+    rx: watch::Receiver<Arc<Snapshot>>,
+    policy: Policy,
+    env: Env,
+    picks: Picks,
+) {
     let mut gone = rx.clone();
     loop {
         tokio::select! {
@@ -619,6 +656,11 @@ async fn serve_queue(mut q: AsyncFd<NfQueue>, rx: watch::Receiver<Arc<Snapshot>>
                 let snap = Arc::clone(&rx.borrow());
                 for p in packets {
                     let accept = match Conn::of_packet(&p.packet) {
+                        Some(c) if snap.plan.service_ips.contains(&c.dst) => {
+                            Conn::source_port(&p.packet).is_none_or(|port| {
+                                to_service(&snap, policy, &env, &picks, c, port)
+                            })
+                        }
                         Some(c) => policy.allows(
                             &snap,
                             || format!("{} -> {}:{}/{}", c.src, c.dst, c.port, c.protocol.as_str()),
@@ -635,6 +677,50 @@ async fn serve_queue(mut q: AsyncFd<NfQueue>, rx: watch::Receiver<Arc<Snapshot>>
             r = gone.changed() => if r.is_err() { return },
         }
     }
+}
+
+/// The SYN of `c` from `c.src:port` to a Service IP (ADR 0037 B1,
+/// amended): picks the backend as the proxy would, decides the client to
+/// it, and keeps an allowed pick for the proxy. A retransmitted SYN keeps
+/// its connection's pick. Ports the proxy does not serve, and Services
+/// without ready endpoints (the proxy closes those), pass.
+fn to_service(
+    snap: &Snapshot,
+    policy: Policy,
+    env: &Env,
+    picks: &Picks,
+    c: Conn,
+    port: u16,
+) -> bool {
+    let route = snap.plan.listeners.get(&Listener {
+        ip: Some(c.dst),
+        port: c.port,
+    });
+    let (Some(r), Protocol::Tcp) = (route, c.protocol) else {
+        return true;
+    };
+    let key = (
+        SocketAddrV4::new(c.src, port),
+        SocketAddrV4::new(c.dst, c.port),
+    );
+    let now = env.clock.now();
+    let mut picks = picks.lock().expect("picks poisoned");
+    picks.retain(|_, (_, at)| now.saturating_since(*at) < PICK_TTL);
+    if picks.contains_key(&key) {
+        return true;
+    }
+    let Some(b) = kubemu_net::proxy::pick(&r.backends, env.rng.as_ref()) else {
+        return true;
+    };
+    let allowed = policy.allows(
+        snap,
+        || format!("{} -> {b} (Service {})", key.0, r.service),
+        |v| v.decide(&Conn::proxied(c.src, b)),
+    );
+    if allowed {
+        picks.insert(key, (b, now));
+    }
+    allowed
 }
 
 const UPSTREAM_TIMEOUT: Duration = Duration::from_secs(5);

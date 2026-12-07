@@ -140,11 +140,20 @@ jobs:
         run: |
           mkdir -p target/conformance/auth
           sudo -E KUBECTL="$(mise which kubectl)" scripts/conformance.sh auth
+      # M5's NetworkPolicy exit criterion (ADR 0037, E1): upstream's
+      # [sig-network] Netpol tests minus testing/conformance/netpol.skip.
+      - name: NetworkPolicy conformance
+        run: |
+          mkdir -p target/conformance/netpol
+          sudo -E KUBECTL="$(mise which kubectl)" scripts/conformance.sh netpol
       - name: Conformance summary
         if: always()
         run: |
-          [ -f target/conformance/auth/summary.txt ] || exit 0
-          { echo '### [sig-auth] conformance'; echo '```'; cat target/conformance/auth/summary.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          for s in auth:'[sig-auth]' netpol:'[sig-network] Netpol'; do
+            f=target/conformance/${s%%:*}/summary.txt
+            [ -f "$f" ] || continue
+            { echo "### ${s#*:} conformance"; echo '```'; cat "$f"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          done
       - name: Upload compatibility results
         if: always()
         uses: actions/upload-artifact@v4

@@ -3,3 +3,4 @@
 # other [sig-network] Netpol test must pass (scripts/conformance.sh netpol).
 \[LinuxOnly\] NetworkPolicy between server and client using UDP # #43 UDP Service ports are not proxied; upstream probes go through ClusterIPs
 \[Feature:SCTPConnectivity\] # #43 SCTP Service ports are not proxied; upstream probes go through ClusterIPs
+should enforce ingress policy allowing any port traffic to a server on a specific protocol # #43 its servers listen on TCP and UDP; UDP Service ports are not proxied

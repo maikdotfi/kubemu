@@ -2474,7 +2474,7 @@ fn connect_client(sim: &mut Sim<'_>, c: &str, m: &mut Manager) -> String {
         format!("dns from {src}"),
         objects.decide(node, |v| v.decide_dns(src, Protocol::Udp)),
         store.decide_dns(src, Protocol::Udp),
-        plain_verdict(&nps, src == node, false, src_pod, None),
+        plain_verdict(&nps, src == node, src_pod, None),
     )];
     let routes: Vec<_> = plan.listeners.values().collect();
     if !routes.is_empty() {
@@ -2485,13 +2485,7 @@ fn connect_client(sim: &mut Sim<'_>, c: &str, m: &mut Manager) -> String {
                 format!("{src} -> {} ({b})", r.service),
                 objects.decide(node, |v| v.decide(&conn)),
                 store.decide(&conn),
-                plain_verdict(
-                    &nps,
-                    src == node,
-                    src == *b.ip(),
-                    src_pod,
-                    by_ip.get(b.ip()).copied(),
-                ),
+                plain_verdict(&nps, src == node, src_pod, by_ip.get(b.ip()).copied()),
             ));
         }
     }
@@ -2504,17 +2498,16 @@ fn connect_client(sim: &mut Sim<'_>, c: &str, m: &mut Manager) -> String {
 }
 
 /// What any evaluator must decide where the stored policies make it plain
-/// (`None` elsewhere): the node and a pod to itself are allowed; so is a
-/// connection between ends no policy isolates; a direction isolated only
-/// by policies without rules for it is denied.
+/// (`None` elsewhere): the node is allowed; so is a connection between
+/// ends no policy isolates; a direction isolated only by policies without
+/// rules for it is denied, a pod through a Service to itself too.
 fn plain_verdict(
     nps: &[Value],
     from_node: bool,
-    to_self: bool,
     src: Option<&Value>,
     dst: Option<&Value>,
 ) -> Option<bool> {
-    if from_node || to_self {
+    if from_node {
         return Some(true);
     }
     let isolating = |pod: Option<&Value>, t: &str| -> Vec<&Value> {

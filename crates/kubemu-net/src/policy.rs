@@ -20,8 +20,11 @@
 //! kubemu's own rules (ADR 0037): connections the node (the cluster's
 //! gateway) opens are always allowed, as kind accepts what root on the
 //! node opens; a pod's connections to the node are egress like any other,
-//! allowed by `ipBlock` only; a pod talking to itself is allowed; DNS is a
-//! virtual pod `kube-system/kube-dns` ([`View::decide_dns`]).
+//! allowed by `ipBlock` only; DNS is a virtual pod `kube-system/kube-dns`
+//! ([`View::decide_dns`]). A pod reaching its own IP goes over its
+//! loopback and is never asked about; one reaching itself through a
+//! Service is decided like any other connection, as on kind (ADR 0037,
+//! amended).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -96,13 +99,21 @@ impl Conn {
             port: u16::from_be_bytes([port[0], port[1]]),
         })
     }
+
+    /// The source port of the packet [`Conn::of_packet`] reads, which
+    /// with its source address names the connection to the Service proxy.
+    pub fn source_port(p: &[u8]) -> Option<u16> {
+        let ihl = usize::from(*p.first()? & 0x0f) * 4;
+        let port = p.get(ihl..ihl + 2)?;
+        Some(u16::from_be_bytes([port[0], port[1]]))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Verdict {
     pub allowed: bool,
     /// Why, for logs and reports: the policies that allowed it, the pod
-    /// whose policies denied it, or a rule (`node`, `self`, `not isolated`).
+    /// whose policies denied it, or a rule (`node`, `not isolated`).
     pub by: String,
 }
 
@@ -217,9 +228,6 @@ impl<'a> View<'a> {
 
     /// Whether `c` may be opened.
     pub fn decide(&self, c: &Conn) -> Verdict {
-        if c.src == c.dst {
-            return allow("self");
-        }
         self.between(self.end(c.src), self.end(c.dst), c)
     }
 
@@ -484,7 +492,7 @@ mod tests {
     }
 
     #[test]
-    fn node_and_self() {
+    fn node_and_hairpin() {
         let p = [deny_all("app")];
         assert!(!decide(&p, tcp(WEB, DB, 5432)).allowed);
         assert_eq!(decide(&p, tcp(NODE, DB, 5432)).by, "node");
@@ -506,7 +514,9 @@ mod tests {
         assert_eq!(decide(&api, tcp(DB, NODE, 6443)).by, "egress by app/api");
         let sel = [deny_all("app"), to(json!({"namespaceSelector": {}}))];
         assert!(!decide(&sel, tcp(DB, NODE, 6443)).allowed);
-        assert_eq!(decide(&p, tcp(DB, DB, 5432)).by, "self");
+        // A pod to itself (through a Service: over loopback it is never
+        // asked) is decided by its own rules, as on kind.
+        assert!(!decide(&p, tcp(DB, DB, 5432)).allowed);
         assert_eq!(decide(&[], tcp(WEB, DB, 5432)).by, "not isolated");
     }
 
@@ -522,6 +532,7 @@ mod tests {
         syn.extend([0; 16]);
         let c = Conn::of_packet(&syn).unwrap();
         assert_eq!(c, tcp(WEB, DB, 5432));
+        assert_eq!(Conn::source_port(&syn), Some(40000));
         // A later fragment, ICMP and a truncated header open nothing.
         let mut later = syn.clone();
         later[7] = 1;
