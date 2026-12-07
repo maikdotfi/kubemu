@@ -34,6 +34,9 @@
 //! - NetworkPolicies come and go over the bare pods and namespaces are
 //!   relabelled; pods (or the node) connect to Services and query DNS
 //!   (ADR 0037);
+//! - Gateway API's CRDs are installed; Gateways (of kubemu's class or
+//!   another implementation's), HTTPRoutes and ReferenceGrants come and
+//!   go (ADR 0040);
 //! - the built-in controllers (`kubemu-controllers`, `kubemu-scheduler`)
 //!   are actors too, stepped one at a time between client requests.
 //!
@@ -60,7 +63,11 @@
 //! webhooks see it, no webhook runs more than twice for one object, and
 //! an update whose object moved while it waited re-ran admission, and the
 //! Service proxy's plan and NetworkPolicy verdicts are those over the
-//! store (and agree with what the policies make plain).
+//! store (and agree with what the policies make plain), and every served
+//! HTTPRoute rule belongs to a kubemu Gateway its route names, routing to
+//! the ready endpoints of a Service it may reference. Once settled,
+//! kubemu's Gateways count exactly their attached routes, and no other
+//! implementation's Gateway or parent entry is written.
 
 pub mod fixture;
 
@@ -194,6 +201,9 @@ fn controllers(
             Box::new(Recorder(applied.clone())),
             INGRESS_IP,
         ),
+    ));
+    cs.push(Box::new(
+        kubemu_controllers::gateway::GatewayController::new(sim.env.clone(), Some(INGRESS_IP)),
     ));
     let proxied = Proxied::default();
     cs.push(Box::new(
@@ -751,6 +761,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
                 .json(&json!({"metadata": {"name": "team"}})),
             &[201],
         );
+        install_gateway_api(&mut sim, c);
         let mut i = Informer::default();
         i.relist(&mut sim, c);
         informers.insert(c.to_owned(), i);
@@ -777,7 +788,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         let name = format!("cm-{}", rng.below(cfg.keys_per_namespace));
         let path = format!("{}/{name}", cms(ns));
 
-        let what = match rng.below(54) {
+        let what = match rng.below(57) {
             0..=4 => {
                 let mut body =
                     json!({"metadata": {"name": name}, "data": {"v": rng.next_u64().to_string()}});
@@ -1096,6 +1107,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
             46..=47 => lease_client(&mut sim, c, ns),
             48..=51 => webhook_client(&mut sim, c, ns),
             52 => netpol_client(&mut sim, c, ns),
+            54..=56 => gateway_client(&mut sim, c, ns),
             53 => {
                 let m = managers.get_mut(c).expect("manager exists");
                 connect_client(&mut sim, c, m)
@@ -1121,6 +1133,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         check_pods(&mut sim, c);
         check_volumes(&mut sim, c);
         check_ingress_table(&mut sim, c);
+        check_gateway_table(&mut sim, c);
         for f in std::mem::take(&mut *fired.lock().expect("sink poisoned")) {
             faults += 1;
             let _ = writeln!(sim.trace, "{step} {f}");
@@ -1165,6 +1178,7 @@ pub fn run(seed: u64, cfg: &Config) -> Outcome {
         }
         check_settled(&mut sim, c);
         check_ingress_settled(&mut sim, c, &tables[c]);
+        check_gateways_settled(&mut sim, c);
         // Every pod now holds an IP: connect from them (ADR 0037).
         let m = managers.get_mut(c).expect("manager exists");
         for _ in 0..20 {
@@ -2363,6 +2377,328 @@ fn ingress_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
     }
 }
 
+/// Gateway API (ADR 0040): Gateway and HTTPRoute names, the listener
+/// names the sim gives Gateways, and an implementation other than kubemu.
+const GATEWAYS: [&str; 2] = ["gw-0", "gw-1"];
+const ROUTES: [&str; 3] = ["route-0", "route-1", "route-2"];
+const LISTENERS: [&str; 3] = ["l0", "l1", "l2"];
+const OTHER_GATEWAY_CONTROLLER: &str = "example.com/other-gateway";
+
+/// Gateway API's CRDs (without their schemas) and a GatewayClass of
+/// another implementation; the gateway controller adds `kubemu`.
+fn install_gateway_api(sim: &mut Sim<'_>, c: &str) {
+    let g = kubemu_ingress::gateway::GROUP;
+    for (kind, plural, scope) in [
+        ("GatewayClass", "gatewayclasses", "Cluster"),
+        ("Gateway", "gateways", "Namespaced"),
+        ("HTTPRoute", "httproutes", "Namespaced"),
+        ("ReferenceGrant", "referencegrants", "Namespaced"),
+    ] {
+        let crd = json!({"metadata": {"name": format!("{plural}.{g}"),
+                "annotations": {"gateway.networking.k8s.io/bundle-version": "v1.7.0"}},
+            "spec": {"group": g, "names": {"kind": kind, "plural": plural}, "scope": scope,
+                "versions": [{"name": "v1", "served": true, "storage": true, "subresources": {"status": {}},
+                    "schema": {"openAPIV3Schema": {"type": "object", "x-kubernetes-preserve-unknown-fields": true}}}]}});
+        let req = HttpRequest::new(
+            "POST",
+            "/apis/apiextensions.k8s.io/v1/customresourcedefinitions",
+        )
+        .json(&crd);
+        sim.call(c, req, &[201]);
+    }
+    let other = json!({"metadata": {"name": "other"}, "spec": {"controllerName": OTHER_GATEWAY_CONTROLLER}});
+    let req = HttpRequest::new("POST", &format!("/apis/{g}/v1/gatewayclasses")).json(&other);
+    sim.call(c, req, &[201]);
+}
+
+/// Creates and deletes Gateways (of kubemu's class or another's, with
+/// HTTP and TCP listeners), HTTPRoutes attached to them by name or
+/// listener, across namespaces, with weighted backends in either
+/// namespace, and ReferenceGrants for those backends. Listener and route
+/// hostnames always intersect, so attachment depends on names,
+/// protocols and namespaces only.
+fn gateway_client(sim: &mut Sim<'_>, c: &str, ns: &str) -> String {
+    let g = kubemu_ingress::gateway::GROUP;
+    let other_ns = if ns == "default" { "team" } else { "default" };
+    let gws = format!("/apis/{g}/v1/namespaces/{ns}/gateways");
+    let routes = format!("/apis/{g}/v1/namespaces/{ns}/httproutes");
+    let grants = format!("/apis/{g}/v1/namespaces/{ns}/referencegrants");
+    match sim.rng.below(8) {
+        0..=1 => {
+            let name = sim.pick(&GATEWAYS);
+            let listeners: Vec<Value> = LISTENERS[..1 + sim.rng.below(3) as usize]
+                .iter()
+                .map(|l| {
+                    let mut v = json!({"name": l, "port": if sim.rng.chance(0.5) { 80 } else { 8080 },
+                        "protocol": sim.pick(&["HTTP", "HTTP", "TCP"]),
+                        "allowedRoutes": {"namespaces": {"from": sim.pick(&["Same", "All"])}}});
+                    let h = sim.pick(&["", "a.test", "*.test"]);
+                    if !h.is_empty() {
+                        v["hostname"] = json!(h);
+                    }
+                    v
+                })
+                .collect();
+            let class = sim.pick(&["kubemu", "kubemu", "other"]);
+            let body = json!({"metadata": {"name": name},
+                "spec": {"gatewayClassName": class, "listeners": listeners}});
+            let (s, _) = sim.call(c, HttpRequest::new("POST", &gws).json(&body), CREATE_OK);
+            format!("create gateway {ns}/{name} ({class}) -> {s}")
+        }
+        2..=4 => {
+            let name = sim.pick(&ROUTES);
+            let parents: Vec<Value> = (0..1 + sim.rng.below(2))
+                .map(|_| {
+                    let mut p = json!({"name": sim.pick(&GATEWAYS)});
+                    if sim.rng.chance(0.3) {
+                        p["namespace"] = json!(other_ns);
+                    }
+                    if sim.rng.chance(0.4) {
+                        p["sectionName"] = json!(sim.pick(&LISTENERS));
+                    }
+                    p
+                })
+                .collect();
+            let rules: Vec<Value> = (0..1 + sim.rng.below(2))
+                .map(|_| {
+                    let backends: Vec<Value> = (0..1 + sim.rng.below(2))
+                        .map(|_| {
+                            let mut b = json!({"name": sim.pick(&SERVICES), "port": 80,
+                                "weight": sim.rng.below(3)});
+                            if sim.rng.chance(0.2) {
+                                b["namespace"] = json!(other_ns);
+                            }
+                            b
+                        })
+                        .collect();
+                    json!({"matches": [{"path": {"type": sim.pick(&["Exact", "PathPrefix"]),
+                        "value": sim.pick(&INGRESS_PATHS)}}], "backendRefs": backends})
+                })
+                .collect();
+            let mut spec = json!({"parentRefs": parents, "rules": rules});
+            if sim.rng.chance(0.5) {
+                spec["hostnames"] = json!(["a.test"]);
+            }
+            let body = json!({"metadata": {"name": name}, "spec": spec});
+            let (s, _) = sim.call(c, HttpRequest::new("POST", &routes).json(&body), CREATE_OK);
+            format!("create httproute {ns}/{name} -> {s}")
+        }
+        5 => {
+            let name = sim.pick(&GATEWAYS);
+            let req = HttpRequest::new("DELETE", &format!("{gws}/{name}"));
+            let (s, _) = sim.call(c, req, &[200, 404]);
+            format!("delete gateway {ns}/{name} -> {s}")
+        }
+        6 => {
+            let name = sim.pick(&ROUTES);
+            let req = HttpRequest::new("DELETE", &format!("{routes}/{name}"));
+            let (s, _) = sim.call(c, req, &[200, 404]);
+            format!("delete httproute {ns}/{name} -> {s}")
+        }
+        _ if sim.rng.chance(0.5) => {
+            // Lets routes in the other namespace use this one's Services.
+            let mut to = json!({"group": "", "kind": "Service"});
+            if sim.rng.chance(0.5) {
+                to["name"] = json!(sim.pick(&SERVICES));
+            }
+            let body = json!({"metadata": {"name": "grant"}, "spec": {
+                "from": [{"group": g, "kind": "HTTPRoute", "namespace": other_ns}], "to": [to]}});
+            let (s, _) = sim.call(c, HttpRequest::new("POST", &grants).json(&body), CREATE_OK);
+            format!("create referencegrant {ns}/grant -> {s}")
+        }
+        _ => {
+            let req = HttpRequest::new("DELETE", &format!("{grants}/grant"));
+            let (s, _) = sim.call(c, req, &[200, 404]);
+            format!("delete referencegrant {ns}/grant -> {s}")
+        }
+    }
+}
+
+/// Whether Gateway `gw`'s class is kubemu's, from the stored classes.
+fn kubemu_gateway(classes: &[Value], gw: &Value) -> bool {
+    !object::is_deleting(gw)
+        && classes.iter().any(|k| {
+            object::name(k) == gw["spec"]["gatewayClassName"]
+                && k["spec"]["controllerName"] == kubemu_ingress::gateway::CONTROLLER
+        })
+}
+
+/// Gateway API routing invariants after every step (ADR 0040), from the
+/// stored objects: every served rule comes from a live HTTPRoute that
+/// names a live Gateway of kubemu's class as a parent; a rule's
+/// resolved backends are the ready endpoints of the named Service, in
+/// another namespace only with a ReferenceGrant there.
+fn check_gateway_table(sim: &mut Sim<'_>, c: &str) {
+    let o = ingress_objects(sim, c);
+    let t = build_table(&o);
+    let [_, _, services, slices, _, classes, gws, routes, grants, _] = &o;
+    let mut bad = Vec::new();
+    for r in t
+        .gateway
+        .http
+        .values()
+        .chain(t.gateway.https.values())
+        .flatten()
+    {
+        let mut l = r.listener.splitn(3, '/');
+        let (gns, gname) = (l.next().unwrap_or(""), l.next().unwrap_or(""));
+        let owned = gws.iter().any(|g| {
+            object::namespace(g) == gns && object::name(g) == gname && kubemu_gateway(classes, g)
+        });
+        if !owned {
+            bad.push(format!(
+                "{} served for {}, not a kubemu Gateway",
+                r.route, r.listener
+            ));
+        }
+        let mut k = r.route.splitn(3, '/');
+        let (rns, rname) = (k.next().unwrap_or(""), k.next().unwrap_or(""));
+        let names_it = routes.iter().any(|x| {
+            object::namespace(x) == rns
+                && object::name(x) == rname
+                && !object::is_deleting(x)
+                && x["spec"]["parentRefs"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|p| p["name"] == gname && p["namespace"].as_str().unwrap_or(rns) == gns)
+        });
+        if !names_it {
+            bad.push(format!(
+                "{} served for {} without naming it",
+                r.route, r.listener
+            ));
+        }
+        for b in &r.backends {
+            let Ok(Target::Service { service, endpoints }) = &b.target else {
+                continue;
+            };
+            let (ns, rest) = service.split_once('/').unwrap_or(("", ""));
+            let name = rest.split(':').next().unwrap_or("");
+            let exists = services
+                .iter()
+                .any(|s| object::namespace(s) == ns && object::name(s) == name);
+            let granted = ns == rns
+                || grants.iter().any(|g| {
+                    object::namespace(g) == ns
+                        && g["spec"]["from"][0]["namespace"] == rns
+                        && g["spec"]["to"][0]["name"]
+                            .as_str()
+                            .is_none_or(|n| n == name)
+                });
+            let want = ready_endpoints(slices, ns, name);
+            let mut have: Vec<String> = endpoints.iter().map(|e| e.to_string()).collect();
+            have.sort();
+            if !exists || !granted || have != want {
+                bad.push(format!(
+                    "{} routes to {service} at {have:?}, want {want:?} (granted: {granted})",
+                    r.route
+                ));
+            }
+        }
+    }
+    for b in bad {
+        sim.violations
+            .push(format!("step {}: {c}: gateway: {b}", sim.step));
+    }
+}
+
+/// Once settled: kubemu's Gateways carry the ingress address and, per
+/// listener, `attachedRoutes` equal to the live routes that name the
+/// Gateway (and the listener, if they name one) from a namespace the
+/// listener allows, when its protocol is HTTP; other Gateways have no
+/// status; kubemu's HTTPRoute parent entries are exactly the parentRefs
+/// to kubemu's Gateways.
+fn check_gateways_settled(sim: &mut Sim<'_>, c: &str) {
+    let o = ingress_objects(sim, c);
+    let [_, _, _, _, _, classes, gws, routes, ..] = &o;
+    let ctrl = kubemu_ingress::gateway::CONTROLLER;
+    let mut bad = Vec::new();
+    let live: Vec<&Value> = routes.iter().filter(|r| !object::is_deleting(r)).collect();
+    for g in gws {
+        let (gns, gname) = (object::namespace(g), object::name(g));
+        if !kubemu_gateway(classes, g) {
+            if !g["status"].is_null() {
+                bad.push(format!(
+                    "{gns}/{gname} of another class has status {}",
+                    g["status"]
+                ));
+            }
+            continue;
+        }
+        if g["status"]["addresses"] != json!([{"type": "IPAddress", "value": INGRESS_IP}]) {
+            bad.push(format!(
+                "{gns}/{gname} addresses {}",
+                g["status"]["addresses"]
+            ));
+        }
+        for l in g["spec"]["listeners"].as_array().into_iter().flatten() {
+            let lname = l["name"].as_str().unwrap_or("");
+            let takes = l["protocol"] == "HTTP" || l["protocol"] == "HTTPS";
+            let all = l["allowedRoutes"]["namespaces"]["from"] == "All";
+            let want = live
+                .iter()
+                .filter(|r| {
+                    let rns = object::namespace(r);
+                    takes
+                        && (all || rns == gns)
+                        && r["spec"]["parentRefs"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .any(|p| {
+                                p["name"] == gname
+                                    && p["namespace"].as_str().unwrap_or(rns) == gns
+                                    && p["sectionName"].as_str().is_none_or(|s| s == lname)
+                            })
+                })
+                .count();
+            let have = g["status"]["listeners"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|s| s["name"] == lname)
+                .map(|s| s["attachedRoutes"].clone());
+            if have != Some(json!(want)) {
+                bad.push(format!(
+                    "{gns}/{gname}/{lname} attachedRoutes {have:?}, want {want}"
+                ));
+            }
+        }
+    }
+    for r in &live {
+        let rns = object::namespace(r);
+        let to_ours = r["spec"]["parentRefs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|p| {
+                let pns = p["namespace"].as_str().unwrap_or(rns);
+                gws.iter().any(|g| {
+                    object::namespace(g) == pns
+                        && object::name(g) == p["name"]
+                        && kubemu_gateway(classes, g)
+                })
+            })
+            .count();
+        let entries = r["status"]["parents"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|p| p["controllerName"] == ctrl)
+            .count();
+        if entries != to_ours {
+            bad.push(format!(
+                "httproute {rns}/{} has {entries} kubemu parents, want {to_ours}",
+                object::name(r)
+            ));
+        }
+    }
+    for b in bad {
+        sim.violations.push(format!("{c}: gateway: {b}"));
+    }
+}
+
 /// NetworkPolicy names (in each namespace), and the `tier` labels the
 /// sim's namespaces take turns at.
 const NETPOLS: [&str; 3] = ["np-0", "np-1", "np-2"];
@@ -2604,25 +2940,84 @@ fn store_list(sim: &Sim<'_>, c: &str, group: &str, plural: &str) -> Vec<Value> {
         .collect()
 }
 
-/// The routing table of the stored objects, with what it was built from.
-fn ingress_objects(sim: &Sim<'_>, c: &str) -> [Vec<Value>; 5] {
+/// Custom resources of every namespace, by group and plural.
+fn store_list_custom(sim: &Sim<'_>, c: &str, group: &str, plural: &str) -> Vec<Value> {
+    let Ok(cs) = sim.api.store().cluster(c) else {
+        return Vec::new();
+    };
+    cs.list(&format!("{plural}.{group}"), None)
+        .0
+        .into_iter()
+        .map(|(_, o)| (*o.value).clone())
+        .collect()
+}
+
+/// The routing table of the stored objects, with what it was built from:
+/// Ingresses, IngressClasses, Services, EndpointSlices, Secrets, then
+/// GatewayClasses, Gateways, HTTPRoutes, ReferenceGrants and Namespaces.
+fn ingress_objects(sim: &Sim<'_>, c: &str) -> [Vec<Value>; 10] {
+    let gw = kubemu_ingress::gateway::GROUP;
     [
         store_list(sim, c, "networking.k8s.io", "ingresses"),
         store_list(sim, c, "networking.k8s.io", "ingressclasses"),
         store_list(sim, c, "", "services"),
         store_list(sim, c, "discovery.k8s.io", "endpointslices"),
         store_list(sim, c, "", "secrets"),
+        store_list_custom(sim, c, gw, "gatewayclasses"),
+        store_list_custom(sim, c, gw, "gateways"),
+        store_list_custom(sim, c, gw, "httproutes"),
+        store_list_custom(sim, c, gw, "referencegrants"),
+        store_list(sim, c, "", "namespaces"),
     ]
 }
 
-fn build_table(o: &[Vec<Value>; 5]) -> Table {
+fn build_table(o: &[Vec<Value>; 10]) -> Table {
     Table::build(&Objects {
         ingresses: o[0].iter().collect(),
         classes: o[1].iter().collect(),
         services: o[2].iter().collect(),
         slices: o[3].iter().collect(),
         secrets: o[4].iter().collect(),
+        gateway_classes: o[5].iter().collect(),
+        gateways: o[6].iter().collect(),
+        http_routes: o[7].iter().collect(),
+        reference_grants: o[8].iter().collect(),
+        namespaces: o[9].iter().collect(),
     })
+}
+
+/// The ready `ip:port` endpoints of Service `ns/name`'s slices, sorted,
+/// read from the slices without the proxy's own logic.
+fn ready_endpoints(slices: &[Value], ns: &str, name: &str) -> Vec<String> {
+    let mut want: Vec<String> = slices
+        .iter()
+        .filter(|s| {
+            object::namespace(s) == ns
+                && s["metadata"]["labels"]["kubernetes.io/service-name"] == name
+        })
+        .filter(|s| s["ports"][0]["port"].is_u64())
+        .flat_map(|s| {
+            let port = s["ports"][0]["port"].clone();
+            s["endpoints"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|e| e["conditions"]["ready"] != false)
+                .flat_map(move |e| {
+                    let port = port.clone();
+                    e["addresses"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(move |a| format!("{}:{port}", a.as_str().unwrap_or("")))
+                })
+        })
+        .collect();
+    want.sort();
+    want.dedup();
+    want
 }
 
 /// Routing table invariants after every step (ADR 0022), checked against
@@ -2634,7 +3029,7 @@ fn build_table(o: &[Vec<Value>; 5]) -> Table {
 fn check_ingress_table(sim: &mut Sim<'_>, c: &str) {
     let o = ingress_objects(sim, c);
     let t = build_table(&o);
-    let [ings, classes, services, slices, _] = &o;
+    let [ings, classes, services, slices, ..] = &o;
     let ours: Vec<&str> = classes
         .iter()
         .filter(|k| k["spec"]["controller"] == kubemu_ingress::CONTROLLER)
@@ -2720,34 +3115,7 @@ fn check_ingress_table(sim: &mut Sim<'_>, c: &str) {
             if let Target::Service { service, endpoints } = &r.backend.target {
                 let (ns, rest) = service.split_once('/').unwrap_or(("", ""));
                 let name = rest.split(':').next().unwrap_or("");
-                let mut want: Vec<String> = slices
-                    .iter()
-                    .filter(|s| {
-                        object::namespace(s) == ns
-                            && s["metadata"]["labels"]["kubernetes.io/service-name"] == name
-                    })
-                    .filter(|s| s["ports"][0]["port"].is_u64())
-                    .flat_map(|s| {
-                        let port = s["ports"][0]["port"].clone();
-                        s["endpoints"]
-                            .as_array()
-                            .cloned()
-                            .unwrap_or_default()
-                            .into_iter()
-                            .filter(|e| e["conditions"]["ready"] != false)
-                            .flat_map(move |e| {
-                                let port = port.clone();
-                                e["addresses"]
-                                    .as_array()
-                                    .cloned()
-                                    .unwrap_or_default()
-                                    .into_iter()
-                                    .map(move |a| format!("{}:{port}", a.as_str().unwrap_or("")))
-                            })
-                    })
-                    .collect();
-                want.sort();
-                want.dedup();
+                let want = ready_endpoints(slices, ns, name);
                 let mut have: Vec<String> = endpoints.iter().map(|e| e.to_string()).collect();
                 have.sort();
                 let exists = services

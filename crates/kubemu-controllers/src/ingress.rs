@@ -1,6 +1,7 @@
 //! The built-in Ingress controller (README §6, ADR 0022):
 //! from the stored Ingresses, IngressClasses, Services, EndpointSlices and
-//! Secrets it builds the routing table ([`kubemu_ingress::Table`]), hands
+//! Secrets, and Gateway API's Gateways and HTTPRoutes (ADR 0040), it
+//! builds the routing table ([`kubemu_ingress::Table`]), hands
 //! it to an [`IngressDataplane`] when one of them changed, and writes the
 //! `status.loadBalancer` of the Ingresses kubemu owns. The shell
 //! (`kubemu_runtime::ingress`) serves the table on the cluster's ingress
@@ -11,7 +12,7 @@
 //! wrote is cleared when kubemu stops owning the Ingress.
 
 use kubemu_env::MonoTime;
-use kubemu_ingress::{Objects, Table};
+use kubemu_ingress::Table;
 use serde_json::{Value, json};
 
 use crate::{Action, Controller, View, res};
@@ -64,18 +65,22 @@ impl Controller for IngressController {
 
     fn reconcile(&mut self, view: View<'_>, _now: MonoTime) -> Vec<Action> {
         let ingresses = res("networking.k8s.io", "ingresses");
-        let o = Objects {
-            ingresses: view.list(ingresses, None),
-            classes: view.list(res("networking.k8s.io", "ingressclasses"), None),
-            services: view.list(res("", "services"), None),
-            slices: view.list(res("discovery.k8s.io", "endpointslices"), None),
-            secrets: view.list(res("", "secrets"), None),
-        };
-        let seen: Vec<(String, String)> = [&o.ingresses, &o.classes, &o.services, &o.slices]
-            .into_iter()
-            .chain([&o.secrets])
-            .flat_map(|l| versions(l))
-            .collect();
+        let o = crate::gateway::objects(&view);
+        let seen: Vec<(String, String)> = [
+            &o.ingresses,
+            &o.classes,
+            &o.services,
+            &o.slices,
+            &o.secrets,
+            &o.gateway_classes,
+            &o.gateways,
+            &o.http_routes,
+            &o.reference_grants,
+            &o.namespaces,
+        ]
+        .into_iter()
+        .flat_map(|l| versions(l))
+        .collect();
         if self.seen.as_ref() == Some(&seen) {
             return Vec::new();
         }

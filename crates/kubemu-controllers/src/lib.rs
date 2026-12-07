@@ -37,6 +37,9 @@
 //! - [`hpa::HorizontalPodAutoscalerController`]: keeps HPA targets within
 //!   their bounds, without metrics (ADR 0039).
 //!
+//! - [`gateway::GatewayController`]: GatewayClass `kubemu` and the status
+//!   of kubemu's Gateway API objects (ADR 0040); registered by the shell.
+//!
 //! - [`network::ServiceProxyController`]: the Service proxy's and cluster
 //!   DNS's plan, for a `Dataplane` (real pods only, ADR 0003).
 //!
@@ -53,6 +56,7 @@ pub mod deployment;
 pub mod disruption;
 pub mod endpoints;
 pub mod events;
+pub mod gateway;
 pub mod gc;
 pub mod hpa;
 pub mod ingress;

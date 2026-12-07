@@ -1337,6 +1337,7 @@ dependencies = [
 name = "kubemu-ingress"
 version = "0.0.0"
 dependencies = [
+ "kubemu-env",
  "kubemu-net",
  "proptest",
  "serde_json",

@@ -564,6 +564,21 @@ impl Host {
             ));
             ingress = Some(addr);
         }
+        // Gateway API (ADR 0040): without an ingress port Gateways are
+        // accepted but not programmed (AddressNotAssigned).
+        let gateway_address = ingress.map(|a| {
+            if a.ip().is_unspecified() {
+                "127.0.0.1".to_owned()
+            } else {
+                a.ip().to_string()
+            }
+        });
+        controllers.push(Box::new(
+            kubemu_controllers::gateway::GatewayController::new(
+                env.clone(),
+                gateway_address.as_deref(),
+            ),
+        ));
         let at = format!("{}:{}", self.bind, s.port);
         let listener = kubemu_env_real::net::bind_tcp(&at)
             .map_err(|e| format!("cannot listen on {at}: {e}"))?;

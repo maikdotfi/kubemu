@@ -36,6 +36,16 @@
 //!   wildcard, else an entry without hosts (the default certificate).
 //!   A missing or malformed Secret counts as absent and is reported in
 //!   [`Table::warnings`].
+//!
+//! Gateway API's HTTPRoutes (ADR 0040, [`gateway`]) share the table and
+//! the port. A request on a TLS or plain connection is routed, in order,
+//! by the HTTPRoutes of a Gateway listener serving its exact host or a
+//! wildcard covering it, else by an Ingress host group, else by the
+//! HTTPRoutes serving any host, else by the Ingress rules without a host
+//! and the default backend. Certificates are picked in the same order. So
+//! a catch-all Gateway listener does not hide Ingresses with hosts.
+
+pub mod gateway;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddrV4;
@@ -125,6 +135,12 @@ pub struct Objects<'a> {
     pub services: Vec<&'a Value>,
     pub slices: Vec<&'a Value>,
     pub secrets: Vec<&'a Value>,
+    pub gateway_classes: Vec<&'a Value>,
+    pub gateways: Vec<&'a Value>,
+    pub http_routes: Vec<&'a Value>,
+    pub reference_grants: Vec<&'a Value>,
+    /// For `allowedRoutes` namespace selectors.
+    pub namespaces: Vec<&'a Value>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -139,8 +155,23 @@ pub struct Table {
     pub certificates: BTreeMap<String, Certificate>,
     /// `(namespace, name)` of the Ingresses kubemu owns.
     pub owned: BTreeSet<(String, String)>,
+    /// HTTPRoutes of kubemu's Gateways (ADR 0040).
+    pub gateway: gateway::Routes,
     /// Problems worth a log line: missing Secrets, Services, ports.
     pub warnings: Vec<String>,
+}
+
+/// Where a request goes ([`Table::resolve`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Route<'a> {
+    /// An HTTPRoute rule.
+    Gateway(&'a gateway::Rule),
+    /// HTTPRoutes serve the host, but none matches: 404 from the
+    /// listener of the group's first rule.
+    GatewayNotFound {
+        listener: &'a str,
+    },
+    Ingress(&'a Backend),
 }
 
 fn s<'a>(v: &'a Value, k: &str) -> &'a str {
@@ -279,8 +310,13 @@ impl Table {
                 if hosts.iter().all(|h| t.certificates.contains_key(h)) {
                     continue;
                 }
-                let Some(cert) = t.certificate_from(&key, ns, secret, o) else {
-                    continue;
+                let cert = match load_certificate(o, ns, secret) {
+                    Ok(c) => c,
+                    Err(problem) => {
+                        t.warnings
+                            .push(format!("ingress {key}: TLS secret {ns}/{secret} {problem}"));
+                        continue;
+                    }
                 };
                 for h in hosts {
                     t.certificates.entry(h).or_insert_with(|| cert.clone());
@@ -297,6 +333,9 @@ impl Table {
                     .then(a.path_type.cmp(&b.path_type))
             });
         }
+        let g = gateway::analyze(o, None);
+        t.gateway = g.routes;
+        t.warnings.extend(g.warnings);
         t
     }
 
@@ -312,92 +351,17 @@ impl Table {
     }
 
     fn target(&self, ns: &str, b: &Value, o: &Objects<'_>) -> Target {
-        let unavailable = |reason: String| Target::Unavailable { reason };
         let sb = &b["service"];
         if !sb.is_object() {
-            return unavailable(if b["resource"].is_object() {
-                "resource backends are not supported".into()
-            } else {
-                "no backend".into()
-            });
+            return Target::Unavailable {
+                reason: if b["resource"].is_object() {
+                    "resource backends are not supported".into()
+                } else {
+                    "no backend".into()
+                },
+            };
         }
-        let name = s(sb, "name");
-        let Some(svc) = o.services.iter().find(|v| {
-            let m = &v["metadata"];
-            s(m, "namespace") == ns && s(m, "name") == name && !deleting(v)
-        }) else {
-            return unavailable(format!("service {ns}/{name} not found"));
-        };
-        if svc["spec"]["type"] == "ExternalName" {
-            return unavailable(format!(
-                "service {ns}/{name} is ExternalName, which is not supported"
-            ));
-        }
-        let want = &sb["port"];
-        let sp = svc["spec"]["ports"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|p| p["protocol"].as_str().unwrap_or("TCP") == "TCP")
-            .find(|p| match want["number"].as_u64() {
-                Some(n) => p["port"].as_u64() == Some(n),
-                None => want["name"].is_string() && p["name"] == want["name"],
-            });
-        let Some(sp) = sp else {
-            let port = want["number"]
-                .as_u64()
-                .map_or_else(|| s(want, "name").to_owned(), |n| n.to_string());
-            return unavailable(format!("service {ns}/{name} has no TCP port {port}"));
-        };
-        let port_name = s(sp, "name");
-        let label = if port_name.is_empty() {
-            sp["port"].to_string()
-        } else {
-            port_name.to_owned()
-        };
-        Target::Service {
-            service: format!("{ns}/{name}:{label}"),
-            endpoints: kubemu_net::proxy::backends(svc, &o.slices, port_name, "TCP"),
-        }
-    }
-
-    fn certificate_from(
-        &mut self,
-        ing: &str,
-        ns: &str,
-        secret: &str,
-        o: &Objects<'_>,
-    ) -> Option<Certificate> {
-        let found = o.secrets.iter().find(|v| {
-            let m = &v["metadata"];
-            s(m, "namespace") == ns && s(m, "name") == secret
-        });
-        let problem = match found {
-            None => "not found",
-            Some(sec) => {
-                let pem = |k: &str| {
-                    sec["data"][k]
-                        .as_str()
-                        .and_then(base64_decode)
-                        .filter(|b| contains(b, b"-----BEGIN "))
-                };
-                match (pem("tls.crt"), pem("tls.key")) {
-                    (Some(cert_pem), Some(key_pem)) => {
-                        let m = &sec["metadata"];
-                        return Some(Certificate {
-                            secret: format!("{ns}/{secret}"),
-                            version: format!("{}/{}", s(m, "uid"), s(m, "resourceVersion")),
-                            cert_pem,
-                            key_pem,
-                        });
-                    }
-                    _ => "has no PEM tls.crt and tls.key",
-                }
-            }
-        };
-        self.warnings
-            .push(format!("ingress {ing}: TLS secret {ns}/{secret} {problem}"));
-        None
+        service_target(o, ns, s(sb, "name"), &sb["port"])
     }
 
     /// The rules a request for `host` (normalized) is matched against.
@@ -424,14 +388,121 @@ impl Table {
             .or(self.default_backend.as_ref())
     }
 
-    /// The certificate for a TLS client asking for `sni` (normalized).
+    /// Where a request on a TLS (`tls`) or plain connection for `host`
+    /// (normalized) goes, Gateway listeners and Ingresses together (see
+    /// the module docs); `None` is a 404.
+    pub fn resolve<'t>(
+        &'t self,
+        tls: bool,
+        host: &str,
+        req: &gateway::Request<'_>,
+    ) -> Option<Route<'t>> {
+        let gw = |rules: &'t [gateway::Rule]| -> Option<Route<'t>> {
+            Some(match rules.iter().find(|r| r.matches.matches(req)) {
+                Some(r) => Route::Gateway(r),
+                None => Route::GatewayNotFound {
+                    listener: rules.first().map_or("", |r| r.listener.as_str()),
+                },
+            })
+        };
+        if let Some(rules) = self.gateway.group(tls, host, true) {
+            return gw(rules);
+        }
+        let ingress_host = self.hosts.contains_key(host)
+            || wildcard(host).is_some_and(|w| self.hosts.contains_key(&w));
+        if !ingress_host && let Some(rules) = self.gateway.group(tls, host, false) {
+            return gw(rules);
+        }
+        self.route(host, req.path).map(Route::Ingress)
+    }
+
+    /// The certificate for a TLS client asking for `sni` (normalized), in
+    /// the order requests are routed.
     pub fn certificate(&self, sni: Option<&str>) -> Option<&Certificate> {
+        let g = &self.gateway.certificates;
         sni.and_then(|h| {
-            self.certificates
-                .get(h)
+            gateway::lookup(g, h)
+                .filter(|_| !h.is_empty())
+                .or_else(|| self.certificates.get(h))
                 .or_else(|| wildcard(h).and_then(|w| self.certificates.get(&w)))
         })
+        .or_else(|| g.get(""))
         .or_else(|| self.certificates.get(""))
+    }
+}
+
+/// A Service port (`{"number": n}` or `{"name": n}`) in namespace `ns`,
+/// with its ready endpoints, or why it cannot be proxied to.
+pub(crate) fn service_target(o: &Objects<'_>, ns: &str, name: &str, want: &Value) -> Target {
+    let unavailable = |reason: String| Target::Unavailable { reason };
+    let Some(svc) = o.services.iter().find(|v| {
+        let m = &v["metadata"];
+        s(m, "namespace") == ns && s(m, "name") == name && !deleting(v)
+    }) else {
+        return unavailable(format!("service {ns}/{name} not found"));
+    };
+    if svc["spec"]["type"] == "ExternalName" {
+        return unavailable(format!(
+            "service {ns}/{name} is ExternalName, which is not supported"
+        ));
+    }
+    let sp = svc["spec"]["ports"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| p["protocol"].as_str().unwrap_or("TCP") == "TCP")
+        .find(|p| match want["number"].as_u64() {
+            Some(n) => p["port"].as_u64() == Some(n),
+            None => want["name"].is_string() && p["name"] == want["name"],
+        });
+    let Some(sp) = sp else {
+        let port = want["number"]
+            .as_u64()
+            .map_or_else(|| s(want, "name").to_owned(), |n| n.to_string());
+        return unavailable(format!("service {ns}/{name} has no TCP port {port}"));
+    };
+    let port_name = s(sp, "name");
+    let label = if port_name.is_empty() {
+        sp["port"].to_string()
+    } else {
+        port_name.to_owned()
+    };
+    Target::Service {
+        service: format!("{ns}/{name}:{label}"),
+        endpoints: kubemu_net::proxy::backends(svc, &o.slices, port_name, "TCP"),
+    }
+}
+
+/// The PEM `tls.crt` and `tls.key` of Secret `ns/secret`, or what is wrong
+/// with it.
+pub(crate) fn load_certificate(
+    o: &Objects<'_>,
+    ns: &str,
+    secret: &str,
+) -> Result<Certificate, &'static str> {
+    let Some(sec) = o.secrets.iter().find(|v| {
+        let m = &v["metadata"];
+        s(m, "namespace") == ns && s(m, "name") == secret
+    }) else {
+        return Err("not found");
+    };
+    let pem = |k: &str| {
+        sec["data"][k]
+            .as_str()
+            .and_then(base64_decode)
+            .filter(|b| contains(b, b"-----BEGIN "))
+    };
+    match (pem("tls.crt"), pem("tls.key")) {
+        (Some(cert_pem), Some(key_pem)) => {
+            let m = &sec["metadata"];
+            Ok(Certificate {
+                secret: format!("{ns}/{secret}"),
+                version: format!("{}/{}", s(m, "uid"), s(m, "resourceVersion")),
+                cert_pem,
+                key_pem,
+            })
+        }
+        _ => Err("has no PEM tls.crt and tls.key"),
     }
 }
 

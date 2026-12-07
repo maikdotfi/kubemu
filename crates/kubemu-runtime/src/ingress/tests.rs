@@ -126,6 +126,7 @@ fn table(api: u16, web: u16) -> Table {
         services: vec![&sa, &sw, &sn],
         slices: vec![&la, &lw, &ln],
         secrets: secrets.iter().collect(),
+        ..Objects::default()
     })
 }
 
