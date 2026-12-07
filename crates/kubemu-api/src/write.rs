@@ -979,9 +979,15 @@ impl Api {
             return Ok(with_warnings(HttpResponse::json(200, obj), warnings));
         }
         let expected = old_rv.parse().ok();
-        // The last finalizer of a deleting object is gone: delete it.
+        // The last finalizer of a deleting object is gone: delete it. A
+        // namespace also waits for its `spec.finalizers` (`/finalize`).
         if o::is_deleting(&obj)
             && o::finalizers(&obj).is_empty()
+            && !(r.group.is_empty()
+                && r.plural == "namespaces"
+                && obj["spec"]["finalizers"]
+                    .as_array()
+                    .is_some_and(|f| !f.is_empty()))
             && !self.pod_awaits_kubelet(r, &obj)
         {
             self.cluster_mut(ctx.cluster)?

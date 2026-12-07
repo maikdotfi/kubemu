@@ -563,6 +563,15 @@ fn namespace_lifecycle() {
         200,
         "the namespace controller finishes it"
     );
+    // An update while `spec.finalizers` holds `kubernetes` keeps it, as
+    // upstream's ShouldDeleteNamespaceDuringUpdate.
+    let (s, _) = t.patch(
+        "/api/v1/namespaces/team",
+        "application/merge-patch+json",
+        json!({"metadata": {"labels": {"tier": "a"}}}),
+    );
+    assert_eq!(s, 200);
+    assert_eq!(t.get("/api/v1/namespaces/team").0, 200);
     // What the namespace controller does once the content is gone.
     t.delete("/api/v1/namespaces/team/configmaps/a");
     let (_, mut ns) = t.get("/api/v1/namespaces/team");
