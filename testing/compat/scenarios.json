@@ -357,6 +357,20 @@
       "baseline": {"type": "real-pods", "ref": "curl from the host to busybox httpd"}
     },
     {
+      "id": "real-gateway",
+      "title": "Gateway API's bundle and kubemu's GatewayClass: a Gateway with HTTP and HTTPS listeners routes HTTPRoutes with filters to real pods on the ingress port, next to Ingresses",
+      "kinds": ["GatewayClass", "Gateway", "HTTPRoute", "CustomResourceDefinition", "Secret", "Service", "Pod"],
+      "verbs": ["create", "get", "patch"],
+      "subresources": ["gateways/status", "httproutes/status"],
+      "executor": "real",
+      "requires": ["root", "network"],
+      "support": "partial",
+      "notes": "HTTP and HTTPS HTTPRoutes only; listener ports are not bound, every Gateway shares the ingress port (ADR 0040)",
+      "test": "scripts/real-pod-check.sh",
+      "run": "mise run real-pods",
+      "baseline": {"type": "real-pods", "ref": "curl from the host to busybox httpd"}
+    },
+    {
       "id": "real-concurrent-kubemus",
       "title": "Two kubemu up --executor real at once keep their own bridges",
       "kinds": [],

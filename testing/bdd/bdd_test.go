@@ -65,6 +65,10 @@ func TestFeatures(t *testing.T) {
 var (
 	installOnce sync.Once
 	installErr  error
+	// Gateway API's bundle, downloaded once per process.
+	bundleOnce sync.Once
+	bundle     string
+	bundleErr  error
 )
 
 // world is one scenario's state.
@@ -109,6 +113,10 @@ func initScenario(dir string) func(*godog.ScenarioContext) {
 		sc.Step(`^the control service eventually runs (\d+) ready replicas$`, w.controlReady)
 		sc.Step(`^the control service is scaled to (\d+) replicas$`, w.scaleControl)
 		sc.Step(`^the control service still answers$`, w.controlAnswers)
+		sc.Step(`^Gateway API's standard bundle is applied$`, w.gatewayAPI)
+		sc.Step(`^a Gateway "([^"]*)" of class "([^"]*)" listens for HTTP$`, w.gateway)
+		sc.Step(`^the chart is upgraded with "([^"]*)"$`, w.upgrade)
+		sc.Step(`^the app serves the greeting through route "([^"]*)" of listener "([^"]*)"$`, w.servesThrough)
 		sc.Step(`^replaying the fault log on a new fork of snapshot "([^"]*)" takes the same decisions and the app serves the greeting again$`, w.replay)
 	}
 }
@@ -161,9 +169,15 @@ func get(c *kubemuhelper.Cluster, host, path string) (int, string, error) {
 }
 
 func do(c *kubemuhelper.Cluster, method, host, path, body string) (int, string, error) {
+	status, _, b, err := doHeaders(c, method, host, path, body)
+	return status, b, err
+}
+
+// doHeaders is do with the response's headers.
+func doHeaders(c *kubemuhelper.Cluster, method, host, path, body string) (int, http.Header, string, error) {
 	req, err := http.NewRequest(method, "http://"+c.Ingress+path, strings.NewReader(body))
 	if err != nil {
-		return 0, "", err
+		return 0, nil, "", err
 	}
 	req.Host = host
 	if body != "" {
@@ -175,11 +189,11 @@ func do(c *kubemuhelper.Cluster, method, host, path, body string) (int, string, 
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, "", err
+		return 0, nil, "", err
 	}
 	defer resp.Body.Close()
 	b, err := io.ReadAll(resp.Body)
-	return resp.StatusCode, string(b), err
+	return resp.StatusCode, resp.Header, string(b), err
 }
 
 // greets is nil when the app answers /info with the database's greeting.
@@ -371,6 +385,82 @@ func (w *world) controlAnswers() error {
 		status, body, err := get(w.fork, "control.test", "/")
 		if err != nil || status != 200 || !strings.Contains(body, "control ok") {
 			return fmt.Errorf("control.test: %d %q %v", status, body, err)
+		}
+		return nil
+	})
+}
+
+// Applies Gateway API's sha256-pinned standard bundle to the fork, as a
+// suite does on kind; kubemu then creates GatewayClass kubemu.
+func (w *world) gatewayAPI() error {
+	bundleOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "gateway-api")
+		if err != nil {
+			bundleErr = err
+			return
+		}
+		bundle = dir + "/standard-install.yaml"
+		bundleErr = run("../../scripts/gateway-api-bundle.sh", bundle)
+	})
+	if bundleErr != nil {
+		return bundleErr
+	}
+	_, err := w.kubectl("apply", "--server-side", "-f", bundle)
+	return err
+}
+
+func (w *world) gateway(name, class string) error {
+	err := kubemuhelper.WaitFor(30*time.Second, 250*time.Millisecond, func() error {
+		out, err := w.kubectl("get", "gatewayclass", class, "-o", `jsonpath={.status.conditions[?(@.type=="Accepted")].status}`)
+		if err == nil && out != "True" {
+			err = fmt.Errorf("GatewayClass %s: Accepted %q", class, out)
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	manifest := fmt.Sprintf(`apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {name: %s, namespace: default}
+spec:
+  gatewayClassName: %s
+  listeners: [{name: http, port: 80, protocol: HTTP}]
+`, name, class)
+	f := w.k.Dir + "/" + w.name + "-gateway.yaml"
+	if err := os.WriteFile(f, []byte(manifest), 0o644); err != nil {
+		return err
+	}
+	if _, err := w.kubectl("apply", "-f", f); err != nil {
+		return err
+	}
+	return kubemuhelper.WaitFor(30*time.Second, 250*time.Millisecond, func() error {
+		out, err := w.kubectl("get", "gateway", name, "-o", `jsonpath={.status.conditions[?(@.type=="Programmed")].status}`)
+		if err == nil && out != "True" {
+			err = fmt.Errorf("Gateway %s: Programmed %q", name, out)
+		}
+		return err
+	})
+}
+
+// helm upgrade of the fork's release, keeping its values (the password).
+func (w *world) upgrade(set string) error {
+	return run(env("HELM", "helm"), "--kubeconfig", w.fork.Kubeconfig, "upgrade", "ref", "../corpus/reference-app",
+		"--reuse-values", "--set", set, "--wait", "--timeout", "120s")
+}
+
+// The greeting comes through the HTTPRoute rule, not the Ingress.
+func (w *world) servesThrough(route, listener string) error {
+	return kubemuhelper.WaitFor(time.Minute, 250*time.Millisecond, func() error {
+		status, h, body, err := doHeaders(w.fork, "GET", "app.test", "/info", "")
+		if err != nil {
+			return err
+		}
+		if status != 200 || !strings.Contains(body, greeting) {
+			return fmt.Errorf("GET /info: %d %s", status, body)
+		}
+		if h.Get("X-Kubemu-Route") != route || h.Get("X-Kubemu-Gateway") != listener || h.Get("X-Kubemu-Ingress") != "" {
+			return fmt.Errorf("GET /info: route %q, listener %q, ingress %q", h.Get("X-Kubemu-Route"), h.Get("X-Kubemu-Gateway"), h.Get("X-Kubemu-Ingress"))
 		}
 		return nil
 	})

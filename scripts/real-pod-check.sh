@@ -603,6 +603,61 @@ expect "$(curl -fsS --max-time 5 --cacert "$work/tls.crt" --resolve "echo.test:$
 expect "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -H 'Host: nope.test' "http://127.0.0.1:$iport/")" 404 "ingress without a rule"
 expect "$(k get ing web -o jsonpath='{.status.loadBalancer.ingress[0].ip}')" 127.0.0.1 "ingress status"
 
+compat_scenario real-gateway
+# Gateway API (ADR 0040) on the same port: the upstream bundle, kubemu's
+# class, a Gateway with HTTP and HTTPS listeners and an HTTPRoute with
+# filters, next to the Ingress above.
+scripts/gateway-api-bundle.sh "$work/gateway-api.yaml" || fail "Gateway API's bundle"
+k apply --server-side -f "$work/gateway-api.yaml" >/dev/null || fail "applying Gateway API's bundle"
+class_ok() { [ "$(k get gatewayclass kubemu -o jsonpath='{.status.conditions[?(@.type=="Accepted")].status}')" = True ]; }
+wait_for 20 "GatewayClass kubemu accepted" class_ok
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=gw.test \
+  -addext subjectAltName=DNS:gw.test -keyout "$work/gw.key" -out "$work/gw.crt" 2>/dev/null
+k create secret tls gw-tls --cert "$work/gw.crt" --key "$work/gw.key" >/dev/null
+k apply -f - <<YAML
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {name: web}
+spec:
+  gatewayClassName: kubemu
+  listeners:
+  - {name: http, port: 80, protocol: HTTP}
+  - {name: https, port: 443, protocol: HTTPS, hostname: gw.test, tls: {mode: Terminate, certificateRefs: [{name: gw-tls}]}}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: web}
+spec:
+  parentRefs: [{name: web}]
+  hostnames: [gw.test]
+  rules:
+  - matches: [{path: {type: PathPrefix, value: /o}}]
+    filters: [{type: URLRewrite, urlRewrite: {path: {type: ReplacePrefixMatch, replacePrefixMatch: /other}}}]
+    backendRefs: [{name: other, port: 80}]
+  - matches: [{path: {type: PathPrefix, value: /old}}]
+    filters: [{type: RequestRedirect, requestRedirect: {scheme: https, statusCode: 301}}]
+  - filters: [{type: ResponseHeaderModifier, responseHeaderModifier: {add: [{name: X-Gw, value: "yes"}]}}]
+    backendRefs: [{name: echo, port: 80}]
+YAML
+gw() { curl -sS --max-time 5 -H 'Host: gw.test' "$@"; }
+gw_ok() { [ "$(gw -f "http://127.0.0.1:$iport/")" = echo-says-hi ]; }
+wait_for 20 "the Gateway to route gw.test" gw_ok
+expect "$(k get gateway web -o jsonpath='{.status.conditions[?(@.type=="Programmed")].status} {.status.addresses[0].value}')" \
+  "True 127.0.0.1" "Gateway status"
+expect "$(k get httproute web -o jsonpath='{.status.parents[0].conditions[?(@.type=="Accepted")].status}')" True "HTTPRoute accepted"
+headers=$(gw -o /dev/null -D - "http://127.0.0.1:$iport/" | tr -d '\r' | tr 'A-Z' 'a-z')
+for h in "x-kubemu-gateway: default/web/http" "x-kubemu-route: default/web/2" "x-kubemu-backend: default/echo:web" "x-gw: yes"; do
+  grep -qx "$h" <<<"$headers" || fail "Gateway response header $h: $headers"
+done
+expect "$(gw -f "http://127.0.0.1:$iport/o/")" other-says-hi "HTTPRoute URLRewrite"
+expect "$(gw -o /dev/null -w '%{http_code} %{redirect_url}' "http://127.0.0.1:$iport/old?a=b")" \
+  "301 https://gw.test/old?a=b" "HTTPRoute RequestRedirect"
+expect "$(curl -fsS --max-time 5 --cacert "$work/gw.crt" --resolve "gw.test:$iport:127.0.0.1" -D "$work/gw.h" "https://gw.test:$iport/")" \
+  echo-says-hi "Gateway over TLS"
+grep -qi '^x-kubemu-gateway: default/web/https' "$work/gw.h" || fail "HTTPS listener: $(cat "$work/gw.h")"
+# The Ingress keeps its hosts.
+expect "$(curl -fsS --max-time 5 -H 'Host: echo.test' "http://127.0.0.1:$iport/other/")" other-says-hi "ingress next to the Gateway"
+
 compat_scenario real-concurrent-kubemus
 # Two more kubemus at the same time, with the default CIDRs like the
 # first: each gets the same first pair in a network namespace of its own
@@ -780,4 +835,4 @@ no_links() { ! ip -o link show | grep -q "kmu${pid}[: uv@]" && [ ! -e "$netns" ]
 wait_for 10 "links kmu$pid* and $netns removed after shutdown" no_links
 zygote_gone() { [ ! -d "/proc/$zpid" ]; }
 wait_for 10 "the zygote to exit after shutdown" zygote_gone
-echo "real pod check passed: run to completion, exit codes, logs, kubectl logs/exec/attach/port-forward, probes, emptyDir, ephemeral volumes, config env and volumes with updates, tokens, SIGKILL after grace, pod IPs, Service by DNS and cluster IP, NodePort, ingress by host, path and TLS, image pull secrets, image load from stdin, in-cluster client-go over the kubernetes Service, concurrent kubemus, a SIGKILLed kubemu swept, cleanup"
+echo "real pod check passed: run to completion, exit codes, logs, kubectl logs/exec/attach/port-forward, probes, emptyDir, ephemeral volumes, config env and volumes with updates, tokens, SIGKILL after grace, pod IPs, Service by DNS and cluster IP, NodePort, ingress by host, path and TLS, a Gateway with HTTPRoute filters next to it, image pull secrets, image load from stdin, in-cluster client-go over the kubernetes Service, concurrent kubemus, a SIGKILLed kubemu swept, cleanup"

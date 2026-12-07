@@ -12,3 +12,8 @@ postgres:
 ingress:
   # Empty: every host name.
   host: app.test
+httpRoute:
+  # An HTTPRoute to the app; needs Gateway API's CRDs and a Gateway.
+  enabled: false
+  parentRefs: [{name: gateway}]
+  hostnames: [app.test]

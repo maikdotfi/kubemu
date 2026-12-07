@@ -8,11 +8,23 @@
 //! WebSockets) to a ready endpoint of the matched Service port, chosen
 //! at random per request as the Service proxy does.
 //!
-//! Responses kubemu makes itself: 404 (no rule and no default backend),
-//! 503 (no ready endpoint, an unsupported backend, or simulated pods),
-//! 502 (the backend refused or failed), 504 (connect timeout). Every
-//! routed response carries `X-Kubemu-Ingress: <namespace>/<name>` and,
-//! for a Service backend, `X-Kubemu-Backend: <namespace>/<service>:<port>`.
+//! Gateway API HTTPRoutes (ADR 0040) are served on the same port, routed
+//! by the same table. Their filters are applied here as the core computes
+//! them: `RequestHeaderModifier` and `URLRewrite` on the forwarded request
+//! (the original host stays in `X-Forwarded-Host`), `ResponseHeaderModifier`
+//! on every response to the rule, kubemu's own included, and
+//! `RequestRedirect` answered by kubemu.
+//!
+//! Responses kubemu makes itself: 404 (no rule and no default backend, or
+//! a Gateway listener serves the host but none of its routes matches),
+//! 500 (an HTTPRoute rule's picked backend reference does not resolve, or
+//! it has none), 503 (no ready endpoint, an unsupported backend, or
+//! simulated pods), 502 (the backend refused or failed), 504 (connect
+//! timeout). Every routed response carries `X-Kubemu-Ingress:
+//! <namespace>/<name>`, or for an HTTPRoute `X-Kubemu-Gateway:
+//! <namespace>/<gateway>/<listener>` and `X-Kubemu-Route:
+//! <namespace>/<httproute>/<rule index>`, and, for a Service backend,
+//! `X-Kubemu-Backend: <namespace>/<service>:<port>`.
 //!
 //! Faults (ADR 0034) are decided per request by host, once it matched a
 //! route: `refuse` answers 502, `connection-reset` closes the client's
@@ -33,14 +45,15 @@ use std::time::Duration;
 use http_body_util::combinators::BoxBody;
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
-use hyper::header::{self, HeaderName, HeaderValue};
+use hyper::header::{self, HeaderMap, HeaderName, HeaderValue};
 use hyper::{Request, Response, StatusCode, Uri};
 use hyper_util::rt::TokioIo;
 use kubemu_controllers::ingress::IngressDataplane;
 use kubemu_env::Env;
 use kubemu_env_real::net::Dialer;
 use kubemu_faults::{Fault, Faults};
-use kubemu_ingress::{Backend, Certificate, Table, Target, normalize_host};
+use kubemu_ingress::gateway::{self, Filter, HeaderFilter};
+use kubemu_ingress::{Backend, Certificate, Route, Table, Target, normalize_host};
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -86,7 +99,8 @@ impl IngressDataplane for IngressProxy {
         self.warned = now;
         let old = Arc::clone(&self.state.read().expect("ingress state poisoned"));
         let mut keys = BTreeMap::new();
-        for c in table.certificates.values() {
+        let gateway = table.gateway.certificates.values();
+        for c in table.certificates.values().chain(gateway) {
             if keys.contains_key(&c.version) || self.bad.contains(&c.version) {
                 continue;
             }
@@ -219,17 +233,76 @@ where
         .await;
 }
 
-fn tag<B>(r: &mut Response<B>, b: &Backend) {
-    let h = r.headers_mut();
-    if let Ok(v) = HeaderValue::from_str(&b.ingress) {
-        h.insert(HeaderName::from_static("x-kubemu-ingress"), v);
+/// What a request matched: kubemu's headers on every response to it
+/// (`X-Kubemu-Ingress`, or `X-Kubemu-Gateway` and `X-Kubemu-Route`, and
+/// `X-Kubemu-Backend`) and the rule's `ResponseHeaderModifier`s.
+#[derive(Debug, Default)]
+struct Tags {
+    headers: Vec<(&'static str, String)>,
+    response: Vec<HeaderFilter>,
+}
+
+impl Tags {
+    fn ingress(b: &Backend) -> Tags {
+        let mut t = Tags::default();
+        t.headers.push(("x-kubemu-ingress", b.ingress.clone()));
+        t.backend(b.service());
+        t
     }
-    if let Some(v) = b.service().and_then(|s| HeaderValue::from_str(s).ok()) {
-        h.insert(HeaderName::from_static("x-kubemu-backend"), v);
+
+    fn gateway(rule: &gateway::Rule) -> Tags {
+        let mut t = Tags::default();
+        t.headers.push(("x-kubemu-gateway", rule.listener.clone()));
+        t.headers.push(("x-kubemu-route", rule.route.clone()));
+        for f in &rule.filters {
+            if let Filter::ResponseHeaders(h) = f {
+                t.response.push(h.clone());
+            }
+        }
+        t
+    }
+
+    fn backend(&mut self, service: Option<&str>) {
+        if let Some(s) = service {
+            self.headers.push(("x-kubemu-backend", s.to_owned()));
+        }
+    }
+
+    fn apply<B>(&self, r: &mut Response<B>) {
+        let h = r.headers_mut();
+        for (n, v) in &self.headers {
+            if let Ok(v) = HeaderValue::from_str(v) {
+                h.insert(HeaderName::from_static(n), v);
+            }
+        }
+        for f in &self.response {
+            modify(h, f);
+        }
     }
 }
 
-fn text(code: StatusCode, b: Option<&Backend>, body: String) -> Response<Body> {
+/// Applies an `HTTPHeaderFilter`: `set` replaces, `add` appends, `remove`
+/// drops. Names and values that are not valid HTTP are skipped (the CRD's
+/// validation rejects them).
+fn modify(h: &mut HeaderMap, f: &HeaderFilter) {
+    let pair = |n: &str, v: &str| {
+        Some((
+            HeaderName::from_bytes(n.as_bytes()).ok()?,
+            HeaderValue::from_str(v).ok()?,
+        ))
+    };
+    for (n, v) in f.set.iter().filter_map(|(n, v)| pair(n, v)) {
+        h.insert(n, v);
+    }
+    for (n, v) in f.add.iter().filter_map(|(n, v)| pair(n, v)) {
+        h.append(n, v);
+    }
+    for n in &f.remove {
+        h.remove(n.as_str());
+    }
+}
+
+fn text(code: StatusCode, tags: Option<&Tags>, body: String) -> Response<Body> {
     let body = Full::new(Bytes::from(body))
         .map_err(|n: Infallible| match n {})
         .boxed();
@@ -239,8 +312,8 @@ fn text(code: StatusCode, b: Option<&Backend>, body: String) -> Response<Body> {
         header::CONTENT_TYPE,
         HeaderValue::from_static("text/plain; charset=utf-8"),
     );
-    if let Some(b) = b {
-        tag(&mut r, b);
+    if let Some(t) = tags {
+        t.apply(&mut r);
     }
     r
 }
@@ -258,8 +331,14 @@ impl std::fmt::Display for Reset {
 
 impl std::error::Error for Reset {}
 
+/// A request's route, owned so the table can change meanwhile.
+enum Hit {
+    Ingress(Backend),
+    Gateway(gateway::Rule),
+}
+
 async fn handle(
-    req: Request<Incoming>,
+    mut req: Request<Incoming>,
     peer: SocketAddr,
     tls: bool,
     ctx: Ctx,
@@ -272,21 +351,49 @@ async fn handle(
         .map(normalize_host)
         .unwrap_or_default();
     let path = req.uri().path().to_owned();
-    let backend = {
+    let query = req.uri().query().unwrap_or("").to_owned();
+    let hit = {
         let st = Arc::clone(&ctx.state.read().expect("ingress state poisoned"));
-        st.table.route(&host, &path).cloned()
+        let headers: Vec<(&str, &str)> = req
+            .headers()
+            .iter()
+            .filter_map(|(n, v)| Some((n.as_str(), v.to_str().ok()?)))
+            .collect();
+        let r = gateway::Request {
+            method: req.method().as_str(),
+            path: &path,
+            query: &query,
+            headers: &headers,
+        };
+        match st.table.resolve(tls, &host, &r) {
+            Some(Route::Ingress(b)) => Hit::Ingress(b.clone()),
+            Some(Route::Gateway(rule)) => Hit::Gateway(rule.clone()),
+            Some(Route::GatewayNotFound { listener }) => {
+                let msg = format!(
+                    "kubemu gateway: no HTTPRoute on {listener} matches host {host:?} and path {path:?}\n"
+                );
+                let tags = Tags {
+                    headers: vec![("x-kubemu-gateway", listener.to_owned())],
+                    ..Tags::default()
+                };
+                return Ok(text(StatusCode::NOT_FOUND, Some(&tags), msg));
+            }
+            None => {
+                let msg = format!("kubemu ingress: no rule for host {host:?} and path {path:?}\n");
+                return Ok(text(StatusCode::NOT_FOUND, None, msg));
+            }
+        }
     };
-    let Some(backend) = backend else {
-        let msg = format!("kubemu ingress: no rule for host {host:?} and path {path:?}\n");
-        return Ok(text(StatusCode::NOT_FOUND, None, msg));
+    let (mut tags, name) = match &hit {
+        Hit::Ingress(b) => (Tags::ingress(b), b.ingress.clone()),
+        Hit::Gateway(rule) => (Tags::gateway(rule), rule.route.clone()),
     };
     match ctx.faults.on_ingress(&host) {
         Some(Fault::Refuse) => {
             let msg = format!(
-                "kubemu ingress: backend of {} refused the connection (kubemu fault injected)\n",
-                backend.ingress
+                "kubemu ingress: backend of {name} refused the connection (kubemu fault injected)\n"
             );
-            return Ok(text(StatusCode::BAD_GATEWAY, Some(&backend), msg));
+            return Ok(text(StatusCode::BAD_GATEWAY, Some(&tags), msg));
         }
         Some(Fault::Reset { .. }) => return Err(Reset),
         Some(Fault::Stall) => {
@@ -296,29 +403,82 @@ async fn handle(
         Some(Fault::Latency { delay }) => tokio::time::sleep(delay).await,
         _ => {}
     }
-    let unavailable = |msg: String| Ok(text(StatusCode::SERVICE_UNAVAILABLE, Some(&backend), msg));
-    let endpoints = match &backend.target {
-        Target::Unavailable { reason } => {
-            return unavailable(format!("kubemu ingress: {}: {reason}\n", backend.ingress));
+    let (target, rule) = match hit {
+        Hit::Ingress(b) => (b.target, None),
+        Hit::Gateway(rule) => {
+            if let Some((code, location)) = rule.redirect(tls, &host, &path, &query) {
+                let code = StatusCode::from_u16(code).unwrap_or(StatusCode::FOUND);
+                let mut r = text(code, Some(&tags), String::new());
+                if let Ok(v) = HeaderValue::from_str(&location) {
+                    r.headers_mut().insert(header::LOCATION, v);
+                }
+                return Ok(r);
+            }
+            // Upstream: requests for a reference that does not resolve,
+            // or a rule without backends, get 500.
+            let target = match rule.pick(ctx.env.rng.as_ref()).map(|b| &b.target) {
+                Some(Ok(t)) => t.clone(),
+                Some(Err(reason)) => {
+                    let msg = format!("kubemu gateway: {name}: {reason}\n");
+                    return Ok(text(StatusCode::INTERNAL_SERVER_ERROR, Some(&tags), msg));
+                }
+                None => {
+                    let msg = format!("kubemu gateway: {name}: no backend\n");
+                    return Ok(text(StatusCode::INTERNAL_SERVER_ERROR, Some(&tags), msg));
+                }
+            };
+            if let Target::Service { service, .. } = &target {
+                tags.backend(Some(service));
+            }
+            (target, Some(rule))
         }
-        Target::Service { endpoints, .. } => endpoints,
+    };
+    let unavailable =
+        |tags: &Tags, msg: String| Ok(text(StatusCode::SERVICE_UNAVAILABLE, Some(tags), msg));
+    let (service, endpoints) = match &target {
+        Target::Unavailable { reason } => {
+            return unavailable(&tags, format!("kubemu ingress: {name}: {reason}\n"));
+        }
+        Target::Service { service, endpoints } => (service, endpoints),
     };
     let Some(ep) = kubemu_net::proxy::pick(endpoints, ctx.env.rng.as_ref()) else {
-        let svc = backend.service().unwrap_or("");
-        return unavailable(format!("kubemu ingress: {svc} has no ready endpoints\n"));
+        return unavailable(
+            &tags,
+            format!("kubemu ingress: {service} has no ready endpoints\n"),
+        );
     };
     let Some(dialer) = ctx.dialer.clone() else {
-        let svc = backend.service().unwrap_or("");
-        return unavailable(format!(
-            "kubemu ingress: pods are simulated; would proxy to {svc} at {ep}\n"
-        ));
+        return unavailable(
+            &tags,
+            format!("kubemu ingress: pods are simulated; would proxy to {service} at {ep}\n"),
+        );
     };
-    Ok(match forward(dialer, req, ep, peer, tls).await {
+    let mut new_host = None;
+    if let Some(rule) = &rule {
+        for f in &rule.filters {
+            if let Filter::RequestHeaders(h) = f {
+                modify(req.headers_mut(), h);
+            }
+        }
+        let (h, p) = rule.rewrite(&path);
+        new_host = h.and_then(|h| HeaderValue::from_str(h).ok());
+        if let Some(p) = p {
+            let pq = if query.is_empty() {
+                p
+            } else {
+                format!("{p}?{query}")
+            };
+            if let Ok(u) = pq.parse::<Uri>() {
+                *req.uri_mut() = u;
+            }
+        }
+    }
+    Ok(match forward(dialer, req, ep, peer, tls, new_host).await {
         Ok(mut r) => {
-            tag(&mut r, &backend);
+            tags.apply(&mut r);
             r
         }
-        Err((code, msg)) => text(code, Some(&backend), msg),
+        Err((code, msg)) => text(code, Some(&tags), msg),
     })
 }
 
@@ -332,6 +492,7 @@ async fn forward(
     ep: SocketAddrV4,
     peer: SocketAddr,
     tls: bool,
+    host: Option<HeaderValue>,
 ) -> Result<Response<Body>, Failure> {
     let bad = |e: &dyn std::fmt::Display| {
         (
@@ -387,6 +548,10 @@ async fn forward(
     );
     if let Some(v) = fwd_host {
         h.insert(HeaderName::from_static("x-forwarded-host"), v);
+    }
+    // A URLRewrite hostname.
+    if let Some(v) = host {
+        h.insert(header::HOST, v);
     }
 
     let mut resp = sender.send_request(req).await.map_err(|e| bad(&e))?;

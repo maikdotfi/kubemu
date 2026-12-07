@@ -289,12 +289,7 @@ expect "$(k -n smoke get cm from-helm --ignore-not-found -o name)" "" "helm unin
 compat_scenario gateway-api-crds
 # Gateway API's standard bundle (sha256-pinned; ADR 0040): ten CRDs whose
 # CEL rules use the IP library, and an admission policy that is stored.
-gw_version=$(cat testing/corpus/gateway-api/VERSION)
-curl -fsSL -o "$work/standard-install.yaml" \
-  "https://github.com/kubernetes-sigs/gateway-api/releases/download/$gw_version/standard-install.yaml" ||
-  fail "downloading Gateway API $gw_version"
-(cd "$work" && sha256sum -c --quiet "$OLDPWD/testing/corpus/gateway-api/standard-install.yaml.sha256") ||
-  fail "Gateway API's bundle changed"
+scripts/gateway-api-bundle.sh "$work/standard-install.yaml" || fail "Gateway API's bundle"
 k apply --server-side -f "$work/standard-install.yaml" >/dev/null || fail "applying Gateway API's bundle"
 expect "$(k get crd -o name | grep -c gateway.networking.k8s.io)" "10" "Gateway API CRDs"
 expect "$(k get validatingadmissionpolicybinding -o name)" \

@@ -633,6 +633,7 @@ fn weights_split_requests_and_zero_weights_get_none() {
     };
     let rule = |ws: &[u32]| Rule {
         listener: String::new(),
+        listener_port: 80,
         route: String::new(),
         matches: Match {
             path: PathMatch::Prefix("/".into()),
@@ -660,4 +661,103 @@ fn weights_split_requests_and_zero_weights_get_none() {
     );
     assert!(rule(&[0, 0]).pick(&rng).is_none());
     assert!(rule(&[]).pick(&rng).is_none());
+}
+
+#[test]
+fn redirects_derive_scheme_host_and_port_as_upstream_specifies() {
+    let listener = json!([{"name": "web", "port": 8080, "protocol": "HTTP"}]);
+    let redirect = |path: &str, r: Value| {
+        json!({"matches": [{"path": {"type": "PathPrefix", "value": path}}],
+               "filters": [{"type": "RequestRedirect", "requestRedirect": r}]})
+    };
+    let w = World::new(
+        vec![gateway("d", "gw", "kubemu", listener)],
+        vec![route(
+            "d",
+            "r",
+            "2026-01-01T00:00:00Z",
+            json!({"parentRefs": [{"name": "gw"}], "rules": [
+                redirect("/same", json!({})),
+                redirect("/https", json!({"scheme": "https", "statusCode": 301})),
+                redirect("/http", json!({"scheme": "http", "hostname": "b.test"})),
+                redirect("/port", json!({"port": 9443, "scheme": "https"})),
+                redirect("/old", json!({"path": {"type": "ReplacePrefixMatch", "replacePrefixMatch": "/new"}})),
+                redirect("/full", json!({"path": {"type": "ReplaceFullPath", "replaceFullPath": "/x"}})),
+            ]}),
+        )],
+    );
+    let t = w.table();
+    let location = |path: &str, query: &str| {
+        let req = Request { query, ..get(path) };
+        match t.resolve(false, "a.test", &req) {
+            Some(Route::Gateway(r)) => r.redirect(false, "a.test", path, query),
+            other => panic!("{path}: {other:?}"),
+        }
+    };
+    // No scheme: the listener's port, even though it is not bound.
+    assert_eq!(
+        location("/same/p", "q=1"),
+        Some((302, "http://a.test:8080/same/p?q=1".into()))
+    );
+    // A scheme alone: its well-known port, left out.
+    assert_eq!(
+        location("/https", ""),
+        Some((301, "https://a.test/https".into()))
+    );
+    assert_eq!(
+        location("/http/x", ""),
+        Some((302, "http://b.test/http/x".into()))
+    );
+    assert_eq!(
+        location("/port", ""),
+        Some((302, "https://a.test:9443/port".into()))
+    );
+    assert_eq!(
+        location("/old/a/b", ""),
+        Some((302, "http://a.test:8080/new/a/b".into()))
+    );
+    assert_eq!(
+        location("/full/a", ""),
+        Some((302, "http://a.test:8080/x".into()))
+    );
+}
+
+#[test]
+fn replace_prefix_match_follows_upstreams_table() {
+    let rule = |prefix: &str, with: &str| Rule {
+        listener: String::new(),
+        listener_port: 80,
+        route: String::new(),
+        matches: Match {
+            path: PathMatch::Prefix(prefix.into()),
+            method: None,
+            headers: Vec::new(),
+            query: Vec::new(),
+        },
+        filters: vec![Filter::Rewrite {
+            hostname: Some("h".into()),
+            path: Some(PathRewrite::Prefix(with.into())),
+        }],
+        backends: Vec::new(),
+    };
+    // HTTPPathModifier's table (prefixes are stored without a trailing
+    // slash, as compile_match leaves them).
+    for (path, prefix, with, want) in [
+        ("/foo/bar", "/foo", "/xyz", "/xyz/bar"),
+        ("/foo/bar", "/foo", "/xyz/", "/xyz/bar"),
+        ("/foo", "/foo", "/xyz", "/xyz"),
+        ("/foo/", "/foo", "/xyz", "/xyz/"),
+        ("/foo/bar", "/foo", "", "/bar"),
+        ("/foo/", "/foo", "", "/"),
+        ("/foo", "/foo", "", "/"),
+        ("/foo/", "/foo", "/", "/"),
+        ("/foo", "/foo", "/", "/"),
+        ("/a/b", "/", "/x", "/x/a/b"),
+    ] {
+        assert_eq!(
+            rule(prefix, with).rewrite(path),
+            (Some("h"), Some(want.to_owned())),
+            "{path} {prefix} {with}"
+        );
+    }
 }

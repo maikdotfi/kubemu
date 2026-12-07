@@ -176,6 +176,8 @@ pub struct WeightedBackend {
 pub struct Rule {
     /// `<namespace>/<gateway>/<listener>`, for `X-Kubemu-Gateway`.
     pub listener: String,
+    /// The listener's `port`, which redirects derive theirs from.
+    pub listener_port: u16,
     /// `<namespace>/<httproute>/<rule index>`, for `X-Kubemu-Route`.
     pub route: String,
     pub matches: Match,
@@ -201,6 +203,90 @@ impl Rule {
                 false
             }
         })
+    }
+
+    /// `path` with `rw` applied: a full replacement, or the matched prefix
+    /// replaced as upstream's `ReplacePrefixMatch` table specifies
+    /// (`/foo/bar` with prefix `/foo` and `/xyz/` is `/xyz/bar`).
+    fn rewritten(&self, rw: &PathRewrite, path: &str) -> String {
+        match rw {
+            PathRewrite::Full(p) => p.clone(),
+            PathRewrite::Prefix(with) => {
+                let prefix = match &self.matches.path {
+                    PathMatch::Prefix(p) | PathMatch::Exact(p) => p.trim_end_matches('/'),
+                };
+                let rest = path.strip_prefix(prefix).unwrap_or(path);
+                let out = format!("{}{rest}", with.trim_end_matches('/'));
+                if out.is_empty() { "/".into() } else { out }
+            }
+        }
+    }
+
+    /// The status and `Location` of the rule's `RequestRedirect`, for a
+    /// request on a TLS (`tls`) or plain connection for `host`
+    /// (normalized), `path` and `query` (without `?`). As upstream
+    /// specifies: the port is the filter's, else the scheme's well-known
+    /// one when it sets a scheme, else the listener's, and is left out
+    /// when it is the scheme's default.
+    pub fn redirect(
+        &self,
+        tls: bool,
+        host: &str,
+        path: &str,
+        query: &str,
+    ) -> Option<(u16, String)> {
+        self.filters.iter().find_map(|f| {
+            let Filter::Redirect {
+                scheme,
+                hostname,
+                path: rw,
+                port,
+                status,
+            } = f
+            else {
+                return None;
+            };
+            let explicit = scheme.is_some();
+            let scheme = scheme
+                .clone()
+                .unwrap_or_else(|| if tls { "https" } else { "http" }.into());
+            let port = port.unwrap_or(match (explicit, scheme.as_str()) {
+                (true, "http") => 80,
+                (true, "https") => 443,
+                _ => self.listener_port,
+            });
+            let host = hostname.as_deref().unwrap_or(host);
+            let default = matches!((scheme.as_str(), port), ("http", 80) | ("https", 443));
+            let port = if default || port == 0 {
+                String::new()
+            } else {
+                format!(":{port}")
+            };
+            let path = rw
+                .as_ref()
+                .map_or_else(|| path.to_owned(), |rw| self.rewritten(rw, path));
+            let query = if query.is_empty() {
+                String::new()
+            } else {
+                format!("?{query}")
+            };
+            Some((*status, format!("{scheme}://{host}{port}{path}{query}")))
+        })
+    }
+
+    /// The Host and path the rule's `URLRewrite` forwards a request for
+    /// `path` with, where it changes them.
+    pub fn rewrite(&self, path: &str) -> (Option<&str>, Option<String>) {
+        self.filters
+            .iter()
+            .find_map(|f| match f {
+                Filter::Rewrite { hostname, path: rw } => Some((
+                    hostname.as_deref(),
+                    rw.as_ref().map(|rw| self.rewritten(rw, path)),
+                )),
+                _ => None,
+            })
+            .unwrap_or((None, None))
     }
 }
 
@@ -344,6 +430,7 @@ pub struct Analysis {
 struct Listener<'a> {
     name: &'a str,
     hostname: Option<String>,
+    port: u16,
     tls: bool,
     supported: bool,
     /// Takes HTTPRoutes; `invalid_kinds`: names other kinds too.
@@ -656,6 +743,10 @@ fn listeners<'a>(
         out.push(Listener {
             name: s(l, "name"),
             hostname: lower(&l["hostname"]),
+            port: l["port"]
+                .as_u64()
+                .and_then(|p| u16::try_from(p).ok())
+                .unwrap_or(0),
             tls,
             supported,
             takes_routes,
@@ -939,6 +1030,7 @@ pub fn analyze(o: &Objects<'_>, address: Option<&str>) -> Analysis {
                                 h.clone(),
                                 Rule {
                                     listener: lkey.clone(),
+                                    listener_port: l.port,
                                     route: format!("{ns}/{name}/{ri}"),
                                     matches: m.clone(),
                                     filters: c.filters.clone(),

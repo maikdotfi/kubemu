@@ -64,3 +64,20 @@ spec:
       - path: /
         pathType: Prefix
         backend: {service: {name: {{ .Release.Name }}-app, port: {name: http}}}
+{{- if .Values.httpRoute.enabled }}
+---
+# Gateway API (ADR 0040), next to the Ingress, as charts ship it.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ .Release.Name }}
+  labels: {app.kubernetes.io/instance: {{ .Release.Name }}}
+spec:
+  parentRefs: {{ toJson .Values.httpRoute.parentRefs }}
+  {{- with .Values.httpRoute.hostnames }}
+  hostnames: {{ toJson . }}
+  {{- end }}
+  rules:
+  - matches: [{path: {type: PathPrefix, value: /}}]
+    backendRefs: [{name: {{ .Release.Name }}-app, port: 80}]
+{{- end }}

@@ -81,3 +81,13 @@ Feature: The reference app under faults
     When the control service is scaled to 5 replicas
     Then the control service eventually runs 3 ready replicas
     And the control service still answers
+
+  # ADR 0040: the chart's HTTPRoute (value httpRoute.enabled), reached
+  # through a Gateway of kubemu's class on the ingress port, which then
+  # serves app.test instead of the chart's Ingress.
+  Scenario: The app is served through a Gateway
+    Given Gateway API's standard bundle is applied
+    And a Gateway "gateway" of class "kubemu" listens for HTTP
+    When the chart is upgraded with "httpRoute.enabled=true"
+    Then the app serves the greeting through route "default/ref/0" of listener "default/gateway/http"
+    And the control service still answers

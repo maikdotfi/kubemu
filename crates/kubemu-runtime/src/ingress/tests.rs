@@ -36,11 +36,30 @@ fn secret(name: &str, crt: &[u8], key: &[u8]) -> Value {
 
 /// A backend on loopback answering `<name> <path> <x-forwarded-proto>`.
 fn backend(name: &'static str) -> u16 {
+    serve(move |req| {
+        let path = req.split_whitespace().nth(1).unwrap_or("");
+        let proto = req
+            .lines()
+            .find_map(|l| l.strip_prefix("x-forwarded-proto: "))
+            .unwrap_or("-")
+            .trim();
+        format!("{name} {path} {proto}")
+    })
+}
+
+/// A backend on loopback answering with the request's head (lowercase)
+/// and an `X-Backend: yes` header.
+fn echo() -> u16 {
+    serve(str::to_owned)
+}
+
+fn serve(body: impl Fn(&str) -> String + Clone + Send + 'static) -> u16 {
     let l = kubemu_env_real::net::bind_tcp("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
     let l = tokio::net::TcpListener::from_std(l.into_std()).unwrap();
     tokio::spawn(async move {
         while let Ok((mut s, _)) = l.accept().await {
+            let body = body.clone();
             tokio::spawn(async move {
                 let mut req = Vec::new();
                 let mut buf = [0u8; 1024];
@@ -50,17 +69,9 @@ fn backend(name: &'static str) -> u16 {
                         Ok(n) => req.extend_from_slice(&buf[..n]),
                     }
                 }
-                let req = String::from_utf8_lossy(&req).to_ascii_lowercase();
-                let path = req.split_whitespace().nth(1).unwrap_or("").to_owned();
-                let proto = req
-                    .lines()
-                    .find_map(|l| l.strip_prefix("x-forwarded-proto: "))
-                    .unwrap_or("-")
-                    .trim()
-                    .to_owned();
-                let body = format!("{name} {path} {proto}");
+                let body = body(&String::from_utf8_lossy(&req).to_ascii_lowercase());
                 let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nX-Backend: yes\r\nConnection: close\r\n\r\n{body}",
                     body.len()
                 );
                 let _ = s.write_all(resp.as_bytes()).await;
@@ -145,8 +156,18 @@ fn proxy_with(dial: bool, t: &Table, faults: Faults) -> (SocketAddr, IngressProx
     (addr, p)
 }
 
-async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, host: &str, path: &str) -> String {
-    let req = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(s: S, host: &str, path: &str) -> String {
+    exchange_with(s, host, path, "").await
+}
+
+/// `headers`: more header lines, each ending in CRLF.
+async fn exchange_with<S: AsyncRead + AsyncWrite + Unpin>(
+    mut s: S,
+    host: &str,
+    path: &str,
+    headers: &str,
+) -> String {
+    let req = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\n{headers}Connection: close\r\n\r\n");
     s.write_all(req.as_bytes()).await.unwrap();
     let mut out = String::new();
     let _ = s.read_to_string(&mut out).await;
@@ -281,4 +302,149 @@ async fn faults_by_host() {
             "ingress c.example.test #0: latency delay=300ms",
         ]
     );
+}
+
+/// ADR 0040: one Gateway with an HTTP and an HTTPS listener, and an
+/// HTTPRoute using each core filter, against `echo` on `port`.
+fn gateway_table(port: u16) -> Table {
+    let class = json!({"metadata": {"name": "kubemu"},
+        "spec": {"controllerName": kubemu_ingress::gateway::CONTROLLER}});
+    let gw = json!({
+        "metadata": {"namespace": "d", "name": "gw", "creationTimestamp": "t"},
+        "spec": {"gatewayClassName": "kubemu", "listeners": [
+            {"name": "web", "port": 80, "protocol": "HTTP"},
+            {"name": "tls", "port": 443, "protocol": "HTTPS", "hostname": "a.example.test",
+             "tls": {"mode": "Terminate", "certificateRefs": [{"name": "a"}]}},
+        ]},
+    });
+    let prefix = |p: &str| json!([{"path": {"type": "PathPrefix", "value": p}}]);
+    let to = |s: &str| json!([{"name": s, "port": 80}]);
+    let route = json!({
+        "metadata": {"namespace": "d", "name": "r", "creationTimestamp": "t"},
+        "spec": {"parentRefs": [{"name": "gw"}], "rules": [
+            {"matches": prefix("/echo"), "backendRefs": to("echo"), "filters": [
+                {"type": "RequestHeaderModifier", "requestHeaderModifier": {
+                    "set": [{"name": "X-Set", "value": "new"}],
+                    "add": [{"name": "X-Add", "value": "two"}],
+                    "remove": ["X-Gone"]}},
+                {"type": "URLRewrite", "urlRewrite": {"hostname": "rewritten.test",
+                    "path": {"type": "ReplacePrefixMatch", "replacePrefixMatch": "/e"}}},
+                {"type": "ResponseHeaderModifier", "responseHeaderModifier": {
+                    "set": [{"name": "X-Resp", "value": "yes"}],
+                    "remove": ["X-Backend"]}},
+            ]},
+            {"matches": prefix("/old"), "filters": [
+                {"type": "RequestRedirect", "requestRedirect": {"scheme": "https", "statusCode": 301}},
+            ]},
+            {"matches": prefix("/broken"), "backendRefs": to("missing")},
+            {"matches": prefix("/down"), "backendRefs": to("none")},
+        ]},
+    });
+    let (se, le) = svc("echo", port);
+    let (sn, mut ln) = svc("none", 1);
+    ln["endpoints"] = json!([]);
+    let a = secret(
+        "a",
+        include_bytes!("testdata/a.crt"),
+        include_bytes!("testdata/a.key"),
+    );
+    Table::build(&Objects {
+        gateway_classes: vec![&class],
+        gateways: vec![&gw],
+        http_routes: vec![&route],
+        services: vec![&se, &sn],
+        slices: vec![&le, &ln],
+        secrets: vec![&a],
+        ..Objects::default()
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn http_routes_apply_filters_and_answer_as_upstream_specifies() {
+    let (addr, _proxy) = proxy(true, &gateway_table(echo()));
+
+    let r = exchange_with(
+        connect(addr),
+        "g.test",
+        "/echo/x?q=1",
+        "X-Set: old\r\nX-Add: one\r\nX-Gone: bye\r\n",
+    )
+    .await;
+    let lower = r.to_ascii_lowercase();
+    let (head, body) = lower.split_once("\r\n\r\n").unwrap();
+    assert!(head.starts_with("http/1.1 200"), "{r}");
+    // What the backend got: the rewritten path, query kept, Host
+    // rewritten, the original host forwarded, the request filter applied.
+    assert!(body.starts_with("get /e/x?q=1 http/1.1"), "{r}");
+    for line in [
+        "host: rewritten.test",
+        "x-forwarded-host: g.test",
+        "x-set: new",
+        "x-add: one",
+        "x-add: two",
+    ] {
+        assert!(body.lines().any(|l| l == line), "{line}: {r}");
+    }
+    assert!(
+        !body.contains("x-set: old") && !body.contains("x-gone"),
+        "{r}"
+    );
+    // What the client got: kubemu's headers and the response filter.
+    for line in [
+        "x-kubemu-gateway: d/gw/web",
+        "x-kubemu-route: d/r/0",
+        "x-kubemu-backend: d/echo:80",
+        "x-resp: yes",
+    ] {
+        assert!(head.lines().any(|l| l == line), "{line}: {r}");
+    }
+    assert!(
+        !head.contains("x-backend:") && !head.contains("x-kubemu-ingress"),
+        "{r}"
+    );
+
+    // The HTTPS listener, with its certificate from certificateRefs.
+    let s = tls_client()
+        .connect("a.example.test".try_into().unwrap(), connect(addr))
+        .await
+        .unwrap();
+    let r = exchange(s, "a.example.test", "/echo").await;
+    assert!(r.contains("x-kubemu-gateway: d/gw/tls"), "{r}");
+    assert!(r.contains("\r\n\r\nget /e http/1.1"), "{r}");
+
+    let r = http(addr, "g.test:8080", "/old/p?a=b").await;
+    assert!(r.starts_with("HTTP/1.1 301"), "{r}");
+    assert!(r.contains("location: https://g.test/old/p?a=b"), "{r}");
+    assert!(r.contains("x-kubemu-route: d/r/1"), "{r}");
+
+    let r = http(addr, "g.test", "/broken").await;
+    assert!(r.starts_with("HTTP/1.1 500"), "{r}");
+    assert!(r.contains("x-kubemu-route: d/r/2"), "{r}");
+    assert!(r.contains("Service d/missing not found"), "{r}");
+
+    let r = http(addr, "g.test", "/down").await;
+    assert!(r.starts_with("HTTP/1.1 503"), "{r}");
+    assert!(r.contains("no ready endpoints"), "{r}");
+
+    // The listener serves every host, but no rule matches.
+    let r = http(addr, "g.test", "/nothing").await;
+    assert!(r.starts_with("HTTP/1.1 404"), "{r}");
+    assert!(r.contains("x-kubemu-gateway: d/gw/web"), "{r}");
+    assert!(!r.contains("x-kubemu-route"), "{r}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn simulated_pods_answer_503_naming_the_http_route() {
+    let (addr, _proxy) = proxy(false, &gateway_table(1));
+    let r = http(addr, "g.test", "/echo").await;
+    assert!(r.starts_with("HTTP/1.1 503"), "{r}");
+    for line in [
+        "x-kubemu-gateway: d/gw/web",
+        "x-kubemu-route: d/r/0",
+        "x-kubemu-backend: d/echo:80",
+        "x-resp: yes",
+    ] {
+        assert!(r.contains(line), "{line}: {r}");
+    }
+    assert!(r.contains("would proxy to d/echo:80 at 127.0.0.1:1"), "{r}");
 }
