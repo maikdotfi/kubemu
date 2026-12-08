@@ -3,6 +3,7 @@ name = "kubemu-runtime"
 description = "The real WorkloadExecutor: zygote, youki's libcontainer, overlay rootfs (ADR 0016, 0017)"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true

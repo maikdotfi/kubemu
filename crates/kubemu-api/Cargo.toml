@@ -3,6 +3,7 @@ name = "kubemu-api"
 description = "Synchronous API frontend: request pipeline, discovery, admission, watch cursors (ADR 0011)"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true

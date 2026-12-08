@@ -3,6 +3,7 @@ name = "kubemu-apiserver"
 description = "Thin tokio HTTP shell over kubemu-api (ADR 0011)"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true

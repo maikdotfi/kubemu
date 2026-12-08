@@ -272,7 +272,7 @@ M0 (skeleton), M1 (API core, T0), M2 (real workloads, T1), M3 (operators, T2; AD
 
 | Milestone | Scope | Exit criteria |
 |---|---|---|
-| **M6: Public alpha** | The initial release: docs, GitHub Action, helpers, published compatibility dashboard, license and naming (ADR 0009) | External users run it in CI |
+| **M6: Public alpha** | The initial release: docs, GitHub Action, helpers, published compatibility dashboard, naming (ADR 0009) | External users run it in CI |
 | **M7: Multi-cluster** | Cross-cluster networking, per-cluster CIDRs and DNS domains, partitions between clusters as faults (§6) | Multi-cluster failover example |
 | **Research tracks** | L2 workload determinism, lazy pulling, object-storage-backed snapshots and volumes | Spikes with ADRs |
 | **Distant future: Turso** | Turso's Postgres in place of the real image, opted into per pod ([ADR 0006](docs/adr/0006-turso-boundary.md), Deferred) | Reference app on Turso; blocked upstream (#51) |
@@ -299,7 +299,7 @@ ADRs live in [`docs/adr/`](docs/adr/); the accepted ones there cover M0–M5. Th
 
 | # | Decision | Status | Needed by |
 |---|---|---|---|
-| [0009](docs/adr/0009-license-and-naming.md) | License and naming (check that "kubemu" is free on crates.io and GitHub) | Proposed, not written | M6 |
+| [0009](docs/adr/0009-license-and-naming.md) | Naming (check that "kubemu" is free on crates.io and GitHub); the license is decided: Apache-2.0, as Kubernetes | License accepted; naming proposed | M6 |
 
 ---
 

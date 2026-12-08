@@ -3,6 +3,7 @@ name = "kubemu-env-sim"
 description = "Deterministic simulation Env implementations (virtual time, seeded RNG)"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true

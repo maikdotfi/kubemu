@@ -3,6 +3,7 @@ name = "kubemu-snapshot"
 description = "Snapshot and fork of store state, databases and volumes"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true

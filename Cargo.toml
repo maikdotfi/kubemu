@@ -10,7 +10,7 @@ edition = "2024"
 rust-version = "1.100"
 repository = "https://github.com/maikdotfi/kubemu"
 publish = false
-# License: undecided, see docs/adr/0009-license-and-naming.md
+license = "Apache-2.0"
 
 [workspace.dependencies]
 # Add internal crates here as they gain a dependent.

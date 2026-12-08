@@ -3,6 +3,7 @@ name = "kubemu-env-real"
 description = "Real Env implementations (wall clock, OS entropy, syscalls)"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true

@@ -3,6 +3,7 @@ name = "kubemu-compat"
 description = "Compatibility by observable workflow (issue #8): the scenario list and the report built from test results"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true

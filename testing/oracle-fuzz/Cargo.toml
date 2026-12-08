@@ -3,6 +3,7 @@ name = "kubemu-oracle-fuzz"
 description = "Differential fuzzing of kubemu against real Kubernetes Go code (testing/oracle-go)"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true

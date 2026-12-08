@@ -3,6 +3,7 @@ name = "kubemu-ssa"
 description = "Server-side apply: a port of structured-merge-diff v6 (ADR 0025)"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true

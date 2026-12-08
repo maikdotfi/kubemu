@@ -3,6 +3,7 @@ name = "kubemu-controllers"
 description = "Built-in controllers as reconcile -> actions state machines (ADR 0001)"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
