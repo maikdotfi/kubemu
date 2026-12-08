@@ -3,15 +3,20 @@ name: Release
 # Pushing a tag builds `kubemu` for Linux amd64 and arm64 on native runners
 # and publishes them as a GitHub release under that tag:
 #   git tag v0.1.0 && git push origin v0.1.0
+# cargo-zigbuild links against glibc 2.28, so the binaries run on distros
+# older than the runner (RHEL 8, Debian 10, Ubuntu 20.04 and later).
+# A manual run builds both without publishing.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 env:
   CARGO_TERM_COLOR: always
+  GLIBC: "2.28"
 
 jobs:
   build:
@@ -20,8 +25,10 @@ jobs:
         include:
           - arch: amd64
             runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
           - arch: arm64
             runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
@@ -33,13 +40,26 @@ jobs:
             export PATH="$HOME/.cargo/bin:$PATH"
           fi
           rustup show active-toolchain || rustup toolchain install
+      # Zig comes from the ziglang wheel; cargo-zigbuild runs it through the
+      # venv's python3, so the venv goes on PATH.
+      - name: Install cargo-zigbuild
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install -q cargo-zigbuild==0.24.1 ziglang==0.17.1
+          echo "$RUNNER_TEMP/zig/bin" >>"$GITHUB_PATH"
       - name: Build
-        run: cargo build --release --locked -p kubemu-cli
+        run: cargo zigbuild --release --locked -p kubemu-cli --target "${{ matrix.target }}.$GLIBC"
+      - name: Check glibc floor
+        run: |
+          bin=target/${{ matrix.target }}/release/kubemu
+          max=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1)
+          echo "kubemu needs glibc $max"
+          [ "$(printf '%s\n' "$max" "$GLIBC" | sort -V | tail -1)" = "$GLIBC" ]
       - name: Package
         run: |
           name="kubemu-${GITHUB_REF_NAME}-linux-${{ matrix.arch }}"
           mkdir -p "dist/$name"
-          cp target/release/kubemu LICENSE README.md "dist/$name/"
+          cp target/${{ matrix.target }}/release/kubemu LICENSE README.md "dist/$name/"
           tar -C dist -czf "dist/$name.tar.gz" "$name"
           (cd dist && sha256sum "$name.tar.gz" >"$name.tar.gz.sha256")
       - uses: actions/upload-artifact@v4
@@ -50,6 +70,7 @@ jobs:
 
   release:
     needs: build
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
       contents: write
