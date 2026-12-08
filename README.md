@@ -1,19 +1,20 @@
 # kubemu: foundation plan
 
-> **kubemu** (pronounced *kube emu*) is a single Rust binary that emulates enough of Kubernetes to deploy and test real workloads (app, database, ingress, operators) across multiple clusters, in CI or locally. It uses a fraction of the resources of kind/k3s, and seeded fault injection is a first-class feature.
+> **kubemu** (pronounced *kube emu*) is a single Rust binary that emulates enough of Kubernetes to deploy and test real workloads (app, database, ingress, operators) in one or many clusters, in CI or locally. It uses a fraction of the resources of kind/k3s, and seeded fault injection is a first-class feature.
 
-> **Status: M0–M5 are done.** Real workloads (M2), operators such as cert-manager and CloudNativePG (M3), and snapshots, forks and seeded fault injection (M4) work and are checked in CI. T3 (§5) is M5: RBAC is enforced and passes its exit criterion, upstream's `[sig-auth]` conformance tests minus a skip list ([`testing/conformance`](testing/conformance/README.md)); NetworkPolicy ([ADR 0037](docs/adr/0037-network-policy.md)) is done: enforced on every connection a pod opens (through Services, cluster DNS, and through NFQUEUE pod to pod by IP, to the node and out of the cluster), checked by a DST invariant, and it passes its exit criterion, upstream's NetworkPolicy e2e tests minus UDP and SCTP ones (`mise run conformance-netpol`). Dynamic provisioning is kept to the PVC behaviour charts and operators observe ([ADR 0018](docs/adr/0018-dir-backed-volumes.md)'s M5 amendment): generic ephemeral volumes and claim resize work, and cloning or restoring a claim is refused with an event. HPA works as on kind without metrics-server ([ADR 0039](docs/adr/0039-horizontal-pod-autoscaler.md)): `autoscaling/v2` is served, defaulted and validated, and its controller keeps targets within `minReplicas` and `maxReplicas` but never scales on load, reporting the missing metrics APIs as kind does. Gateway API works ([ADR 0040](docs/adr/0040-gateway-api.md)): the upstream bundle (v1.7.0) applies (admission policies are stored, never enforced; CEL's IP and CIDR library is bound); kubemu's gateway controller creates GatewayClass `kubemu` and writes Gateway, listener and HTTPRoute status; the ingress port serves HTTP and HTTPS HTTPRoutes next to Ingresses, with the four core filters and `X-Kubemu-Gateway` and `X-Kubemu-Route` headers, checked by a DST invariant, the privileged ingress check and a BDD scenario (the reference chart's `httpRoute.enabled`). With that, M5 is done. Multi-cluster is M6. Turso for Postgres is postponed to the distant future ([ADR 0006](docs/adr/0006-turso-boundary.md), #51). Known gaps are [GitHub issues labelled `known-gap`](https://github.com/maikdotfi/kubemu/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-gap).
+> **Status: M0–M5 are done; next is M6, the public alpha.** Real workloads (M2), operators such as cert-manager and CloudNativePG (M3), snapshots, forks and seeded fault injection (M4), and T3 (M5: RBAC, NetworkPolicy, dynamic provisioning, HPA and Gateway API) work and are checked in CI. RBAC passes upstream's `[sig-auth]` conformance tests and NetworkPolicy upstream's NetworkPolicy e2e tests, each minus a skip list ([`testing/conformance`](testing/conformance/README.md)). Multi-cluster comes after the alpha (M7). Turso for Postgres is postponed to the distant future ([ADR 0006](docs/adr/0006-turso-boundary.md), #51). Known gaps are [GitHub issues labelled `known-gap`](https://github.com/maikdotfi/kubemu/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-gap).
 
 **Kubernetes API supported today** (Kubernetes v1 APIs; details in §5):
 - **API machinery:** discovery, OpenAPI v2/v3, CRUD, list/watch with resourceVersions, bookmarks and watch-list, label and field selectors, strategic merge / JSON merge / JSON patch, server-side apply with managed fields, finalizers, ownerReferences and garbage collection, `kubectl` table output, protobuf request bodies.
 - **Core:** Namespace, Pod (logs, exec, attach, port-forward, eviction, probes, init containers), Service (ClusterIP, NodePort, headless), Endpoints and EndpointSlice, ConfigMap, Secret, ServiceAccount (tokens and in-cluster API access), Event, Node (logical).
 - **Workloads:** Deployment, ReplicaSet, StatefulSet, DaemonSet, Job, CronJob, ControllerRevision, with `scale` subresources.
-- **Networking:** Ingress and IngressClass, served by a built-in ingress with TLS from Secrets; cluster DNS; NetworkPolicy, enforced on every connection a pod opens ([ADR 0037](docs/adr/0037-network-policy.md); `kubemu up --network-policy off` stores without enforcing).
-- **Storage:** PersistentVolumeClaim, PersistentVolume and a default StorageClass, backed by directories.
+- **Networking:** Ingress and IngressClass, served by a built-in ingress with TLS from Secrets; Gateway API HTTP and HTTPS HTTPRoutes on the same port, from the upstream CRDs ([ADR 0040](docs/adr/0040-gateway-api.md)); cluster DNS; NetworkPolicy, enforced on every connection a pod opens ([ADR 0037](docs/adr/0037-network-policy.md); `kubemu up --network-policy off` stores without enforcing).
+- **Storage:** PersistentVolumeClaim, PersistentVolume and a default StorageClass, backed by directories; generic ephemeral volumes and claim resize ([ADR 0018](docs/adr/0018-dir-backed-volumes.md)).
+- **Autoscaling:** HorizontalPodAutoscaler (`autoscaling/v2`), keeping targets within their bounds without metrics, as kind without metrics-server does ([ADR 0039](docs/adr/0039-horizontal-pod-autoscaler.md)).
 - **Extensions:** CRDs (structural schemas, validation including CEL, defaulting, status subresource), validating and mutating admission webhooks, ValidatingAdmissionPolicy and its bindings (stored, never enforced; ADR 0040), APIService (stored, not aggregated).
 - **Coordination and policy:** Lease, PodDisruptionBudget.
 - **Auth:** RBAC enforced on every request, with upstream's escalation checks ([ADR 0036](docs/adr/0036-rbac-enforcement.md)); impersonation (`kubectl --as`, `--as-group`) with v1.37's constrained modes; requests without credentials and the kubeconfig's token are cluster-admin; TokenReview and access reviews answer for real; ServiceAccount issuer discovery (`/.well-known/openid-configuration`, `/openid/v1/jwks`); `kubemu up --authorization allow-all` turns RBAC off.
-- **Not yet:** load-driven HPA scaling and `autoscaling/v1` HPAs (ADR 0039), Gateway API (ADR 0040, in progress), `certificates.k8s.io` (CSRs, ClusterTrustBundles), conversion webhooks, API aggregation.
+- **Not yet:** multi-cluster networking (M7), load-driven HPA scaling and `autoscaling/v1` HPAs, `certificates.k8s.io` (CSRs, ClusterTrustBundles), conversion webhooks, API aggregation, volume snapshots and cloning. The rest is in the `known-gap` issues.
 
 **Using it:** [`docs/quickstart.md`](docs/quickstart.md) goes from nothing to `curl`ing a web app through an Ingress.
 On a MacBook, follow the [Podman Machine guide](docs/macos-podman.md) to build and run kubemu inside a Linux VM and connect to it from macOS.
@@ -84,8 +85,8 @@ Design decisions go in [`docs/adr/`](docs/adr/).
 | **Controllers** | Deployment, ReplicaSet, StatefulSet, DaemonSet, Job, CronJob, EndpointSlice, GC, Namespace lifecycle, ServiceAccount/token |
 | **Scheduler** | Trivial placement: node selectors, affinity/taints at a basic level, no capacity |
 | **Pod runtime** | Image fetch, rootfs assembly, namespaces, process lifecycle, probes, restart policy, logs |
-| **Network** | Pod IPs, Service VIPs, userspace service proxy, cluster DNS, NetworkPolicy (Services and DNS; pod-to-pod by IP next) |
-| **Ingress** | Built-in Ingress controller and proxy (Gateway API later) |
+| **Network** | Pod IPs, Service VIPs, userspace service proxy, cluster DNS, NetworkPolicy |
+| **Ingress** | Built-in Ingress and Gateway API (HTTPRoute) controller and proxy |
 | **Fault engine** | Seeded fault schedules applied across API, network, process, clock and DNS |
 | **Snapshot engine** | Snapshot and fork of store state, databases and volumes |
 | **Control API** | kubemu's own API (CRDs plus CLI) for clusters, snapshots, faults and reports |
@@ -173,9 +174,9 @@ Every merge runs a benchmark suite that compares results with the previous run. 
 | **T0** | Discovery, OpenAPI v2/v3, Namespace, Pod, Service, Endpoints/EndpointSlice, ConfigMap, Secret, Event, ServiceAccount, Node (logical), list/watch with full resourceVersion semantics, SMP, JSON/merge patch, finalizers, ownerRefs + GC | M1 |
 | **T1** | Deployment, ReplicaSet, StatefulSet, DaemonSet, Job, CronJob, Ingress + IngressClass, PVC (dir-backed), logs/exec/port-forward, probes, init containers | M2 |
 | **T2** | CRDs (structural schemas, validation, defaulting, status subresource), server-side apply with managed fields, admission webhooks (validating and mutating), Leases, PodDisruptionBudget; RBAC objects stored but not enforced (operator charts ship them) | M3 |
-| **T3** | RBAC (Roles, ClusterRoles, Bindings, real authz on requests), NetworkPolicy, PV/StorageClass with dynamic provisioning, HPA (no-op or fake metrics), Gateway API (maybe through a dependency, or not at all; needs its own ADR) | M5 |
+| **T3** | RBAC (Roles, ClusterRoles, Bindings, real authz on requests), NetworkPolicy, dynamic provisioning kept to what charts observe, HPA (no metrics), Gateway API (built-in HTTPRoutes) | M5 |
 
-T0–T2 are done. T2 also serves `APIService`s as stored objects with an `Available` condition, not aggregated ([ADR 0030](docs/adr/0030-apiservices-stored-not-aggregated.md)); conversion webhooks and real RBAC enforcement are not in it. What each tier leaves out is in the `known-gap` issues (§12.1).
+T0–T3 are done. T2 also serves `APIService`s as stored objects with an `Available` condition, not aggregated ([ADR 0030](docs/adr/0030-apiservices-stored-not-aggregated.md)); conversion webhooks are not in it. T3 is decided in ADRs 0036, 0037, 0039, 0040 and 0018's M5 amendment. What each tier leaves out is in the `known-gap` issues (§12.1).
 
 Unsupported resources return clear errors and appear in a compatibility report. They never fail silently.
 
@@ -186,7 +187,7 @@ Unsupported resources return clear errors and appear in a compatibility report. 
 - **Services:** a userspace proxy owned by kubemu covering ClusterIP, NodePort and headless Services, so all traffic crosses a fault-injectable hop. No kube-proxy or iptables complexity, with nftables as an optional fast path.
 - **DNS:** built-in (hickory-dns) for `*.svc.cluster.local`, pod DNS and upstream forwarding. DNS faults are injectable.
 - **Ingress:** built in (Pingora or hyper). Supports host/path routing and TLS from Secrets, and exposes the cluster ingress on a host port per cluster for tests. If users deploy their own ingress controller (ingress-nginx and the like), it runs as a normal workload and the built-in one stands aside per IngressClass.
-- **Multi-cluster:** each cluster gets its own CIDRs and DNS domain. Optional cross-cluster routing allows testing failover and mesh scenarios. Clusters can be partitioned from each other by faults.
+- **Multi-cluster (M7, after the public alpha):** each cluster gets its own CIDRs and DNS domain. Optional cross-cluster routing allows testing failover and mesh scenarios. Clusters can be partitioned from each other by faults.
 
 ---
 
@@ -199,7 +200,7 @@ Unsupported resources return clear errors and appear in a compatibility report. 
 
 ## 8. Storage
 - **M2:** PVCs bound to per-cluster directories (reflink-friendly filesystem recommended). Supports access modes in metadata only.
-- **M5:** the PVC behaviour charts and operators observe, not upstream's volume machinery (ADR 0018's amendment): generic ephemeral volumes get a claim owned by their pod, a grown request resizes the provisioned volume at once, and claims with a `dataSource` stay `Pending` with a `ProvisioningFailed` event. Every claim still binds at once (`WaitForFirstConsumer` ignored); no CSI kinds.
+- **Dynamic provisioning (M5):** the PVC behaviour charts and operators observe, not upstream's volume machinery (ADR 0018's amendment): generic ephemeral volumes get a claim owned by their pod, a grown request resizes the provisioned volume at once, and claims with a `dataSource` stay `Pending` with a `ProvisioningFailed` event. Every claim still binds at once (`WaitForFirstConsumer` ignored); no CSI kinds.
 - **Later:** volume snapshots, then the object-storage-backed block/volume track (SlateDB or NBD over S3) for warm state across runs.
 
 ---
@@ -267,13 +268,12 @@ Every failure found anywhere (DST, fuzzing, corpus) becomes a permanent regressi
 
 ## 12. Milestones
 
-M0 (skeleton), M1 (API core, T0), M2 (real workloads, T1), M3 (operators, T2; ADRs 0025–0031) and M4 (snapshots, forks and seeded fault schedules with replay and test reports, L1; ADRs 0032–0035) are done.
+M0 (skeleton), M1 (API core, T0), M2 (real workloads, T1), M3 (operators, T2; ADRs 0025–0031), M4 (snapshots, forks and seeded fault schedules with replay and test reports, L1; ADRs 0032–0035) and M5 (T3: RBAC, NetworkPolicy, dynamic provisioning, HPA and Gateway API; ADRs 0036–0041) are done. M5's exit criteria are met: `[sig-auth]` conformance minus `certificates.k8s.io` (`mise run conformance-auth`), and upstream's NetworkPolicy e2e tests, 44 of 51 with 7 skipped for UDP and SCTP Service ports (`mise run conformance-netpol`).
 
 | Milestone | Scope | Exit criteria |
 |---|---|---|
-| **M5: T3** | RBAC enforcement (done). NetworkPolicy ([ADR 0037](docs/adr/0037-network-policy.md)) (done): served and validated (done), the evaluator fuzzed against kind's enforcer (done), enforced on Service connections and DNS (done), on pod-to-pod, pod-to-node and egress connections through NFQUEUE (done), a DST invariant (done), the upstream e2e job (done). Dynamic provisioning, kept minimal (ADR 0018's amendment: ephemeral volumes, resize, data sources refused; done). HPA ([ADR 0039](docs/adr/0039-horizontal-pod-autoscaler.md): `autoscaling/v2` served and validated, targets kept within their bounds, no metrics; done). Gateway API ([ADR 0040](docs/adr/0040-gateway-api.md): upstream CRDs install, built-in HTTPRoutes on the ingress port; admission policies stored and the CEL IP library, so the bundle applies (done); the core routing table and controller, with a DST invariant (done); the proxy's headers and filters, the privileged check and the BDD scenario (done)) | RBAC conformance subset: `[sig-auth]` conformance passes in CI, minus `certificates.k8s.io` (`mise run conformance-auth`; met). NetworkPolicy: upstream's NetworkPolicy e2e tests pass in CI minus a skip list (`mise run conformance-netpol`, ADR 0037; met: 44 of 51, 7 skipped for UDP and SCTP Service ports) |
-| **M6: Multi-cluster** | Cross-cluster networking, per-cluster CIDRs and DNS domains, partitions between clusters as faults (§6) | Multi-cluster failover example |
-| **M7: Public alpha** | Docs, GitHub Action, helpers, published compatibility dashboard | External users run it in CI |
+| **M6: Public alpha** | The initial release: docs, GitHub Action, helpers, published compatibility dashboard, license and naming (ADR 0009) | External users run it in CI |
+| **M7: Multi-cluster** | Cross-cluster networking, per-cluster CIDRs and DNS domains, partitions between clusters as faults (§6) | Multi-cluster failover example |
 | **Research tracks** | L2 workload determinism, lazy pulling, object-storage-backed snapshots and volumes | Spikes with ADRs |
 | **Distant future: Turso** | Turso's Postgres in place of the real image, opted into per pod ([ADR 0006](docs/adr/0006-turso-boundary.md), Deferred) | Reference app on Turso; blocked upstream (#51) |
 
@@ -295,15 +295,12 @@ Deliberate deferrals and emulation gaps are tracked as GitHub issues labelled [`
 ---
 
 ## 14. Open ADRs
-ADRs live in [`docs/adr/`](docs/adr/); the accepted ones there cover M0–M4 and M5's RBAC, NetworkPolicy, HPA and Gateway API. These aren't written yet and need sign-off before their milestone starts.
+ADRs live in [`docs/adr/`](docs/adr/); the accepted ones there cover M0–M5. These aren't written yet and need sign-off before their milestone starts.
 
 | # | Decision | Status | Needed by |
 |---|---|---|---|
-| [0009](docs/adr/0009-license-and-naming.md) | License and naming (check that "kubemu" is free on crates.io and GitHub) | Proposed, not written | M7 |
-| [0036](docs/adr/0036-rbac-enforcement.md) | RBAC enforcement (T3) | Accepted | M5 |
-| [0037](docs/adr/0037-network-policy.md) | NetworkPolicy: served and enforced, decided in the core per new connection (T3) | Accepted | M5 |
-| [0039](docs/adr/0039-horizontal-pod-autoscaler.md) | HorizontalPodAutoscaler: served, kept within its bounds, no metrics, as kind (T3) | Accepted | M5 |
-| [0040](docs/adr/0040-gateway-api.md) | Gateway API: upstream CRDs install, a built-in HTTPRoute implementation on the ingress port (T3) | Accepted | M5 |
+| [0009](docs/adr/0009-license-and-naming.md) | License and naming (check that "kubemu" is free on crates.io and GitHub) | Proposed, not written | M6 |
+
 ---
 
 ## 15. Definition of success for v1
