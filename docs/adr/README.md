@@ -43,3 +43,4 @@ The decisions in README §14 are written here first. Copy `0000-template.md`, ta
 | [0037](0037-network-policy.md) | NetworkPolicy: served and enforced, decided in the core per new connection, kind's model (nfqueue) in the shell | Accepted |
 | [0039](0039-horizontal-pod-autoscaler.md) | HorizontalPodAutoscaler: `autoscaling/v2` served, targets kept within their bounds, no metrics (as kind) | Accepted |
 | [0040](0040-gateway-api.md) | Gateway API: the upstream CRDs install (admission policies stored, CEL IP library), a built-in HTTPRoute implementation on the ingress port | Accepted |
+| [0041](0041-shared-process-namespace.md) | `shareProcessNamespace` stays unsupported, said with an Event | Accepted |

@@ -838,14 +838,34 @@ fn probe_and_kill_events() {
     assert!(!has(&rows, "Unhealthy", ""), "{rows:?}");
 }
 
-/// The sim, with every attempt of container `fresh` reporting `pull`.
+/// The sim, with `edit` applied to every observed container.
 #[derive(Debug)]
-struct Downloads {
+struct Edited {
     sim: SimExecutor,
-    pull: Pull,
+    edit: fn(&str, &mut ContainerRuntime),
 }
 
-impl WorkloadExecutor for Downloads {
+impl Edited {
+    /// A node whose kubelet runs on this executor.
+    fn node(seed: u64, edit: fn(&str, &mut ContainerRuntime)) -> Node {
+        let mut n = Node::new(seed, "10.244.0.0/24");
+        let exec = Edited {
+            sim: SimExecutor::new(n.sim.env.clone()),
+            edit,
+        };
+        n.m = Manager::new(vec![
+            Box::new(crate::serviceaccount::ServiceAccountController),
+            Box::new(crate::rootca::RootCaPublisher),
+            Box::new(crate::nodeipam::NodeIpamController::new(
+                "10.244.0.0/24".parse().unwrap(),
+            )),
+            Box::new(Kubelet::new(n.sim.env.clone(), "n1", Box::new(exec))),
+        ]);
+        n
+    }
+}
+
+impl WorkloadExecutor for Edited {
     fn create_sandbox(&mut self, pod: &Value, ip: &str, volumes: &Volumes) {
         self.sim.create_sandbox(pod, ip, volumes);
     }
@@ -874,8 +894,8 @@ impl WorkloadExecutor for Downloads {
     fn observe(&mut self, now: MonoTime) -> executor::RuntimeState {
         let mut s = self.sim.observe(now);
         for p in s.pods.values_mut() {
-            if let Some(c) = p.containers.get_mut("fresh") {
-                c.pull = Some(self.pull);
+            for (name, c) in &mut p.containers {
+                (self.edit)(name, c);
             }
         }
         s
@@ -890,23 +910,14 @@ impl WorkloadExecutor for Downloads {
 /// one whose image was present gets only `already present`.
 #[test]
 fn downloaded_image_events() {
-    let mut n = Node::new(29, "10.244.0.0/24");
-    let pull = Pull {
-        started_at: MonoTime(7),
-        done: Some((MonoTime(7 + 61_234_567_891), 2_154_272)),
-    };
-    let exec = Downloads {
-        sim: SimExecutor::new(n.sim.env.clone()),
-        pull,
-    };
-    n.m = Manager::new(vec![
-        Box::new(crate::serviceaccount::ServiceAccountController),
-        Box::new(crate::rootca::RootCaPublisher),
-        Box::new(crate::nodeipam::NodeIpamController::new(
-            "10.244.0.0/24".parse().unwrap(),
-        )),
-        Box::new(Kubelet::new(n.sim.env.clone(), "n1", Box::new(exec))),
-    ]);
+    let mut n = Edited::node(29, |name, c| {
+        if name == "fresh" {
+            c.pull = Some(Pull {
+                started_at: MonoTime(7),
+                done: Some((MonoTime(7 + 61_234_567_891), 2_154_272)),
+            });
+        }
+    });
     let spec =
         json!({"containers": [{"name": "fresh", "image": "a"}, {"name": "cached", "image": "b"}]});
     n.create("p", spec, json!({}));
@@ -930,6 +941,39 @@ fn downloaded_image_events() {
             ),
             ("Pulled", "Container image \"b\" already present on machine"),
         ],
+        "{rows:?}"
+    );
+}
+
+/// Issue #53: a container the executor cannot configure (an unsupported
+/// pod feature) gets upstream's `Failed` Event with the reason, once per
+/// attempt, not only a waiting state.
+#[test]
+fn executor_config_error_is_an_event() {
+    let mut n = Edited::node(53, |name, c| {
+        if name == "reloader" {
+            c.state = ContainerState::Waiting {
+                reason: "CreateContainerConfigError".into(),
+                message: "shareProcessNamespace is not supported by kubemu yet".into(),
+            };
+        }
+    });
+    let spec = json!({"containers": [{"name": "server", "image": "i"},
+        {"name": "reloader", "image": "i"}]});
+    n.create("p", spec, json!({}));
+    n.run(30 * S);
+    let p = n.pod("p");
+    let w = &cs(&p, "containerStatuses", "reloader")["state"]["waiting"];
+    assert_eq!(w["reason"], "CreateContainerConfigError");
+    let (rows, _) = events_of(&mut n, "p");
+    let failed: Vec<_> = rows.iter().filter(|(r, _, _)| r == "Failed").collect();
+    assert_eq!(
+        failed,
+        [&(
+            "Failed".to_owned(),
+            1,
+            "Error: shareProcessNamespace is not supported by kubemu yet".to_owned()
+        )],
         "{rows:?}"
     );
 }

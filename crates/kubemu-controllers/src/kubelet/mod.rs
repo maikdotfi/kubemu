@@ -54,8 +54,9 @@
 //!   a failed pull `Pulling`, `Failed`
 //!   with the error, `BackOff` and `Failed` (`ImagePullBackOff`) once per
 //!   back-off; `Created` and `Started` per attempt, `Failed` for
-//!   `CreateContainerConfigError`, `BackOff` once per crash-loop wait,
-//!   `Unhealthy` per failed probe, `FailedPostStartHook`, and `Killing`.
+//!   `CreateContainerConfigError` (the core's or the executor's),
+//!   `BackOff` once per crash-loop wait, `Unhealthy` per failed probe,
+//!   `FailedPostStartHook`, and `Killing`.
 //!
 //! Not modelled: ephemeral containers, in-place resize, pod-level
 //! resources, `restartPolicyRules`, image pull policies (the executor's
@@ -198,6 +199,9 @@ struct Ctr {
     started_reported: u32,
     /// The last attempt whose crash-loop `BackOff` was emitted.
     crash_reported: u32,
+    /// The last attempt whose executor-reported
+    /// `CreateContainerConfigError` was emitted as `Failed`.
+    config_error_reported: u32,
 }
 
 impl Ctr {
@@ -1012,8 +1016,9 @@ fn run_containers(r: &mut Round<'_>, state: &mut PodState, pod: &Value, prt: &Po
     }
 }
 
-/// `Pulling` for pulls under way, and `Pulled`, `Created` and `Started`
-/// for attempts that have started.
+/// `Pulling` for pulls under way, `Failed` for attempts the executor could
+/// not configure, and `Pulled`, `Created` and `Started` for attempts that
+/// have started.
 fn report_started(r: &mut Round<'_>, state: &mut PodState, pod: &Value, prt: &PodRuntime) {
     let spec = &pod["spec"];
     for c in containers(spec, "initContainers").chain(containers(spec, "containers")) {
@@ -1026,6 +1031,15 @@ fn report_started(r: &mut Round<'_>, state: &mut PodState, pod: &Value, prt: &Po
         let pull = rt.and_then(|rt| rt.pull);
         if let Some(p) = pull {
             r.pulling(name, image, ctr, p);
+        }
+        // An unsupported pod feature the executor refused (issue #53).
+        if let Some(rt) = rt
+            && let ContainerState::Waiting { reason, message } = &rt.state
+            && reason == "CreateContainerConfigError"
+            && ctr.config_error_reported != rt.attempt
+        {
+            ctr.config_error_reported = rt.attempt;
+            r.event(name, WARNING, "Failed", format!("Error: {message}"));
         }
         let started = match rt.map(|rt| &rt.state) {
             Some(ContainerState::Running { .. }) => true,
