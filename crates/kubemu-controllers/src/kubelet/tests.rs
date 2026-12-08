@@ -2,6 +2,8 @@ use super::*;
 use crate::Manager;
 use kubemu_api::{Api, HttpRequest};
 use kubemu_env_sim::SimEnv;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const PODS: &str = "/api/v1/namespaces/default/pods";
 
@@ -13,7 +15,10 @@ struct Node {
 
 impl Node {
     fn new(seed: u64, cidr: &str) -> Self {
-        let sim = SimEnv::new(seed);
+        Self::of(SimEnv::new(seed), cidr)
+    }
+
+    fn of(sim: SimEnv, cidr: &str) -> Self {
         let mut api = Api::new(sim.env.clone());
         api.add_cluster("c");
         let k = Kubelet::sim(sim.env.clone(), "n1");
@@ -141,6 +146,54 @@ fn registers_runs_and_finishes_pods() {
     let q = n.pod("q");
     assert_eq!(q["status"]["phase"], "Running");
     assert_eq!(q["status"]["podIP"], "10.244.0.2", "p's IP is free again");
+}
+
+/// A clock whose wall reads take `slow` nanoseconds, as real ones seem to
+/// in a long kubelet round.
+#[derive(Debug)]
+struct SlowWall {
+    inner: Arc<kubemu_env_sim::SimClock>,
+    slow: AtomicU64,
+}
+
+impl kubemu_env::Clock for SlowWall {
+    fn now(&self) -> MonoTime {
+        self.inner.now()
+    }
+    fn wall(&self) -> kubemu_env::WallTime {
+        let slow = self.slow.load(Ordering::SeqCst);
+        self.inner.advance(Duration::from_nanos(slow));
+        self.inner.wall()
+    }
+}
+
+#[test]
+fn started_at_holds_while_the_clock_moves_during_a_round() {
+    let mut sim = SimEnv::new(9);
+    let clock = Arc::new(SlowWall {
+        inner: Arc::clone(&sim.clock),
+        slow: 0.into(),
+    });
+    sim.env.clock = clock.clone();
+    let mut n = Node::of(sim, "10.244.0.0/24");
+    n.create(
+        "p",
+        json!({"containers": [{"name": "c", "image": "i"}]}),
+        json!({}),
+    );
+    n.run(3 * S);
+    let started = |n: &mut Node| {
+        cs(&n.pod("p"), "containerStatuses", "c")["state"]["running"]["startedAt"].clone()
+    };
+    let before = started(&mut n);
+    assert!(before.is_string());
+    // Rounds whose clock reads move time on: the container's start stays
+    // where it was, so its status is not rewritten every round (#54).
+    clock.slow.store(S.as_nanos() as u64, Ordering::SeqCst);
+    for _ in 0..3 {
+        n.m.step(&mut n.api, "c");
+    }
+    assert_eq!(started(&mut n), before);
 }
 
 #[test]

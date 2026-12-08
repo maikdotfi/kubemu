@@ -518,10 +518,14 @@ impl Round<'_> {
 }
 
 impl Round<'_> {
-    /// Wall-clock RFC 3339 for monotonic time `t`.
+    /// Wall-clock RFC 3339 for monotonic time `t`. Both clocks are read
+    /// together: measured from the round's start, the result moves with
+    /// the time the round has taken, and a start near a second boundary
+    /// flips between seconds, rewriting the pod's status every round (#54).
     fn wall(&self, t: MonoTime) -> String {
-        let back = self.now.0.saturating_sub(t.0);
-        object::rfc3339(self.env.clock.wall().0.saturating_sub(back) / 1_000_000_000)
+        let wall = self.env.clock.wall().0;
+        let back = self.env.clock.now().0.saturating_sub(t.0);
+        object::rfc3339(wall.saturating_sub(back) / 1_000_000_000)
     }
 
     /// A container's `state` (or `lastState`) object.
