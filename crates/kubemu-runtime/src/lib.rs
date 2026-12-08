@@ -43,7 +43,7 @@ pub mod volumes;
 pub mod worker;
 
 use std::collections::BTreeMap;
-use std::io::{self, BufRead, Write};
+use std::io::{self, Write};
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -59,6 +59,7 @@ use kubemu_env_real::zygote::{self, Message, Zygote};
 use kubemu_env_real::{fs, linux};
 use kubemu_image::{ImageStore, OverlayStore, PullPolicy};
 use serde_json::{Value, json};
+use tokio::io::AsyncBufReadExt;
 use tokio::io::unix::AsyncFd;
 use tokio::runtime::Handle;
 use tokio::sync::{Notify, oneshot};
@@ -973,6 +974,8 @@ fn cri_lines(wall_ns: u64, stream: &str, line: &[u8]) -> Vec<u8> {
 
 /// Copies one stream of a container into its log file, and to attached
 /// clients. The file exists once this returns, so logs can be read at once.
+/// The pipe is read on the runtime's reactor, not a thread of its own, so
+/// threads do not grow with the number of containers (#55).
 fn spawn_log(
     env: &Env,
     pipe: OwnedFd,
@@ -989,10 +992,13 @@ fn spawn_log(
     let Ok(mut out) = fs::open_append(&path) else {
         return;
     };
-    tokio::task::spawn_blocking(move || {
-        let mut r = io::BufReader::new(fs::from_fd(pipe));
+    let Ok(pipe) = tokio::net::unix::pipe::Receiver::from_owned_fd(pipe) else {
+        return;
+    };
+    tokio::spawn(async move {
+        let mut r = tokio::io::BufReader::new(pipe);
         let mut line = Vec::new();
-        while r.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) {
+        while r.read_until(b'\n', &mut line).await.is_ok_and(|n| n > 0) {
             let _ = attached.send((channel, Arc::from(line.as_slice())));
             if out
                 .write_all(&cri_lines(clock.wall().0, stream, &line))

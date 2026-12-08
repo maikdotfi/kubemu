@@ -13,7 +13,7 @@
 # StartError says why in terminated.message (ADR 0031); deleting a pod whose container ignores SIGTERM kills
 # it after the grace period; RuntimeDefault seccomp runs with a
 # SeccompNotApplied warning (ADR 0029); unsupported fields fail with
-# CreateContainerConfigError; kubectl logs (-f, --previous, --tail), exec,
+# CreateContainerConfigError; running pods add no threads to kubemu; kubectl logs (-f, --previous, --tail), exec,
 # attach and port-forward over WebSocket and SPDY (ADR 0021); env from
 # ConfigMaps, Secrets and the downward API, and Secret, ConfigMap, downward
 # API and the ServiceAccount's projected volume mounted with upstream's
@@ -337,6 +337,23 @@ wait_for 30 "unsupported refused" is unsupported '{.status.containerStatuses[0].
 wait_for 30 "seccomp Running" is seccomp '{.status.phase}' Running
 seccomp_warned() { k get events --field-selector involvedObject.name=seccomp,reason=SeccompNotApplied -o name | grep -q .; }
 wait_for 10 "the SeccompNotApplied warning" seccomp_warned
+# Running containers add no threads to kubemu (issue #55): their output is
+# read on the runtime, not on a blocking thread per stream. Starting pods
+# grows tokio's blocking pool to the startup's concurrency, so a first wave
+# of 10 pods grows it and a second wave of 10 must not add 10 more.
+threads() { awk '/^Threads/{print $2}' "/proc/$pid/status"; }
+idle_pods() {
+  for p in "$@"; do
+    printf -- '---\napiVersion: v1\nkind: Pod\nmetadata: {name: %s}\nspec:\n  containers: [{name: main, image: %s, command: [sleep, "3600"]}]\n' "$p" "$IMAGE"
+  done | k apply -f - >/dev/null
+  for p in "$@"; do wait_for 60 "$p Running" is "$p" '{.status.phase}' Running; done
+}
+idle_pods $(printf 'idle-%s ' $(seq 10))
+threads0=$(threads)
+idle_pods $(printf 'idle-%s ' $(seq 11 20))
+few_threads() { (($(threads) - threads0 < 10)); }
+wait_for 30 "10 more running pods to add fewer than 10 threads (from $threads0)" few_threads
+k delete pod $(printf 'idle-%s ' $(seq 20)) --grace-period=1 --wait=true --timeout=30s >/dev/null
 
 compat_scenario real-config-env-volumes
 # Config from the API (ADR 0020).
