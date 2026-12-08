@@ -28,9 +28,8 @@ Feature: Real Helm charts launched, scaled and torn down, timed on kubemu and ki
     When namespace "mq" is deleted
     Then namespace "mq" is gone
 
-  # Skipped on kubemu: the peers find each other through the headless
-  # Service's publishNotReadyAddresses, which kubemu ignores (#52).
-  @kubemu-gap
+  # The peers find each other through the headless Service's
+  # publishNotReadyAddresses before they are Ready (#52).
   Scenario: NATS with JetStream, a three-node cluster
     Given a running cluster
     When chart "nats" is installed as "mq3" in namespace "mq3" with "config.cluster.enabled=true,config.cluster.replicas=3,config.jetstream.enabled=true,reloader.enabled=false"

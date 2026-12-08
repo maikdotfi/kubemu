@@ -70,7 +70,7 @@ Run [47915883985](https://github.com/maikdotfi/kubemu/actions/runs/47915883985) 
 | NATS: `helm install` until the StatefulSet is ready | 10.3 s | 15.1 s | 1.5× |
 | NATS: a stream created and a message stored through `kubectl exec` | 0.27 s | 0.37 s | 1.4× |
 | NATS: namespace deleted until gone | 0.11 s | 15.5 s | 140× |
-| NATS three-node cluster (`@kubemu-gap`, #52) | skipped | 15.8 s to ready | - |
+| NATS three-node cluster (skipped on kubemu in this run, #52) | skipped | 15.8 s to ready | - |
 | Ten podinfo releases: parallel `helm install` until all are available | 3.5 s | 14.2 s | 4.0× |
 | Ten podinfo releases: namespaces deleted until gone | 3.2 s | 12.1 s | 3.8× |
 | Teardown | 0.06 s | 1.1 s | 18× |
@@ -78,4 +78,4 @@ Run [47915883985](https://github.com/maikdotfi/kubemu/actions/runs/47915883985) 
 
 The apps set a floor that is the same on both targets. podinfo sleeps 3 s on `SIGTERM` before it exits, so scaling down and deleting take at least 3 s. The NATS chart's startup probe waits 10 s before its first check. kubemu's times are mostly that floor. kind adds its control plane: system pods still starting when the first chart installs, the namespace controller and local-path volume cleanup. On a 2-vCPU orb the kubemu run takes 34.3 s in total. kind does not start in an orb.
 
-Two gaps showed up and are worked around or skipped in the scenarios. The NATS chart's config-reloader sidecar needs `shareProcessNamespace` (#53), so the scenarios turn it off. A three-node NATS cluster never forms because EndpointSlices ignore `publishNotReadyAddresses` (#52). Scaling podinfo past this benchmark on a 2-vCPU orb (100, then 200 replicas) showed that `kubemu up`'s idle CPU (#54) and its RSS and thread count (#55) grow with the number of pods.
+Two gaps showed up and are worked around or skipped in the scenarios. The NATS chart's config-reloader sidecar needs `shareProcessNamespace` (#53), so the scenarios turn it off. A three-node NATS cluster did not form, because EndpointSlices ignored `publishNotReadyAddresses` and carried no pod hostnames (#52, fixed since this run; the scenario now runs on kubemu too). Scaling podinfo past this benchmark on a 2-vCPU orb (100, then 200 replicas) showed that `kubemu up`'s idle CPU (#54) and its RSS and thread count (#55) grow with the number of pods.

@@ -4,6 +4,11 @@
 //! - Pods count once they have an IP and are not finished. Ready pods are
 //!   `addresses`, others `notReadyAddresses`; terminating pods are left
 //!   out of Endpoints but listed in slices with `terminating: true`.
+//! - `publishNotReadyAddresses` lists every pod as ready: in Endpoints
+//!   `addresses`, terminating ones included, and in slices as
+//!   `ready: true` (`serving` still follows the pod).
+//! - A pod whose `subdomain` is the Service's name gets its `hostname`
+//!   on its address, which DNS answers `<hostname>.<svc>` from.
 //! - Named target ports are resolved per pod, so pods are grouped by the
 //!   ports they resolve to: one Endpoints subset and one slice per group.
 //! - Writes happen only when something differs, so a quiet cluster stays
@@ -35,8 +40,13 @@ type Port = (String, i64, String);
 struct Member<'a> {
     pod: &'a Value,
     ip: String,
+    /// The Service publishes not-ready addresses, or the pod is Ready and
+    /// not terminating (upstream `podToEndpoint`).
     ready: bool,
+    /// Pod Ready.
+    serving: bool,
     terminating: bool,
+    hostname: Option<&'a str>,
 }
 
 fn is_ready(pod: &Value) -> bool {
@@ -106,15 +116,17 @@ fn subsets(groups: &BTreeMap<Vec<Port>, Vec<Member<'_>>>) -> Vec<Value> {
     for (ports, members) in groups {
         let addr = |m: &Member<'_>| {
             let mut a = json!({"ip": m.ip, "targetRef": target_ref(m.pod)});
+            if let Some(h) = m.hostname {
+                a["hostname"] = json!(h);
+            }
             if let Some(n) = node_name(m.pod) {
                 a["nodeName"] = json!(n);
             }
             a
         };
-        let mut ready: Vec<&Member<'_>> = members
-            .iter()
-            .filter(|m| m.ready && !m.terminating)
-            .collect();
+        // Terminating pods are ready only when not-ready addresses are
+        // published, and are otherwise left out.
+        let mut ready: Vec<&Member<'_>> = members.iter().filter(|m| m.ready).collect();
         let mut not_ready: Vec<&Member<'_>> = members
             .iter()
             .filter(|m| !m.ready && !m.terminating)
@@ -151,12 +163,15 @@ fn slice_body(ports: &[Port], members: &[Member<'_>]) -> Value {
             let mut e = json!({
                 "addresses": [m.ip],
                 "conditions": {
-                    "ready": m.ready && !m.terminating,
-                    "serving": m.ready,
+                    "ready": m.ready,
+                    "serving": m.serving,
                     "terminating": m.terminating,
                 },
                 "targetRef": target_ref(m.pod),
             });
+            if let Some(h) = m.hostname {
+                e["hostname"] = json!(h);
+            }
             if let Some(n) = node_name(m.pod) {
                 e["nodeName"] = json!(n);
             }
@@ -198,6 +213,7 @@ impl Controller for EndpointsController {
             if object::is_deleting(svc) {
                 continue;
             }
+            let publish = svc["spec"]["publishNotReadyAddresses"] == true;
             let mut groups: BTreeMap<Vec<Port>, Vec<Member<'_>>> = BTreeMap::new();
             for pod in view.list(podr, Some(ns)) {
                 let ip = pod["status"]["podIP"].as_str().unwrap_or("");
@@ -208,11 +224,18 @@ impl Controller for EndpointsController {
                 {
                     continue;
                 }
+                let serving = is_ready(pod);
+                let terminating = object::is_deleting(pod);
+                let hostname = pod["spec"]["hostname"]
+                    .as_str()
+                    .filter(|h| !h.is_empty() && pod["spec"]["subdomain"] == name);
                 groups.entry(resolve(svc, pod)).or_default().push(Member {
                     pod,
                     ip: ip.to_owned(),
-                    ready: is_ready(pod),
-                    terminating: object::is_deleting(pod),
+                    ready: publish || (serving && !terminating),
+                    serving,
+                    terminating,
+                    hostname,
                 });
             }
 
@@ -357,13 +380,31 @@ mod tests {
     }
 
     fn running_pod(api: &mut Api, name: &str, ip: &str, ready: bool, app: &str) {
+        running_pod_in(api, name, ip, ready, app, None);
+    }
+
+    /// `subdomain` also sets `hostname` to the pod's name, as for
+    /// StatefulSet pods.
+    fn running_pod_in(
+        api: &mut Api,
+        name: &str,
+        ip: &str,
+        ready: bool,
+        app: &str,
+        subdomain: Option<&str>,
+    ) {
         let pods = "/api/v1/namespaces/default/pods";
+        let mut spec = json!({"containers": [
+            {"name": "c", "image": "i", "ports": [{"name": "http", "containerPort": 8080}]}
+        ]});
+        if let Some(sub) = subdomain {
+            spec["hostname"] = json!(name);
+            spec["subdomain"] = json!(sub);
+        }
         post(
             api,
             pods,
-            json!({"metadata": {"name": name, "labels": {"app": app}}, "spec": {"containers": [
-                {"name": "c", "image": "i", "ports": [{"name": "http", "containerPort": 8080}]}
-            ]}}),
+            json!({"metadata": {"name": name, "labels": {"app": app}}, "spec": spec}),
         );
         let mut p = get(api, &format!("{pods}/{name}"));
         p["status"] = json!({"phase": "Running", "podIP": ip, "conditions": [{"type": "Ready", "status": if ready { "True" } else { "False" }}]});
@@ -427,5 +468,70 @@ mod tests {
             .status(),
             404
         );
+    }
+
+    /// Issue #52: StatefulSet peers find each other over a headless
+    /// Service with `publishNotReadyAddresses` before they are Ready.
+    #[test]
+    fn published_not_ready_addresses_are_ready_with_hostnames() {
+        let mut api = Api::new(SimEnv::new(1).env);
+        api.add_cluster("c");
+        let mut m = Manager::new(vec![Box::new(EndpointsController)]);
+        post(
+            &mut api,
+            "/api/v1/namespaces/default/services",
+            json!({"metadata": {"name": "db"}, "spec": {
+                "clusterIP": "None", "publishNotReadyAddresses": true,
+                "selector": {"app": "db"}, "ports": [{"name": "http", "port": 80, "targetPort": "http"}]
+            }}),
+        );
+        running_pod_in(&mut api, "db-1", "10.0.0.2", false, "db", Some("db"));
+        // Selected, but its subdomain names another Service: no hostname.
+        running_pod_in(&mut api, "db-0", "10.0.0.1", true, "db", Some("other"));
+        m.settle(&mut api, "c", 5);
+
+        let slices = get(
+            &mut api,
+            "/apis/discovery.k8s.io/v1/namespaces/default/endpointslices?labelSelector=kubernetes.io/service-name=db",
+        );
+        let eps = &slices["items"][0]["endpoints"];
+        assert_eq!(eps[0]["addresses"][0], "10.0.0.1");
+        assert_eq!(eps[0].get("hostname"), None);
+        assert_eq!(
+            eps[1]["conditions"],
+            json!({"ready": true, "serving": false, "terminating": false})
+        );
+        assert_eq!(eps[1]["hostname"], "db-1");
+
+        let ep = get(&mut api, "/api/v1/namespaces/default/endpoints/db");
+        let addrs = &ep["subsets"][0]["addresses"];
+        assert_eq!(addrs.as_array().unwrap().len(), 2);
+        assert_eq!(addrs[1]["hostname"], "db-1");
+        assert_eq!(ep["subsets"][0].get("notReadyAddresses"), None);
+
+        // Terminating pods stay published.
+        let path = "/api/v1/namespaces/default/pods/db-1";
+        let mut p = get(&mut api, path);
+        p["metadata"]["finalizers"] = json!(["test/hold"]);
+        assert_eq!(
+            api.handle("c", &HttpRequest::new("PUT", path).json(&p))
+                .status(),
+            200
+        );
+        api.handle(
+            "c",
+            &HttpRequest::new("DELETE", "/api/v1/namespaces/default/pods/db-1"),
+        );
+        m.settle(&mut api, "c", 5);
+        let ep = get(&mut api, "/api/v1/namespaces/default/endpoints/db");
+        let slices = get(
+            &mut api,
+            "/apis/discovery.k8s.io/v1/namespaces/default/endpointslices?labelSelector=kubernetes.io/service-name=db",
+        );
+        assert_eq!(
+            slices["items"][0]["endpoints"][1]["conditions"],
+            json!({"ready": true, "serving": false, "terminating": true})
+        );
+        assert_eq!(ep["subsets"][0]["addresses"].as_array().unwrap().len(), 2);
     }
 }
