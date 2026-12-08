@@ -14,7 +14,7 @@
 use std::io::{self, Read};
 use std::os::fd::OwnedFd;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll};
 
 use kubemu_api::{LogRequest, PodRef, StdStreams};
@@ -28,11 +28,16 @@ use tokio::sync::{Mutex, broadcast, oneshot};
 
 use crate::Inner;
 
+/// A container's output lines for attached clients: (1 stdout | 2 stderr),
+/// the line. Created by the first attach, so containers nobody attaches to
+/// do not hold its buffer (#57).
+pub(crate) type Attached = Arc<OnceLock<broadcast::Sender<(u8, Arc<[u8]>)>>>;
+
 /// What `kubectl attach` reaches of a running container.
 #[derive(Debug)]
 pub(crate) struct Attach {
-    /// Output lines as the log copiers read them: (1 stdout | 2 stderr).
-    pub(crate) out: broadcast::Sender<(u8, Arc<[u8]>)>,
+    /// Output lines as the log copiers read them.
+    pub(crate) out: Attached,
     /// The write end of its stdin, with `stdin: true`.
     stdin: Option<Arc<Mutex<Option<pipe::Sender>>>>,
     stdin_once: bool,
@@ -44,7 +49,7 @@ impl Attach {
             .and_then(|fd| pipe::Sender::from_owned_fd(fd).ok())
             .map(|s| Arc::new(Mutex::new(Some(s))));
         Self {
-            out: broadcast::channel(1024).0,
+            out: Arc::default(),
             stdin,
             stdin_once,
         }
@@ -177,7 +182,8 @@ impl PodStreams for RealStreams {
                 .and_then(|p| p.containers.get(container))
                 .and_then(|c| c.attach.as_ref())
                 .ok_or_else(|| io::Error::other("the container's output is not available"))?;
-            Ok((a.out.subscribe(), a.stdin.clone(), a.stdin_once))
+            let out = a.out.get_or_init(|| broadcast::channel(1024).0);
+            Ok((out.subscribe(), a.stdin.clone(), a.stdin_once))
         });
         Box::pin(async move {
             let (mut out, stdin, stdin_once) = found?;

@@ -711,8 +711,14 @@ impl Inner {
         let stdin = fds.next();
         let log = self.log_path(&pod, &name, attempt);
         let attach = streams::Attach::new(stdin, c["stdinOnce"] == true);
-        spawn_log(&self.env, out, "stdout", log.clone(), attach.out.clone());
-        spawn_log(&self.env, err, "stderr", log, attach.out.clone());
+        spawn_log(
+            &self.env,
+            out,
+            "stdout",
+            log.clone(),
+            Arc::clone(&attach.out),
+        );
+        spawn_log(&self.env, err, "stderr", log, Arc::clone(&attach.out));
         let early = s.early.remove(&pid);
         let Some(c) = ctr(&mut s, &uid, &name, attempt) else {
             // The sandbox went away while this started.
@@ -981,7 +987,7 @@ fn spawn_log(
     pipe: OwnedFd,
     stream: &'static str,
     path: PathBuf,
-    attached: tokio::sync::broadcast::Sender<(u8, Arc<[u8]>)>,
+    attached: streams::Attached,
 ) {
     let clock = Arc::clone(&env.clock);
     let channel = if stream == "stdout" { 1 } else { 2 };
@@ -999,7 +1005,9 @@ fn spawn_log(
         let mut r = tokio::io::BufReader::new(pipe);
         let mut line = Vec::new();
         while r.read_until(b'\n', &mut line).await.is_ok_and(|n| n > 0) {
-            let _ = attached.send((channel, Arc::from(line.as_slice())));
+            if let Some(tx) = attached.get() {
+                let _ = tx.send((channel, Arc::from(line.as_slice())));
+            }
             if out
                 .write_all(&cri_lines(clock.wall().0, stream, &line))
                 .is_err()
