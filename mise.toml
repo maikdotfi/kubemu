@@ -25,8 +25,14 @@ run = [
 ]
 
 [tasks.test-fast]
-description = "Run workspace tests except the 100-seed DST test"
-run = "cargo test --workspace -- --skip tests::invariants_hold_across_seeds"
+description = "Run workspace tests except kubemu-sim's (see test-sim)"
+# kubemu-sim's DST regression seeds and workload property tests take
+# minutes in debug (issue #56); `test`, `ci` and CI still run them.
+run = "cargo test --workspace --exclude kubemu-sim"
+
+[tasks.test-sim]
+description = "Run kubemu-sim's tests except the 100-seed DST test: regression seeds and workload property tests (minutes in debug)"
+run = "cargo test -p kubemu-sim -- --skip tests::invariants_hold_across_seeds"
 
 [tasks.sim]
 description = "Run a DST seed sweep: mise run sim -- --seeds 1000"
@@ -181,8 +187,8 @@ run = "scripts/check-k8s-pins.sh"
 
 [tasks.ci]
 description = "Everything the PR pipeline runs locally"
-# test-fast: the sweep below covers the 100-seed DST test's seeds.
-depends = ["lint", "test-fast", "oracle", "pins", "core-deps", "fuzz", "openapi-v2-pb-check", "smoke", "informer", "bench", "image", "real-pods", "bdd", "reference-app", "reference-app-chaos", "cert-manager", "cloudnative-pg"]
+# test-fast + test-sim: the sweep below covers the 100-seed DST test's seeds.
+depends = ["lint", "test-fast", "test-sim", "oracle", "pins", "core-deps", "fuzz", "openapi-v2-pb-check", "smoke", "informer", "bench", "image", "real-pods", "bdd", "reference-app", "reference-app-chaos", "cert-manager", "cloudnative-pg"]
 # bench-reference and bench-corpus check wall-clock budgets, so they run alone after everything else (issue #27).
 run = [
   "scripts/dst-sweep.sh 0 1000",

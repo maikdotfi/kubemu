@@ -16,7 +16,7 @@
 
 ## Testing on Linux
 - While editing, run `cargo test -p <crate>` with an optional test-name filter.
-- For a broad check, run `mise run test-fast`. It skips the 100-seed DST test and runs the saved regressions and property tests.
+- For a broad check, run `mise run test-fast`. It skips kubemu-sim, whose DST regression seeds and workload property tests take minutes in debug; run `mise run test-sim` for those when you touch the simulator, controllers or API server.
 - Run `mise run test` for all workspace tests. Don't run `mise run ci` before committing: CI runs after the push.
 - Open github issues via `gH` whenever you find a flaky test or routinely run tests are taking too long
 
