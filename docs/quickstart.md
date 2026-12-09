@@ -4,18 +4,21 @@ From nothing to `curl`ing your app through an Ingress. Linux only; running real 
 
 ## 1. Install
 
-kubemu has no prebuilt releases yet. Build it with Cargo (a recent stable Rust, e.g. from [rustup](https://rustup.rs)):
+Download a release binary for Linux amd64 or arm64 from [GitHub releases](https://github.com/maikdotfi/kubemu/releases); it runs on glibc 2.28 and later:
 
 ```sh
-cargo install --locked --git https://github.com/maikdotfi/kubemu kubemu-cli
+v=v0.1.0 arch=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
+curl -fsSLO https://github.com/maikdotfi/kubemu/releases/download/$v/kubemu-$v-linux-$arch.tar.gz
+tar -xzf kubemu-$v-linux-$arch.tar.gz
+sudo install kubemu-$v-linux-$arch/kubemu /usr/local/bin/
 ```
 
-This puts a release build of `kubemu` in `~/.cargo/bin`. (A `cargo build` debug binary works too, but is much larger and slower.) You also want `kubectl` and, for charts, `helm`.
+Or build the latest `main` with Cargo (a recent stable Rust, e.g. from [rustup](https://rustup.rs)): `cargo install --locked --git https://github.com/maikdotfi/kubemu kubemu-cli` puts it in `~/.cargo/bin`. You also want `kubectl` and, for charts, `helm`.
 
 ## 2. Start a cluster
 
 ```sh
-sudo ~/.cargo/bin/kubemu up --ingress-port 8080 --kubeconfig /tmp/kubemu.kubeconfig
+sudo kubemu up --ingress-port 8080 --kubeconfig /tmp/kubemu.kubeconfig
 ```
 
 - As root, pods run as real containers (`--executor real`, the default as root). Without root, or with `--executor sim`, pods are only simulated: they show `Running`, but nothing runs, logs are synthetic and the Ingress answers 503.
@@ -50,7 +53,7 @@ Pipe a local build into the image store, then use it with `imagePullPolicy: IfNo
 
 ```sh
 docker build -t myapp:dev .
-docker save myapp:dev | sudo ~/.cargo/bin/kubemu image load -
+docker save myapp:dev | sudo kubemu image load -
 kubectl create deployment myapp --image=myapp:dev
 ```
 

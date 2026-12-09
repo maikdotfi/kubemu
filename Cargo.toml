@@ -5,7 +5,7 @@ members = ["crates/*", "testing/sim", "testing/oracle-fuzz", "testing/bench", "t
 default-members = ["crates/*", "testing/sim", "testing/oracle-fuzz", "testing/bench", "testing/compat"]
 
 [workspace.package]
-version = "0.0.0"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 repository = "https://github.com/maikdotfi/kubemu"
