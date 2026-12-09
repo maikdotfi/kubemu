@@ -12,6 +12,7 @@
 - `BTreeMap` where order leaks into behavior
 - never change the `Xoshiro256StarStar` output stream
 - failing DST seed = new regression test
+- keep `COMPAT.md` in sync: update it in the same commit when you add, remove or change support for a resource, subresource, API feature, controller, pod feature or known gap
 - add deps only when code uses them
 
 ## Testing on Linux
