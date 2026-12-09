@@ -314,7 +314,7 @@ Upstream's field selectors on other kinds (such as ReplicaSet `status.replicas` 
 |------------------------------------------|------------|---------|
 | Structural schemas and pruning           | ✅ Yes     | ADR 0026 |
 | OpenAPI validation                       | ✅ Yes     | |
-| CEL validation rules (`x-kubernetes-validations`) | 🚧 Partial | Quantity, URL, format, regex, string and IP/CIDR libraries. Lists, sets and semver libraries are not bound: a CRD using them is refused |
+| CEL validation rules (`x-kubernetes-validations`) | 🚧 Partial | Quantity, URL, format, regex, string and IP/CIDR libraries; `format: duration` and `date-time` strings are CEL durations and timestamps, but `format: byte` strings stay strings. Lists, sets and semver libraries are not bound: a CRD using them is refused |
 | Defaulting                               | ✅ Yes     | |
 | `status` and `scale` subresources        | ✅ Yes     | |
 | `additionalPrinterColumns`               | ✅ Yes     | |
@@ -369,6 +369,7 @@ Upstream's field selectors on other kinds (such as ReplicaSet `status.replicas` 
 | `hostPID`, `hostIPC`              | ❌ No      | Ignored |
 | `hostPort`                        | ❌ No      | Not reachable from the host |
 | `shareProcessNamespace`           | ❌ No      | `CreateContainerConfigError` with an Event (ADR 0041) |
+| `capabilities`                    | ✅ Yes     | containerd's defaults; `drop: [ALL]` with `add` keeps the added ones |
 | `seccompProfile: RuntimeDefault`  | 🚧 Partial | Not applied; containers run unconfined, with a `SeccompNotApplied` warning Event (ADR 0029) |
 | `seccompProfile: Localhost`       | ❌ No      | `CreateContainerConfigError` |
 | `dnsPolicy`, `dnsConfig`          | ✅ Yes     | |

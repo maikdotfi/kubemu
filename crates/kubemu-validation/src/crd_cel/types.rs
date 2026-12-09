@@ -53,10 +53,23 @@ pub(super) fn escape(key: &str) -> Option<String> {
     )
 }
 
+/// A CRD schema's `format`; built-in schemas carry no CEL rules.
+pub(super) fn format<'a>(s: SchemaView<'a>) -> Option<&'a str> {
+    match s {
+        SchemaView::Custom(doc) => doc["format"].as_str(),
+        _ => None,
+    }
+}
+
 impl Types {
     pub(super) fn declare(&mut self, s: SchemaView<'_>) -> CelType {
         match s.ty() {
-            SchemaType::String => CelType::String,
+            // Upstream's SchemaDeclType: these formats are CEL types of their own.
+            SchemaType::String => match format(s) {
+                Some("duration") => CelType::Duration,
+                Some("date-time") => CelType::Timestamp,
+                _ => CelType::String,
+            },
             SchemaType::Integer => CelType::Int,
             SchemaType::Boolean => CelType::Bool,
             SchemaType::Number => CelType::Double,

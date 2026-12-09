@@ -81,7 +81,27 @@ fn binding(schema: Option<SchemaView<'_>>, value: &Json) -> Value {
                 Value::Double(v.as_f64().unwrap())
             }
         }
-        Json::String(v) => Value::from(v.as_str()),
+        // As upstream's UnstructuredToVal: a value that does not parse is
+        // an error the rule reports, not a string.
+        Json::String(v) => match schema.and_then(types::format) {
+            Some("duration") => cel_core::time::parse_duration(v).map_or_else(
+                |e| {
+                    Value::error(EvalError::invalid_argument(format!(
+                        "Invalid duration {v}: {e}"
+                    )))
+                },
+                Value::Duration,
+            ),
+            Some("date-time") => cel_core::time::parse_timestamp(v).map_or_else(
+                |e| {
+                    Value::error(EvalError::invalid_argument(format!(
+                        "Invalid datetime {v}: {e}"
+                    )))
+                },
+                Value::Timestamp,
+            ),
+            _ => Value::from(v.as_str()),
+        },
         Json::Object(m) => Value::map(m.iter().filter_map(|(key, value)| {
             let child = schema.and_then(|s| s.field(key).or_else(|| s.values()));
             let key =
@@ -492,6 +512,48 @@ mod tests {
             Ok(false)
         );
         assert_eq!(eval("cidr('::/0').containsIP(self)", "10.0.0.1"), Ok(false));
+    }
+
+    /// Strings with `format: duration` or `date-time` are CEL durations and
+    /// timestamps, as upstream types them (Traefik's CRDs rely on it).
+    #[test]
+    fn duration_and_date_time_formats() {
+        let doc = json!({"type": "string", "format": "duration"});
+        let s = SchemaView::Custom(&doc);
+        let rule = Rule::compile(s, "self >= duration('1s') && self <= duration('9999h')")
+            .unwrap_or_else(|e| panic!("{e}"));
+        for (v, want) in [
+            ("999ms", false),
+            ("1s", true),
+            ("1h30m", true),
+            ("10000h", false),
+        ] {
+            assert_eq!(
+                rule.evaluate(s, &json!(v), None, &mut 1000),
+                Ok(want),
+                "{v}"
+            );
+        }
+        assert!(rule.evaluate(s, &json!("soon"), None, &mut 1000).is_err());
+        let doc = json!({"type": "string", "format": "date-time"});
+        let s = SchemaView::Custom(&doc);
+        let rule = Rule::compile(s, "self < timestamp('2030-01-01T00:00:00Z')").unwrap();
+        assert_eq!(
+            rule.evaluate(s, &json!("2029-12-31T23:59:59+00:00"), None, &mut 1000),
+            Ok(true)
+        );
+        assert_eq!(
+            rule.evaluate(s, &json!("2030-01-01T01:00:00+02:00"), None, &mut 1000),
+            Ok(true),
+            "an offset is honored"
+        );
+        assert_eq!(
+            rule.evaluate(s, &json!("2030-01-01T00:00:00Z"), None, &mut 1000),
+            Ok(false)
+        );
+        // Without a format the value stays a string.
+        let doc = json!({"type": "string"});
+        assert!(Rule::compile(SchemaView::Custom(&doc), "self >= duration('1s')").is_err());
     }
 
     #[test]

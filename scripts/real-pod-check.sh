@@ -193,7 +193,7 @@ spec:
   containers:
   - name: main
     image: $IMAGE
-    command: ["/scratch/sh", "-c", "echo pg > /data/PG_VERSION && stat -c '%a %u:%g' /scratch /scratch/sh && echo ran"]
+    command: ["/scratch/sh", "-c", "echo pg > /data/PG_VERSION && stat -c '%a %u:%g' /scratch /scratch/sh && echo ran > /dev/stdout"]
     volumeMounts: [{name: scratch, mountPath: /scratch}, {name: data, mountPath: /data}]
 ---
 apiVersion: v1
@@ -316,7 +316,8 @@ wait_for 30 "fail Failed" is fail '{.status.phase}' Failed
 expect "$(jp fail '{.status.containerStatuses[0].state.terminated.exitCode}')" 3 "fail exit code"
 
 # A non-root pod writes its emptyDir and PVC and runs a 0750 binary it
-# installed (ADR 0031, as CloudNativePG's instances do).
+# installed (ADR 0031, as CloudNativePG's instances do), and reopens its
+# stdout through /dev/stdout, as nginx's logs do (its pipes are its own).
 wait_for 60 "nonroot Succeeded" is nonroot '{.status.phase}' Succeeded
 nlog=$(k logs nonroot)
 expect "$nlog" "$(printf '2777 0:26\n750 26:26\nran')" "nonroot output"

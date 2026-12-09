@@ -3,7 +3,7 @@
 //! `{"error": "..."}`, plus fds. Workers are single-threaded, blocking,
 //! and exit after replying, so they may change their own namespaces.
 
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
@@ -292,6 +292,14 @@ fn start(r: &Value) -> Reply {
         let null = fs::open(Path::new("/dev/null")).map_err(|e| err("/dev/null", e))?;
         (OwnedFd::from(null), None)
     };
+    // nginx and other images log to /dev/stdout and /dev/stderr, which a
+    // non-root user reopens only on pipes it owns (runc chowns them too).
+    for fd in [&out_w, &err_w] {
+        linux::fchown(fd.as_fd(), user.uid, user.gid).map_err(|e| err("stdio", e))?;
+    }
+    if stdin_w.is_some() {
+        linux::fchown(stdin.as_fd(), user.uid, user.gid).map_err(|e| err("stdio", e))?;
+    }
     let id = r["id"].as_str().unwrap_or("").to_owned();
     let (mut container, _) = ContainerBuilder::new(id, SyscallType::Linux)
         .with_executor(Workload)

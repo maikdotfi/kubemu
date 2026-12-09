@@ -270,16 +270,18 @@ fn caps(c: &Value) -> Vec<String> {
     };
     let add = norm(&sc["capabilities"]["add"]);
     let drop = norm(&sc["capabilities"]["drop"]);
-    let mut out: Vec<String> = if add.iter().any(|a| a == "CAP_ALL") {
-        ALL_CAPS.iter().map(|s| (*s).to_owned()).collect()
+    // containerd's order: ALL in add, then ALL in drop, set the base; the
+    // named adds and then the named drops apply to it, so `drop: [ALL]`
+    // with `add: [NET_BIND_SERVICE]` keeps that one.
+    let base: &[&str] = if drop.iter().any(|d| d == "CAP_ALL") {
+        &[]
+    } else if add.iter().any(|a| a == "CAP_ALL") {
+        ALL_CAPS
     } else {
-        let mut v: Vec<String> = DEFAULT_CAPS.iter().map(|s| (*s).to_owned()).collect();
-        v.extend(add.into_iter().filter(|a| ALL_CAPS.contains(&a.as_str())));
-        v
+        DEFAULT_CAPS
     };
-    if drop.iter().any(|d| d == "CAP_ALL") {
-        out.clear();
-    }
+    let mut out: Vec<String> = base.iter().map(|s| (*s).to_owned()).collect();
+    out.extend(add.into_iter().filter(|a| ALL_CAPS.contains(&a.as_str())));
     out.retain(|c| !drop.contains(c));
     out.sort();
     out.dedup();
@@ -579,6 +581,14 @@ mod tests {
         assert!(!caps.contains(&json!("CAP_MKNOD")));
         assert!(caps.contains(&json!("CAP_CHOWN")));
         assert!(cfg["linux"]["maskedPaths"].is_array());
+        // ingress-nginx's hardened default: only the added capability is left.
+        let only = config(json!({"securityContext": {"capabilities": {
+            "add": ["NET_BIND_SERVICE"], "drop": ["ALL"]}}}))
+        .unwrap();
+        assert_eq!(
+            only["process"]["capabilities"]["bounding"],
+            json!(["CAP_NET_BIND_SERVICE"])
+        );
         let p = config(json!({"securityContext": {"privileged": true}})).unwrap();
         assert!(p["linux"]["maskedPaths"].is_null());
         assert_eq!(
