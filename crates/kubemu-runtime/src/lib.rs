@@ -1174,9 +1174,13 @@ impl WorkloadExecutor for RealExecutor {
             json!({"netns": net.ns.path(), "bridge": kubemu_net::links::BRIDGE, "veth": v,
                    "gateway": net.gateway.to_string(), "prefix": net.cluster.pod_cidr.prefix()})
         });
+        // A `hostNetwork` pod shares the cluster's netns, the node's
+        // network (ADR 0042).
+        let host_net = net.ns.path().filter(|_| pod["spec"]["hostNetwork"] == true);
         let req = json!({"op": "sandbox", "dir": dir, "hostname": spec::hostname(pod), "ip": ip,
                          "dirs": dirs, "emptyDirs": empty_dirs, "provisioned": provisioned,
-                         "fsGroup": fs_group, "tmpfs": tmpfs, "resolv": resolv, "network": link});
+                         "fsGroup": fs_group, "tmpfs": tmpfs, "resolv": resolv, "network": link,
+                         "hostNetNs": host_net});
         let inner = Arc::clone(inner);
         let removing = inner.lock().removing.get(&uid).cloned();
         self.rt.spawn(async move {

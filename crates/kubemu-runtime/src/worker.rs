@@ -148,7 +148,8 @@ fn sandbox(r: &Value) -> Reply {
         }
         false => None,
     };
-    linux::create_pod_namespaces(&dir.join("ns"), hostname)
+    let host_net = r["hostNetNs"].as_str().map(Path::new);
+    linux::create_pod_namespaces(&dir.join("ns"), hostname, host_net)
         .map_err(|e| err("pod namespaces", e))?;
     if let Some(host) = host {
         pod_link(host, &r["network"], ip).map_err(|e| err("pod network", e))?;

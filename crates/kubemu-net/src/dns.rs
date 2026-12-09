@@ -63,15 +63,17 @@ pub fn nameservers(resolv: &str) -> Vec<Ipv4Addr> {
 
 /// A pod's `resolv.conf` by its `dnsPolicy` and `dnsConfig`, as the
 /// kubelet builds it: `ClusterFirst` (the default) uses cluster DNS at
-/// `nameserver`; `Default` copies the host's `host` file; `None` only
-/// `dnsConfig`. `dnsConfig` nameservers and searches are appended, its
-/// options replace those of the same name.
+/// `nameserver`, except on a `hostNetwork` pod, which only
+/// `ClusterFirstWithHostNet` gives it; `Default` copies the host's `host`
+/// file; `None` only `dnsConfig`. `dnsConfig` nameservers and searches are
+/// appended, its options replace those of the same name.
 pub fn pod_resolv_conf(pod: &Value, nameserver: Ipv4Addr, domain: &str, host: &str) -> String {
     let spec = &pod["spec"];
     let ns = pod["metadata"]["namespace"].as_str().unwrap_or("default");
     let policy = spec["dnsPolicy"].as_str().unwrap_or("ClusterFirst");
     let base = match policy {
         "Default" => host.to_owned(),
+        "ClusterFirst" if spec["hostNetwork"] == true => host.to_owned(),
         "None" => String::new(),
         _ => resolv_conf(nameserver, ns, domain),
     };
@@ -455,6 +457,26 @@ mod tests {
                 host
             ),
             "search corp.example\nnameserver 1.1.1.1\noptions edns0\n"
+        );
+        // hostNetwork: ClusterFirst falls back to the host's file, as
+        // upstream's getPodDNSType; ClusterFirstWithHostNet keeps cluster DNS.
+        assert_eq!(
+            pod_resolv_conf(
+                &pod(json!({"hostNetwork": true})),
+                gw,
+                "cluster.local",
+                host
+            ),
+            "search corp.example\nnameserver 1.1.1.1\noptions edns0\n"
+        );
+        assert_eq!(
+            pod_resolv_conf(
+                &pod(json!({"hostNetwork": true, "dnsPolicy": "ClusterFirstWithHostNet"})),
+                gw,
+                "cluster.local",
+                host
+            ),
+            resolv_conf(gw, "app", "cluster.local")
         );
         let cfg = json!({"nameservers": ["9.9.9.9"], "searches": ["x.example"],
             "options": [{"name": "ndots", "value": "2"}, {"name": "rotate"}]});

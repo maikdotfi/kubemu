@@ -178,11 +178,15 @@ fn environment(
     Ok(vars)
 }
 
-/// The pod's hostname: `spec.hostname`, else its name (truncated to 63).
+/// The pod's hostname: the node's name for a `hostNetwork` pod (it shares
+/// the node's, ADR 0042), else `spec.hostname`, else its name (truncated
+/// to 63).
 pub fn hostname(pod: &Value) -> String {
-    let h = pod["spec"]["hostname"]
-        .as_str()
-        .filter(|h| !h.is_empty())
+    let spec = &pod["spec"];
+    let field = |k: &str| spec[k].as_str().filter(|h| !h.is_empty());
+    let h = field("nodeName")
+        .filter(|_| spec["hostNetwork"] == true)
+        .or(field("hostname"))
         .or(pod["metadata"]["name"].as_str())
         .unwrap_or("pod");
     h.chars()

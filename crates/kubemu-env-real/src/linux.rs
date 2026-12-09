@@ -104,9 +104,11 @@ pub fn mounts_under(dir: &Path) -> Vec<PathBuf> {
 
 /// Creates a pod's network, IPC and UTS namespaces in this process, sets
 /// the hostname, brings `lo` up, and pins each namespace at
-/// `dir/{net,ipc,uts}` so containers join them by path. The calling
-/// process (a zygote worker) is left in the new namespaces.
-pub fn create_pod_namespaces(dir: &Path, hostname: &str) -> io::Result<()> {
+/// `dir/{net,ipc,uts}` so containers join them by path. With `net`, the
+/// pod shares that pinned network namespace instead of a new one (a
+/// `hostNetwork` pod and its cluster's, ADR 0042). The calling process (a
+/// zygote worker) is left in the new namespaces.
+pub fn create_pod_namespaces(dir: &Path, hostname: &str, net: Option<&Path>) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
     for ns in ["net", "ipc", "uts"] {
         std::fs::OpenOptions::new()
@@ -115,18 +117,22 @@ pub fn create_pod_namespaces(dir: &Path, hostname: &str) -> io::Result<()> {
             .truncate(false)
             .open(dir.join(ns))?;
     }
+    let mut flags = rustix::thread::UnshareFlags::NEWIPC | rustix::thread::UnshareFlags::NEWUTS;
+    if net.is_none() {
+        flags |= rustix::thread::UnshareFlags::NEWNET;
+    }
     // SAFETY: no file-descriptor table or fs sharing changes; the worker
     // has one thread.
-    unsafe {
-        rustix::thread::unshare_unsafe(
-            rustix::thread::UnshareFlags::NEWNET
-                | rustix::thread::UnshareFlags::NEWIPC
-                | rustix::thread::UnshareFlags::NEWUTS,
-        )?;
-    }
+    unsafe { rustix::thread::unshare_unsafe(flags)? };
     rustix::system::sethostname(hostname.as_bytes())?;
-    loopback_up()?;
-    for ns in ["net", "ipc", "uts"] {
+    match net {
+        Some(net) => rustix::mount::mount_bind(net, dir.join("net"))?,
+        None => {
+            loopback_up()?;
+            rustix::mount::mount_bind("/proc/self/ns/net", dir.join("net"))?;
+        }
+    }
+    for ns in ["ipc", "uts"] {
         rustix::mount::mount_bind(format!("/proc/self/ns/{ns}"), dir.join(ns))?;
     }
     Ok(())

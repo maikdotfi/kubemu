@@ -1,6 +1,6 @@
 # 0042: `hostNetwork` pods join their cluster's network namespace
 
-- Status: Proposed
+- Status: Accepted (signed off by the project owner, 2026-12-09)
 - Date: 2026-12-09
 - Amends: [0017](0017-container-runtime.md), [0032](0032-cluster-network-namespaces.md)
 

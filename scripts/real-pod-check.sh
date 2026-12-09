@@ -23,7 +23,8 @@
 # 0003, 0032): the bridge in the cluster's network namespace and only its
 # uplink on the host, two pods reach each other by IP, a pod reaches a Service by DNS
 # name and by cluster IP, a reused pod IP drops its stale ARP entry,
-# a NodePort works from the host, startup removes a
+# a NodePort works from the host, a hostNetwork pod serves on the node IP
+# in the cluster's netns with upstream's DNS policy (ADR 0042), startup removes a
 # dead kubemu's links but not a running one's; a pod pulling from a local
 # registry that needs Basic auth waits in ImagePullBackOff while its
 # imagePullSecret is missing and runs once it exists; an image piped into
@@ -531,6 +532,64 @@ grep -q 'search default.svc.cluster.local svc.cluster.local cluster.local' <<<"$
 body=$(curl -fsS --max-time 5 http://127.0.0.1:30480/) || fail "NodePort 30480 from the host"
 [ "$body" = echo-says-hi ] || fail "NodePort body: $body"
 
+# ADR 0042: hostNetwork pods share the cluster's netns, the node's network.
+# The server listens on the node IP; pods reach it there and through a
+# Service. ClusterFirst gives it the host's resolv.conf, ClusterFirstWithHostNet
+# cluster DNS. Deleting it leaves the cluster's netns in place.
+k apply -f - <<YAML
+apiVersion: v1
+kind: Pod
+metadata: {name: hostnet, labels: {app: hostnet}}
+spec:
+  hostNetwork: true
+  terminationGracePeriodSeconds: 1
+  containers:
+  - name: http
+    image: $IMAGE
+    command: ["sh", "-c", "mkdir -p /www && echo hostnet-says-hi > /www/index.html && exec httpd -f -p 9100 -h /www"]
+    ports: [{name: http, containerPort: 9100}]
+    readinessProbe: {httpGet: {path: /, port: http}, periodSeconds: 1}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: hostnet-dns}
+spec:
+  hostNetwork: true
+  dnsPolicy: ClusterFirstWithHostNet
+  restartPolicy: Never
+  containers:
+  - name: main
+    image: $IMAGE
+    command: ["cat", "/etc/resolv.conf"]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: hostnet}
+spec:
+  selector: {app: hostnet}
+  ports: [{port: 80, targetPort: http}]
+YAML
+wait_for 60 "hostnet Ready (readiness probe to the node IP)" is hostnet '{.status.conditions[?(@.type=="Ready")].status}' True
+host_ip=$(jp hostnet '{.status.hostIP}')
+expect "$(jp hostnet '{.status.podIP}')" "$host_ip" "hostnet's pod IP is the node's"
+expect "$(in_ns "$netns" curl -fsS --max-time 5 "http://$host_ip:9100/")" hostnet-says-hi "hostnet from the cluster's netns"
+expect "$(k exec hostnet -- hostname)" "$(k get nodes -o jsonpath='{.items[0].metadata.name}')" "hostnet's hostname"
+hostnet_resolv=$(k exec hostnet -- cat /etc/resolv.conf)
+! grep -q "nameserver $host_ip" <<<"$hostnet_resolv" || fail "ClusterFirst hostNetwork pod got cluster DNS: $hostnet_resolv"
+wait_for 30 "hostnet-dns done" is hostnet-dns '{.status.phase}' Succeeded
+grep -q "nameserver $host_ip" "$state"/clusters/real/logs/default_hostnet-dns_*/main/0.log \
+  || fail "ClusterFirstWithHostNet resolv.conf: $(cat "$state"/clusters/real/logs/default_hostnet-dns_*/main/0.log)"
+hostnet_svc_ready() { k get endpointslices -l kubernetes.io/service-name=hostnet -o jsonpath='{.items[*].endpoints[*].addresses[*]}' | grep -qw "$host_ip"; }
+wait_for 20 "hostnet's EndpointSlice" hostnet_svc_ready
+k run hostnet-client --image="$IMAGE" --restart=Never -- sh -c \
+  "wget -qO- -T 5 http://$host_ip:9100/ | grep -q hostnet-says-hi && wget -qO- -T 5 http://hostnet/ | grep -q hostnet-says-hi" >/dev/null
+hostnet_client_done() { jp hostnet-client '{.status.phase}' | grep -Eq 'Succeeded|Failed'; }
+wait_for 60 "hostnet-client done" hostnet_client_done
+expect "$(jp hostnet-client '{.status.phase}')" Succeeded "a pod reaches hostnet at the node IP and through its Service"
+k delete pod hostnet hostnet-dns hostnet-client --grace-period=1 --wait=true --timeout=30s >/dev/null
+k delete svc hostnet >/dev/null
+in_ns "$netns" ip link show kmu0 >/dev/null || fail "deleting a hostNetwork pod took the cluster's netns with it"
+
 # A /30 leaves exactly one pod IP after the gateway. Pin a stale entry
 # before reusing the IP so the test cannot pass just by waiting for ARP.
 (
@@ -852,4 +911,4 @@ no_links() { ! ip -o link show | grep -q "kmu${pid}[: uv@]" && [ ! -e "$netns" ]
 wait_for 10 "links kmu$pid* and $netns removed after shutdown" no_links
 zygote_gone() { [ ! -d "/proc/$zpid" ]; }
 wait_for 10 "the zygote to exit after shutdown" zygote_gone
-echo "real pod check passed: run to completion, exit codes, logs, kubectl logs/exec/attach/port-forward, probes, emptyDir, ephemeral volumes, config env and volumes with updates, tokens, SIGKILL after grace, pod IPs, Service by DNS and cluster IP, NodePort, ingress by host, path and TLS, a Gateway with HTTPRoute filters next to it, image pull secrets, image load from stdin, in-cluster client-go over the kubernetes Service, concurrent kubemus, a SIGKILLed kubemu swept, cleanup"
+echo "real pod check passed: run to completion, exit codes, logs, kubectl logs/exec/attach/port-forward, probes, emptyDir, ephemeral volumes, config env and volumes with updates, tokens, SIGKILL after grace, pod IPs, Service by DNS and cluster IP, NodePort, hostNetwork pods on the node IP, ingress by host, path and TLS, a Gateway with HTTPRoute filters next to it, image pull secrets, image load from stdin, in-cluster client-go over the kubernetes Service, concurrent kubemus, a SIGKILLed kubemu swept, cleanup"
