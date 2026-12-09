@@ -132,7 +132,7 @@ Design: a **synchronous deterministic core plus a tokio shell**, modelled on Tur
 ### 4.2 Images: where the CoW/DAX ideas pay off
 - A **content-addressed layer store** shared across all clusters, all runs and all pods on the host.
 - Convert layers to **EROFS** (composefs-style) so identical files share page cache across every pod. Use an overlay upper dir per container for writes.
-- **Lazy pulling** (nydus/stargz-style) as an optimisation track.
+- **Fast cold pulls** without lazy pulling: layers download in parallel and extract while they download, images can be pre-seeded before pods need them, and CI caches the image store's blobs ([#64](https://github.com/maikdotfi/kubemu/issues/64)). Lazy pulling (nydus/stargz-style) was dropped: public images carry no index to pull lazily from, and it would move registry failures inside running containers (#64 has the reasoning).
 - A pull-through registry cache on the CI server, plus pre-seeded images for the corpus.
 
 ### 4.3 Snapshot and fork
@@ -264,7 +264,7 @@ M0 (skeleton), M1 (API core, T0), M2 (real workloads, T1), M3 (operators, T2; AD
 |---|---|---|
 | **M6: Public alpha** | The initial release: docs, GitHub Action, helpers, published compatibility dashboard | External users run it in CI |
 | **M7: Multi-cluster** | Cross-cluster networking, per-cluster CIDRs and DNS domains, partitions between clusters as faults (§6) | Multi-cluster failover example |
-| **Research tracks** | L2 workload determinism, lazy pulling, object-storage-backed snapshots and volumes | Spikes with ADRs |
+| **Research tracks** | L2 workload determinism, object-storage-backed snapshots and volumes | Spikes with ADRs |
 | **Distant future: Turso** | Turso's Postgres in place of the real image, opted into per pod ([ADR 0006](docs/adr/0006-turso-boundary.md), Deferred) | Reference app on Turso; blocked upstream (#51) |
 
 ### 12.1 Known gaps and open items
