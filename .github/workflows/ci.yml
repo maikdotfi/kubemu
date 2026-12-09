@@ -1,9 +1,13 @@
 name: CI
 
+# A push that only touches docs runs nothing, and so does not cancel the
+# code run in progress through the concurrency group below.
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**", "LICENSE", "index.html"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**", "LICENSE", "index.html"]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
