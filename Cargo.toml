@@ -33,6 +33,7 @@ kubemu-scheduler = { path = "crates/kubemu-scheduler" }
 kubemu-ssa = { path = "crates/kubemu-ssa" }
 kubemu-store = { path = "crates/kubemu-store" }
 kubemu-validation = { path = "crates/kubemu-validation" }
+kubemu-helper = { path = "helpers/kubemu-helper" }
 
 # External. Pinned in Cargo.lock; add here only when code uses them.
 imbl = "7.0.2"

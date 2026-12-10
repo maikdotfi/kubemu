@@ -31,3 +31,6 @@ serde_json.workspace = true
 sha2.workspace = true
 quick-xml.workspace = true
 tokio.workspace = true
+
+[dev-dependencies]
+kubemu-helper.workspace = true

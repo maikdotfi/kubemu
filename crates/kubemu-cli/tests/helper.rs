@@ -1,28 +1,9 @@
-//! The helper against the real `kubemu` binary (`kubemu up --executor sim`):
-//! save, fork, a FaultSchedule that fails the fork's lists, its fault log,
-//! down. Needs `target/<profile>/kubemu`, which `cargo test --workspace`
-//! builds; `cargo test -p kubemu-helper` alone needs `cargo build -p
-//! kubemu-cli` first.
-
-use std::path::PathBuf;
+//! The Rust helper (`helpers/kubemu-helper`) against this crate's kubemu
+//! binary (`kubemu up --executor sim`): save, fork, a FaultSchedule that
+//! fails the fork's lists, its fault log, down. It lives here because only
+//! this package's tests get the binary's path from Cargo.
 
 use kubemu_helper::Kubemu;
-
-fn binary() -> PathBuf {
-    // The nearest directory above this test executable that holds kubemu:
-    // target/<profile>, however deep Cargo puts its tests.
-    let exe = std::env::current_exe().expect("test executable");
-    exe.ancestors()
-        .skip(1)
-        .map(|d| d.join("kubemu"))
-        .find(|b| b.is_file())
-        .unwrap_or_else(|| {
-            panic!(
-                "no kubemu above {}: run `cargo build -p kubemu-cli`",
-                exe.display()
-            )
-        })
-}
 
 #[test]
 fn fork_fault_log_and_down() {
@@ -30,7 +11,7 @@ fn fork_fault_log_and_down() {
     kubemu_env_real::fs::create_dir_all(&dir).unwrap();
     let state = dir.join("state");
     let k = Kubemu::up(
-        &binary(),
+        std::path::Path::new(env!("CARGO_BIN_EXE_kubemu")),
         &dir,
         &[
             "--executor",

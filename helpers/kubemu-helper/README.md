@@ -22,4 +22,4 @@ It lives in the kubemu workspace and is not on crates.io yet. Depend on main by 
 kubemu-helper = { git = "https://github.com/maikdotfi/kubemu", branch = "main" }
 ```
 
-`tests/kubemu.rs` runs it against `kubemu up --executor sim`.
+`crates/kubemu-cli/tests/helper.rs` runs it against `kubemu up --executor sim`.

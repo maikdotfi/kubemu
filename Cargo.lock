@@ -1247,6 +1247,7 @@ dependencies = [
  "kubemu-env",
  "kubemu-env-real",
  "kubemu-faults",
+ "kubemu-helper",
  "kubemu-image",
  "kubemu-runtime",
  "kubemu-scheduler",
