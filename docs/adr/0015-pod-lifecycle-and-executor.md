@@ -6,7 +6,7 @@
 
 ## Context
 
-See README §4.1 and §12.3 step 3. Today `SimKubelet` (`kubemu-controllers/src/kubelet.rs`) fakes a pod's whole life in one place: after a seeded delay a pod jumps to Running and Ready; run-to-completion pods exit after a seeded time; deletion is confirmed with an immediate forced delete. There are no init containers that actually run in order, no restart back-off, no probes, and no graceful termination.
+See PLAN.md §4.1 and §12.3 step 3. Today `SimKubelet` (`kubemu-controllers/src/kubelet.rs`) fakes a pod's whole life in one place: after a seeded delay a pod jumps to Running and Ready; run-to-completion pods exit after a seeded time; deletion is confirmed with an immediate forced delete. There are no init containers that actually run in order, no restart back-off, no probes, and no graceful termination.
 
 M2 step 5 brings a real executor (youki, ADR 0004) and step 7 brings `logs`/`exec`. Before that, the lifecycle has to be split into the decisions (which container starts next, when to restart, whether a probe result flips Ready, when termination is done) and the effects (start a process, signal it, run a probe). The README says the decisions live in the core and run under DST, and that `SimExecutor` and the real executor are interchangeable behind a `WorkloadExecutor` trait. What that trait looks like, and where it lives, is not decided.
 

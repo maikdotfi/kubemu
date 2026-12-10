@@ -5,7 +5,7 @@
 
 ## Context
 
-See README §2.2, §5, §1.6. M1 brings the API server and the T0 resources. Two questions come with it:
+See PLAN.md §2.2, §5, §1.6. M1 brings the API server and the T0 resources. Two questions come with it:
 - What does the store hold? `kubemu-store` is generic over the value type `V`, and today only the DST harness fills it in.
 - Which encodings does the API accept and return?
 

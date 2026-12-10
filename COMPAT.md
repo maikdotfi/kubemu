@@ -49,7 +49,7 @@ Status: ✅ Yes, 🚧 Partial (see the comment), ❌ No, or Not Needed (kubemu h
 
 ## Conformance and coverage
 
-Measured at `3aaf2e1` (2026-12-10). Conformance is tracked, not targeted (README §10). CI runs every check below on each push to main except where noted; update these numbers in the commit that changes a skip list, a scenario or a corpus case.
+Measured at `3aaf2e1` (2026-12-10). Conformance is tracked, not targeted (PLAN.md §10). CI runs every check below on each push to main except where noted; update these numbers in the commit that changes a skip list, a scenario or a corpus case.
 
 | Upstream e2e v1.37.3 | Tests | Pass | Skipped | Why skipped | Run |
 |---|---|---|---|---|---|

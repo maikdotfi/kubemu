@@ -606,7 +606,7 @@ impl Host {
             api.cover_addresses(&s.name, &[shown.ip(), advertised.ip()]);
             api.advertise(&s.name, advertised);
             // Ready before serving: the node and default ServiceAccounts
-            // exist by the first request (README §4.4); a fork's pods are
+            // exist by the first request (PLAN.md §4.4); a fork's pods are
             // restarting.
             manager.settle(api, &s.name, 100);
         });

@@ -1,4 +1,4 @@
-//! The operator corpus cases' budgets (README §4.4, M3), under
+//! The operator corpus cases' budgets (PLAN.md §4.4, M3), under
 //! `kubemu up --executor real`, so as root. Each run starts a fresh
 //! cluster sharing `--state-dir`'s image store; the first run pulls the
 //! images and is not counted.
@@ -138,7 +138,7 @@ pub fn measure(env: &Env, t: &Tools, runs: usize) -> Result<Vec<Metric>, String>
     ])
 }
 
-/// Install, workload and memory budgets (README §4.4): about 2-3 times
+/// Install, workload and memory budgets (PLAN.md §4.4): about 2-3 times
 /// the first measurement, for shared runners' noise.
 const CM_BUDGETS: [f64; 3] = [30_000.0, 5_000.0, 512.0];
 const CNPG_BUDGETS: [f64; 3] = [20_000.0, 120_000.0, 1536.0];

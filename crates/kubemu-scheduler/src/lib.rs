@@ -1,5 +1,5 @@
-//! The scheduler (README §2.2): trivial placement with no capacity
-//! accounting (README §0: requests and limits are not enforced).
+//! The scheduler (PLAN.md §2.2): trivial placement with no capacity
+//! accounting (PLAN.md §0: requests and limits are not enforced).
 //!
 //! A pod for `default-scheduler` without a node goes to a node that is
 //! Ready, schedulable, matches its `nodeSelector` and required node

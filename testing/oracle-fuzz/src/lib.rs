@@ -1,4 +1,4 @@
-//! Differential fuzzing against the Go oracle (README §10).
+//! Differential fuzzing against the Go oracle (PLAN.md §10).
 //!
 //! Inputs come from a seeded [`Xoshiro256StarStar`], one seed per case, so
 //! any mismatch replays with `--seed <case> --cases 1`. Each case goes to

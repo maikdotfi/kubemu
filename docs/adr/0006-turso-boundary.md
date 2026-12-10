@@ -6,7 +6,7 @@
 
 ## Outcome
 
-The spike below showed that the reference app's PostgREST does not start on Turso at `51568be`, and that getting it there is upstream work of unknown length. The project owner postponed Turso to the distant future (README §12) rather than change the exit criterion:
+The spike below showed that the reference app's PostgREST does not start on Turso at `51568be`, and that getting it there is upstream work of unknown length. The project owner postponed Turso to the distant future (PLAN.md §12) rather than change the exit criterion:
 - **Postgres:** users keep running the real image, which already works (M2). The findings are in [#51](https://github.com/maikdotfi/kubemu/issues/51), to rerun against a newer Turso.
 - **SQLite:** needs no support from kubemu. An app links its own SQLite and keeps its file on a PVC, which snapshots and forks already copy (ADR 0033).
 - **No `Database` CRD,** so no kind clashes with CloudNativePG's `databases.postgresql.cnpg.io`.
@@ -15,7 +15,7 @@ T3 becomes M5 and multi-cluster M6.
 
 ## Context
 
-M5 (README §12): "Turso Postgres + SQLite, `Database` CRD, image substitution, its fault injection point"; exit criterion "Reference app on Turso". README §7 lists three ways in: a `Database` CRD in kubemu's group, image substitution of `postgres:*` per cluster or per workload, and the real image as the escape hatch.
+M5 (PLAN.md §12): "Turso Postgres + SQLite, `Database` CRD, image substitution, its fault injection point"; exit criterion "Reference app on Turso". PLAN.md §7 lists three ways in: a `Database` CRD in kubemu's group, image substitution of `postgres:*` per cluster or per workload, and the real image as the escape hatch.
 
 The purpose, as the project owner puts it: users take their real Postgres out of their tests and get a much cheaper one from Turso, and they opt in by changing their deployment manifests. So the question is what change to the manifests says "this Postgres is Turso", and how little of the rest of the chart has to change.
 
@@ -34,7 +34,7 @@ A naming question: CloudNativePG 1.25 and later serves `databases.postgresql.cnp
 
 **How a user opts in**
 1. **An annotation on the pod template:** `kubemu.dev/substitute: turso-postgres` on a StatefulSet's, Deployment's or Pod's template. The rest of the chart (Service, Secret, ConfigMaps, env, the app's connection string) stays as it is in production. kubemu does not run the annotated pod's Postgres container; Turso serves on the pod's own address instead. A real cluster ignores the annotation, so the same manifests stay deployable. In Helm it is one `podAnnotations` value in the test values file.
-2. **A `Database` CRD** (`engine: postgres|sqlite`) that creates a Service and a credentials Secret, as README §7 planned. The user replaces their Postgres StatefulSet, Service and Secret with it and points the app at what it creates: a bigger difference between production and test manifests, and the CNPG name collision above.
+2. **A `Database` CRD** (`engine: postgres|sqlite`) that creates a Service and a credentials Secret, as PLAN.md §7 planned. The user replaces their Postgres StatefulSet, Service and Secret with it and points the app at what it creates: a bigger difference between production and test manifests, and the CNPG name collision above.
 3. **Image substitution per cluster** (a rule in `kubemu.yaml`: every `postgres:*` container is Turso). No manifest change at all, but the opt-in is invisible to whoever reads the chart, it catches Postgres images used only as clients (the reference app's `pg_isready` init container), and it is not what the owner asked for.
 
 **Where Turso listens**
@@ -42,13 +42,13 @@ A naming question: CloudNativePG 1.25 and later serves `databases.postgresql.cnp
 2. **On a kubemu address behind the Service proxy, with no pod.** Needs a rewrite of Services and endpoints, and headless Services (the reference app's) would resolve to nothing.
 
 **How we use Turso**
-1. **`turso_pg` and `turso_pg_server` as git dependencies pinned to a commit,** in `kubemu-data` (a shell crate). kubemu accepts each connection itself and hands the socket to Turso's server code. What we need and its API lacks (serving one accepted socket with a session we open, a password check, the database name, a hook that sees each statement and its error) goes upstream as small PRs, as README §7 says; until they merge we pin a branch of ours that carries only those PRs.
+1. **`turso_pg` and `turso_pg_server` as git dependencies pinned to a commit,** in `kubemu-data` (a shell crate). kubemu accepts each connection itself and hands the socket to Turso's server code. What we need and its API lacks (serving one accepted socket with a session we open, a password check, the database name, a hook that sees each statement and its error) goes upstream as small PRs, as PLAN.md §7 says; until they merge we pin a branch of ours that carries only those PRs.
 2. **Our own wire shell over `turso_pg`,** copying `turso_pg_server`'s 2,800 lines of value and error conversion. No upstream dependency for the shell, but we would carry a fork of its hardest part.
 3. **`tursopg` as a separate process per database.** No in-process engine, so no shared memory with kubemu, no statement hook and no seeded disk faults; one process per database is what Turso was meant to save.
 
 **SQLite**
 1. **Deferred.** An app that uses SQLite links its own SQLite library and opens a file; on a dir-backed PVC that already works, and snapshots and forks already copy it (ADR 0033). Turso cannot sit between the app and its file, so it would add neither fidelity nor fault injection. What would remain is provisioning a seeded database file, which an init container does today.
-2. **A `Database` CRD with `engine: sqlite`** that provisions a Turso-written file into a volume, as README §7 planned.
+2. **A `Database` CRD with `engine: sqlite`** that provisions a Turso-written file into a volume, as PLAN.md §7 planned.
 
 ## Decision
 
@@ -64,7 +64,7 @@ postgres:
 ```
 
 - The annotation names the substitute, so others can follow (`turso-sqlite` has no meaning, see SQLite above). It applies to the pod's containers whose image is a Postgres server image (`postgres`, `docker.io/library/postgres`, `bitnami/postgresql`, by repository; tag ignored). A pod with the annotation and no such container gets a Warning Event `SubstitutionIgnored` and runs as usual. Other containers of the pod (sidecars, exporters) run for real in the same sandbox; init containers run for real.
-- The pod is created, scheduled and given an IP as usual; the substituted container is reported `Running` with `imageID` `kubemu.dev/turso-postgres@<turso commit>` and becomes ready when Turso serves. The pod gets a Warning Event `Substituted` ("container postgres is served by Turso <commit>, not postgres:17.6-alpine"), and `kubemu report` lists it (README §1 rule 6).
+- The pod is created, scheduled and given an IP as usual; the substituted container is reported `Running` with `imageID` `kubemu.dev/turso-postgres@<turso commit>` and becomes ready when Turso serves. The pod gets a Warning Event `Substituted` ("container postgres is served by Turso <commit>, not postgres:17.6-alpine"), and `kubemu report` lists it (PLAN.md §1 rule 6).
 - No `Database` CRD in M5, so there is no kind to collide with CloudNativePG's. If a CRD returns later (SQLite, or a Postgres without a chart), it gets a name that is not `Database`.
 
 ### What a substituted container emulates
@@ -82,7 +82,7 @@ The contract of the official `postgres` image, which charts depend on:
 
 - **Core** (`kubemu-controllers`, kubelet): decides that a container is substituted (annotation plus image), resolves its env and files as for any container, and asks the executor to start it as before; the substitution travels in the container spec the kubelet hands to `start_container`. Probes and handlers on it go through `run_handler` unchanged, so the decision runs under DST. `SimExecutor` treats a substituted container as a fake container that never touches Turso.
 - **Shell** (`kubemu-data`, new dependents in `kubemu-runtime`): opens the engine on the volume path through a Turso `IO` (Turso's own Unix I/O in `kubemu-env-real`; an adapter over `Env` with seeded disk faults later, as ADR 0001 planned), runs the init scripts, binds the listener inside the pod's network namespace and serves each connection with `turso_pg_server` on kubemu's tokio runtime. One `turso_core::Database` per substituted container, shared by its connections.
-- **Dependency:** `turso_pg`, `turso_pg_server` and `turso_core`, pinned by git revision in `Cargo.toml`, versions tracked by the weekly update job (README §11). Their `tokio` and `pgwire` dependencies stay in shell crates; `scripts/check-core-deps.sh` keeps them out of core crates. libpg_query needs a C compiler and libclang (for bindgen) at build time; CI and `.agents/setup` install `libclang-dev`. A clean release build of `tursopg` took about 20 minutes on the orb's 2 cores, so CI caches it.
+- **Dependency:** `turso_pg`, `turso_pg_server` and `turso_core`, pinned by git revision in `Cargo.toml`, versions tracked by the weekly update job (PLAN.md §11). Their `tokio` and `pgwire` dependencies stay in shell crates; `scripts/check-core-deps.sh` keeps them out of core crates. libpg_query needs a C compiler and libclang (for bindgen) at build time; CI and `.agents/setup` install `libclang-dev`. A clean release build of `tursopg` took about 20 minutes on the orb's 2 cores, so CI caches it.
 
 ### Snapshots and forks
 
@@ -124,6 +124,6 @@ Recommended: 3. kubemu's part is done and checked when 2 passes; the upstream fi
 - Taking Postgres out of a test is one annotation in a values file; production manifests stay valid, and a real cluster ignores it.
 - The unchanged chart keeps its probes, init containers, Secrets and headless Service, so kubemu has to emulate the `postgres` image's contract (env, init scripts, `pg_isready` probes); charts that go beyond it (shell init scripts, extensions, a custom entrypoint) get a clear failure, not a silent one.
 - kubemu takes on Turso's build (libpg_query, a large dependency tree) and a pinned git dependency outside crates.io, plus a short-lived branch for our upstream PRs.
-- Each substituted database costs a `turso_core::Database` in kubemu's process instead of a Postgres server's processes and shared memory; the reference-app benchmark (README §4.4) gains a Turso variant to show it.
-- README §7, §9 and §12 change: no `Database` CRD and no SQLite in M5; M5's exit criterion is decided above.
+- Each substituted database costs a `turso_core::Database` in kubemu's process instead of a Postgres server's processes and shared memory; the reference-app benchmark (PLAN.md §4.4) gains a Turso variant to show it.
+- PLAN.md §7, §9 and §12 change: no `Database` CRD and no SQLite in M5; M5's exit criterion is decided above.
 - Deferred: SQLite; a CRD; substitution per cluster in `kubemu.yaml`; disk-full faults through the `Env` I/O adapter; replacing a CloudNativePG `Cluster` with Turso (emulating the operator's Services and Secrets), which is the next most likely request.

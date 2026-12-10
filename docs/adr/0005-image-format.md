@@ -5,7 +5,7 @@
 
 ## Context
 
-See README §4.2. M2 must pull OCI images and give each container a root filesystem with a private writable layer. Many clusters and pods on one CI runner share the same images, so the memory and disk win comes from sharing layers and page cache across them.
+See PLAN.md §4.2. M2 must pull OCI images and give each container a root filesystem with a private writable layer. Many clusters and pods on one CI runner share the same images, so the memory and disk win comes from sharing layers and page cache across them.
 
 Forces:
 - Overlayfs is in every kernel we target, and identical lower directories already share page cache: two containers on the same lower layer read the same inodes.

@@ -1,4 +1,4 @@
-//! The zygote (README §2.1, ADR 0016): a single-threaded fork server,
+//! The zygote (PLAN.md §2.1, ADR 0016): a single-threaded fork server,
 //! forked before any thread exists. Every later fork comes from it.
 //!
 //! This module is the mechanism only: fork, the socket, fd passing, the

@@ -5,7 +5,7 @@
 
 ## Context
 
-See README §0 (no full conformance), §1.4, §5, §10. A real apiserver runs defaulting and validation on every write. For a Pod alone that's hundreds of rules (`SetDefaults_*`, `ValidatePod*`). kubemu has to decide how much of this to reproduce, and how.
+See PLAN.md §0 (no full conformance), §1.4, §5, §10. A real apiserver runs defaulting and validation on every write. For a Pod alone that's hundreds of rules (`SetDefaults_*`, `ValidatePod*`). kubemu has to decide how much of this to reproduce, and how.
 
 Forces:
 - kubemu exists to run real workloads in tests, not to be an apiserver. Most rules never change what a test can see.

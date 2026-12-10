@@ -5,7 +5,7 @@
 
 ## Context
 
-See README §12.1 ("No Events, from any controller or the kubelet") and issue #23. `kubectl describe` ends with `Events: <none>`, so a bad image or a crash loop shows up only in status. `describe`, `kubectl events` and `helm --wait`/`rollout status` failures send users to Events first.
+See PLAN.md §12.1 ("No Events, from any controller or the kubelet") and issue #23. `kubectl describe` ends with `Events: <none>`, so a bad image or a crash loop shows up only in status. `describe`, `kubectl events` and `helm --wait`/`rollout status` failures send users to Events first.
 
 Constraints:
 
@@ -43,5 +43,5 @@ How to aggregate:
 
 - `kubectl describe pod` shows `Pulling`, `Failed ... ErrImagePull`, `BackOff` with a rising count, and probe failures; `describe deploy` and `describe job` show scaling and completion. A crash loop costs a handful of Event objects, not one per sync.
 - The `Recorder`'s state is process memory, not store state: a fork (M4) or a restart starts with an empty cache, so the next occurrence starts a new event, as after a component restart upstream. Store snapshots keep the events already written.
-- Event counts and drops follow upstream's rules, but when the kubelet syncs is kubemu's (README §12.1), so `BackOff` counts are a reading, not a match. The trace differential against kind should compare them.
-- Not in scope: events.k8s.io/v1 serving, upstream's 1 h event TTL (events stay until their namespace is deleted; the correlators bound how many there are), and events from other controllers (StatefulSet, DaemonSet, CronJob, volumes, endpoints). Each is listed in README §12.1.
+- Event counts and drops follow upstream's rules, but when the kubelet syncs is kubemu's (PLAN.md §12.1), so `BackOff` counts are a reading, not a match. The trace differential against kind should compare them.
+- Not in scope: events.k8s.io/v1 serving, upstream's 1 h event TTL (events stay until their namespace is deleted; the correlators bound how many there are), and events from other controllers (StatefulSet, DaemonSet, CronJob, volumes, endpoints). Each is listed in PLAN.md §12.1.

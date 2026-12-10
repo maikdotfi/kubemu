@@ -1,4 +1,4 @@
-//! The built-in Ingress proxy (README §6, ADR 0022): one
+//! The built-in Ingress proxy (PLAN.md §6, ADR 0022): one
 //! listener per cluster serving HTTP and HTTPS on the same port (a first
 //! byte of `0x16`, a TLS handshake record, means TLS). Every decision is
 //! made in the core: the routing table and certificate choice in

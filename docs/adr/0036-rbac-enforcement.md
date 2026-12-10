@@ -6,7 +6,7 @@
 
 ## Context
 
-M5 (README §12) is T3, and its exit criterion is an "RBAC conformance subset". README §5 lists for T3 "RBAC (Roles, ClusterRoles, Bindings, real authz on requests)", and principle 1.6 names unenforced RBAC as the emulation gap that M5 closes. Of T3's items, RBAC is the one the exit criterion names, the one every operator in the corpus depends on (cert-manager and CloudNativePG ship Roles, ClusterRoles and bindings), and the one whose absence hides real bugs: a chart missing a rule passes on kubemu and fails on kind. So M5 starts with it; NetworkPolicy, dynamic provisioning, HPA and Gateway API get their own ADRs.
+M5 (PLAN.md §12) is T3, and its exit criterion is an "RBAC conformance subset". PLAN.md §5 lists for T3 "RBAC (Roles, ClusterRoles, Bindings, real authz on requests)", and principle 1.6 names unenforced RBAC as the emulation gap that M5 closes. Of T3's items, RBAC is the one the exit criterion names, the one every operator in the corpus depends on (cert-manager and CloudNativePG ship Roles, ClusterRoles and bindings), and the one whose absence hides real bugs: a chart missing a rule passes on kubemu and fails on kind. So M5 starts with it; NetworkPolicy, dynamic provisioning, HPA and Gateway API get their own ADRs.
 
 What exists since ADR 0027:
 - Authentication is real. `Api::authenticate` maps a request to a `token::User`: no credentials or the kubeconfig's `kubemu-admin` token is `kubernetes-admin` in `system:masters`; a ServiceAccount token is `system:serviceaccount:<ns>:<name>` with upstream's groups and extras; anything else is 401. The user is in `Ctx::user`.

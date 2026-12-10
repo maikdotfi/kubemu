@@ -5,7 +5,7 @@
 
 ## Context
 
-README §12.3, step 1, and M3's exit criteria (§12). Today kubemu writes no `managedFields` and answers `application/apply-patch+yaml` with 415 (§12.1), so Helm 4, which applies server-side by default, needs `--server-side=false`, and `kubectl apply --server-side` fails. cert-manager's chart and controllers, and CloudNativePG's operator, apply server-side too (steps 4 and 5).
+PLAN.md §12.3, step 1, and M3's exit criteria (§12). Today kubemu writes no `managedFields` and answers `application/apply-patch+yaml` with 415 (§12.1), so Helm 4, which applies server-side by default, needs `--server-side=false`, and `kubectl apply --server-side` fails. cert-manager's chart and controllers, and CloudNativePG's operator, apply server-side too (steps 4 and 5).
 
 Upstream's behaviour lives in two places, both pinned by ADR 0007:
 
@@ -55,4 +55,4 @@ YAML bodies:
 - Helm 4 with its defaults, `kubectl apply --server-side`, `kubectl diff`, `apply --dry-run=server` and controller-runtime's `Apply` work, and every object shows upstream-shaped `managedFields`. Step 2 adds CRD schemas behind the lookup, without changes to `kubemu-ssa`.
 - Every write now runs a typed comparison and stores `managedFields`: more CPU per write and more memory per object. The per-merge benchmarks measure it; if budgets break, the first lever is caching the typed conversion of the old object per resourceVersion, not skipping managed fields.
 - One new dependency (`saphyr`) in a core crate, used only for non-JSON apply bodies. YAML edge cases that differ between `saphyr` and Go's `yaml.v2` (anchors with merge keys, unusual scalars) are possible; the `ssa` op covers JSON bodies only.
-- Not in scope, listed in README §12.1 when step 1 lands: CBOR apply bodies; managed fields' version conversion across API versions (every served kind has one version, so `versionCheck` only refuses mismatches); apply for custom resources until both steps 1 and 2 have landed.
+- Not in scope, listed in PLAN.md §12.1 when step 1 lands: CBOR apply bodies; managed fields' version conversion across API versions (every served kind has one version, so `versionCheck` only refuses mismatches); apply for custom resources until both steps 1 and 2 have landed.

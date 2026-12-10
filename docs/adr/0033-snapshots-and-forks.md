@@ -6,7 +6,7 @@
 
 ## Context
 
-M4's first exit criterion is "scenario fork < budget" (README §12, §4.3, §4.4: fork from snapshot < 50 ms). The use case: many BDD scenarios forked from one shared base (a cluster with the app installed), each run in isolation, then thrown away. Issue [#35](https://github.com/maikdotfi/kubemu/issues/35) closes when a cluster and its fork serve the reference app side by side on one host in CI.
+M4's first exit criterion is "scenario fork < budget" (PLAN.md §12, §4.3, §4.4: fork from snapshot < 50 ms). The use case: many BDD scenarios forked from one shared base (a cluster with the app installed), each run in isolation, then thrown away. Issue [#35](https://github.com/maikdotfi/kubemu/issues/35) closes when a cluster and its fork serve the reference app side by side on one host in CI.
 
 What exists:
 - `Api::fork_cluster` forks the store in O(1) (ADR 0002) and copies the cluster's CRD catalog, `ClusterNetwork` and PKI. The sim (`testing/sim`, action 15) already forks mid-run with a fresh `Manager` and `SimExecutor`, and its invariants hold.
@@ -20,7 +20,7 @@ What breaks today if a real cluster were forked:
 - **Names that collide in one process:** pod cgroups are `kubemu-<pid>/<pod uid>/...` and a fork has the same pod UIDs. NodePorts bind on the host's wildcard address, so a fork's copy of a NodePort Service fails to bind.
 - **A volume copied while its pod writes is torn.** Postgres recovers from a crash-consistent copy (WAL replay), not from files copied one by one at different moments.
 
-Constraints: ADR 0001 (deterministic core, effects in the shell), README §4.3 (no CRIU: forks restart pods from their specs), §1.1 (one binary, one in-process store, every cluster a tenant), §4.4 (10 clusters with the reference app on a 4 vCPU / 8 GB runner). GitHub-hosted runners have ext4, which has no reflinks.
+Constraints: ADR 0001 (deterministic core, effects in the shell), PLAN.md §4.3 (no CRIU: forks restart pods from their specs), §1.1 (one binary, one in-process store, every cluster a tenant), §4.4 (10 clusters with the reference app on a 4 vCPU / 8 GB runner). GitHub-hosted runners have ext4, which has no reflinks.
 
 ## Options
 
@@ -39,8 +39,8 @@ Constraints: ADR 0001 (deterministic core, effects in the shell), README §4.3 (
 4. **No freeze.** Saves the pause (tens of milliseconds with reflinks), but the copy is torn and Postgres may refuse to start or silently lose data.
 
 **Surface**
-1. **CLI over a control endpoint of the running `kubemu up`.** `kubemu snapshot save|fork|delete` and `kubemu down --cluster`, which call `/kubemu/v1alpha1/...` on the process's loopback API listener. Any test framework in any language can shell out to them; the Rust and Go helpers (README §9) wrap the same endpoint.
-2. **Kubernetes-style `Snapshot` and `Cluster` objects** served by kubemu (README §9 "everything is CRDs"). Nicer for `kubectl wait`, but they need a home that is not any cluster's store, their own validation and status, and a decision on which cluster's kubeconfig serves them. It fits better once export, import and faults also want objects.
+1. **CLI over a control endpoint of the running `kubemu up`.** `kubemu snapshot save|fork|delete` and `kubemu down --cluster`, which call `/kubemu/v1alpha1/...` on the process's loopback API listener. Any test framework in any language can shell out to them; the Rust and Go helpers (PLAN.md §9) wrap the same endpoint.
+2. **Kubernetes-style `Snapshot` and `Cluster` objects** served by kubemu (PLAN.md §9 "everything is CRDs"). Nicer for `kubectl wait`, but they need a home that is not any cluster's store, their own validation and status, and a decision on which cluster's kubeconfig serves them. It fits better once export, import and faults also want objects.
 
 ## Decision
 
@@ -55,7 +55,7 @@ A snapshot is a named, immutable capture of one cluster, held by the process tha
 
 Saving happens between controller rounds, under the `Api` lock, so the store is consistent. Writes suspended on admission webhooks are not committed and are not part of it. In real mode, the cluster's pod cgroups are frozen first, the store captured and the volumes copied, and then thawed. A Postgres in the snapshot therefore looks as if the machine had lost power at that instant, and replays its WAL in a fork. The parent pauses for the copy: a metadata operation per file with reflinks, and proportional to the data with a plain copy on ext4. The save benchmark will measure both. Disk `emptyDir`s and tmpfs volumes are not copied. A fork's pods start with empty `emptyDir`s, which a real node reboot would keep on disk. This is a deliberate gap: the reference app, cert-manager and CloudNativePG keep their state in PVCs or the API, and copying per-pod directories would lengthen the pause for what are mostly caches.
 
-Snapshots live until deleted or until the process exits. The startup sweep removes `<state-dir>/snapshots/<pid>` of dead PIDs, as it does for their network namespaces. A snapshot that live forks still use as their overlay's lower layer cannot be deleted. Export to disk or object storage, and import into another process (`kubemu snapshot export|import`, README §9), are left to a later ADR. They need a store serialization format, which forks inside one process do not.
+Snapshots live until deleted or until the process exits. The startup sweep removes `<state-dir>/snapshots/<pid>` of dead PIDs, as it does for their network namespaces. A snapshot that live forks still use as their overlay's lower layer cannot be deleted. Export to disk or object storage, and import into another process (`kubemu snapshot export|import`, PLAN.md §9), are left to a later ADR. They need a store serialization format, which forks inside one process do not.
 
 ### A fork
 

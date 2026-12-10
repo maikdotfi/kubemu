@@ -7,7 +7,7 @@
 
 ## Context
 
-M5 (README §12) is T3. RBAC is done (ADR 0036); README §5 lists NetworkPolicy next. Today `networking.k8s.io/v1` `networkpolicies` is not served, so `helm install` of any chart that ships a NetworkPolicy (many Bitnami charts and operators do, often on by default) fails with "no matches for kind", and a suite cannot test that its policies let the app work or keep traffic out. Principle 1.6 asks for fidelity that is opt-out: a chart whose egress policy forgets DNS must fail on kubemu as on kind, not pass.
+M5 (PLAN.md §12) is T3. RBAC is done (ADR 0036); PLAN.md §5 lists NetworkPolicy next. Today `networking.k8s.io/v1` `networkpolicies` is not served, so `helm install` of any chart that ships a NetworkPolicy (many Bitnami charts and operators do, often on by default) fails with "no matches for kind", and a suite cannot test that its policies let the app work or keep traffic out. Principle 1.6 asks for fidelity that is opt-out: a chart whose egress policy forgets DNS must fail on kubemu as on kind, not pass.
 
 The reference point is kind. Since v0.24, kind enforces NetworkPolicy with kube-network-policies (`sigs.k8s.io/kube-network-policies`): nftables sends the first packet of each new connection of a pod that some policy selects to NFQUEUE, a userspace evaluator decides from pods, namespaces and policies, conntrack remembers the verdict, and established connections are not re-evaluated when policies change (its default, non-strict mode). The NetworkPolicy docs leave several points to the implementation; where they do, kubemu does what kind does.
 

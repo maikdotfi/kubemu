@@ -1,5 +1,5 @@
 // Command oracle-go answers kubemu's differential-fuzzing questions using real
-// Kubernetes Go code (README §1.4, §10), pinned to the target minor (ADR 0007).
+// Kubernetes Go code (PLAN.md §1.4, §10), pinned to the target minor (ADR 0007).
 //
 // Protocol: one JSON request per line on stdin, one JSON response per line on
 // stdout. The Rust fuzzers spawn this process and diff its answers against

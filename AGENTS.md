@@ -28,7 +28,7 @@
 ## Setup
 - `mise install` (Go, kubectl, helm, kind)
 - Rust via `rust-toolchain.toml`
-- plan: `README.md`, decisions: `docs/adr/`
+- plan: `PLAN.md`, decisions: `docs/adr/`
 
 ## Git
 - plain `git push` works via `gh`

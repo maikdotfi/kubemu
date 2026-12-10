@@ -1,4 +1,4 @@
-//! The built-in Ingress controller (README §6, ADR 0022):
+//! The built-in Ingress controller (PLAN.md §6, ADR 0022):
 //! from the stored Ingresses, IngressClasses, Services, EndpointSlices and
 //! Secrets, and Gateway API's Gateways and HTTPRoutes (ADR 0040), it
 //! builds the routing table ([`kubemu_ingress::Table`]), hands

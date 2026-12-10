@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# M3 step 5's corpus case (README §12.2, ADR 0031): CloudNativePG's
+# M3 step 5's corpus case (PLAN.md §12.2, ADR 0031): CloudNativePG's
 # release manifest, unchanged, against `kubemu up --executor real`. Run as
 # root after building as the user:
 #   cargo build -q -p kubemu-cli

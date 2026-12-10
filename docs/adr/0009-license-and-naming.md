@@ -5,7 +5,7 @@
 
 ## Context
 
-See README §14. Pick a license (Cargo.toml omitted one) and confirm "kubemu" is free on crates.io and GitHub.
+See PLAN.md §14. Pick a license (Cargo.toml omitted one) and confirm "kubemu" is free on crates.io and GitHub.
 
 ## Decision
 

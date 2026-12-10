@@ -1,4 +1,4 @@
-//! The kubemu binary. Commands are wired up milestone by milestone (README §9, §12).
+//! The kubemu binary. Commands are wired up milestone by milestone (PLAN.md §9, §12).
 
 use std::collections::BTreeMap;
 use std::process::ExitCode;

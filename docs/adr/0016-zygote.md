@@ -5,14 +5,14 @@
 
 ## Context
 
-See README §2.1 and §12.3 step 5. README §2.1 says the binary forks a single-threaded zygote before any async runtime or thread exists, and that every later fork comes from it. It doesn't say when the zygote starts, what it may do, or how the main process talks to it.
+See PLAN.md §2.1 and §12.3 step 5. PLAN.md §2.1 says the binary forks a single-threaded zygote before any async runtime or thread exists, and that every later fork comes from it. It doesn't say when the zygote starts, what it may do, or how the main process talks to it.
 
 Forces:
 - `fork` in a multi-threaded process copies only the calling thread. Locks held by other threads (the allocator's, tokio's, the API mutex) stay locked in the child, so anything but `exec` right after the fork can deadlock. youki's `libcontainer` (ADR 0017) does real work between `clone` and `exec`: mounts, `pivot_root`, capabilities, waiting on sync pipes. It must run in a single-threaded process.
 - The executor commands of ADR 0015 return at once and run inside a controller round, under the API lock. Container starts, image pulls and probes take milliseconds to seconds, so they run on tokio tasks in the main process and only the forking part goes to the zygote.
 - Containers outlive the fork that made them. Someone has to reap them and report exit codes, and kill them if kubemu dies.
 - ADR 0001: creating real-world handles goes through `kubemu-env-real`. ADR 0004: root is needed only for real pods; the simulated executor stays unprivileged and is the default.
-- README §4.4: idle RSS budget. A zygote that the simulated default doesn't need shouldn't exist.
+- PLAN.md §4.4: idle RSS budget. A zygote that the simulated default doesn't need shouldn't exist.
 
 ## Options
 
@@ -35,7 +35,7 @@ Forces:
 
 ## Consequences
 
-- Every fork after startup happens in a process with one thread, as README §2.1 requires; libcontainer runs where it is safe.
+- Every fork after startup happens in a process with one thread, as PLAN.md §2.1 requires; libcontainer runs where it is safe.
 - One extra process (a few MB of RSS, shared pages with the parent) only when real pods are enabled; the simulated default and the RSS budget are unchanged.
 - Two hops per container start (main → zygote → worker), each a `fork` of a small process; noise next to an overlay mount and libcontainer's own two clones.
 - The zygote's copy of the parent's memory is whatever `main()` allocated before the fork: argument parsing only, so it stays small.

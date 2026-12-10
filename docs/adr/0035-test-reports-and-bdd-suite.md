@@ -6,7 +6,7 @@
 
 ## Context
 
-M4's row in README §12 still lists "reports" and the exit criterion "example BDD suite with chaos". README §9 says the test report is "JSON plus JUnit plus a human summary" with the seed, injected faults, compatibility warnings and resource usage, and that kubemu ships thin helpers (a Rust crate, a Go package, a GitHub Action) and an example cucumber-style suite.
+M4's row in PLAN.md §12 still lists "reports" and the exit criterion "example BDD suite with chaos". PLAN.md §9 says the test report is "JSON plus JUnit plus a human summary" with the seed, injected faults, compatibility warnings and resource usage, and that kubemu ships thin helpers (a Rust crate, a Go package, a GitHub Action) and an example cucumber-style suite.
 
 What exists:
 - `kubemu report` is listed in the CLI's command table as an M4 stub and does nothing.
@@ -22,7 +22,7 @@ The test framework is the user's, not kubemu's: kubemu does not know which test 
 **What `kubemu report` reports on**
 1. **Join the runner's JUnit with kubemu's per-cluster data.** The runner writes JUnit as usual. `kubemu report --junit results.xml` reads it and, for each test case, attaches the data of the cluster named after it (a fork per scenario makes the name the join key; `--map CASE=CLUSTER` overrides). Output: JSON (the full data), JUnit (the runner's file with kubemu `<properties>` and the fault log in `<system-out>`, so CI UIs show it), and a short text summary.
 2. **kubemu's data only.** A JSON dump of every cluster's schedule, faults and warnings. Simple, but the user has to match faults to failing tests by hand, which is the whole point of the report.
-3. **kubemu runs the tests** (`kubemu test ./features`). One tool, but it ties kubemu to one framework and language, against README §9's "any test framework works".
+3. **kubemu runs the tests** (`kubemu test ./features`). One tool, but it ties kubemu to one framework and language, against PLAN.md §9's "any test framework works".
 
 **Where the data comes from**
 1. **The running `kubemu up`, over the control endpoint** (`/kubemu/v1alpha1/report`): live clusters, and the last state of clusters already taken `down` (kept in memory until the process exits). Forks are usually gone by the time the runner finishes, so `down` keeps a cluster's report data: seed, schedule, faults, warnings, peak pod count and the process RSS sampled while it ran.
@@ -58,7 +58,7 @@ The `testing/compat` verdict report stays as it is; its scenarios are kubemu's c
 
 ### Deferred
 
-- The Rust crate and the GitHub Action helpers (README §9): after the Go package settles the calls.
+- The Rust crate and the GitHub Action helpers (PLAN.md §9): after the Go package settles the calls.
 - Report data that outlives `kubemu up`; `kubemu report` against a stopped process.
 - Resource usage per cluster beyond pod counts: one process serves every cluster, so RSS is the process's.
 

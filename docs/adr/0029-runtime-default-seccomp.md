@@ -5,7 +5,7 @@
 
 ## Context
 
-README §12.3 step 4's corpus case runs cert-manager v1.19.1's chart under `kubemu up --executor real`. Every cert-manager pod (controller, webhook, cainjector, the startupapicheck Job) sets `securityContext.seccompProfile.type: RuntimeDefault` at pod level, and ADR 0017 fails such containers with `CreateContainerConfigError`, because libcontainer applies seccomp only with its `libseccomp` feature, which links the C `libseccomp`. CloudNativePG 1.27.1 (step 5) is the same: its operator Deployment sets `RuntimeDefault`, and `pkg/specs/pods.go` puts the Cluster's seccomp profile, `RuntimeDefault` by default, on every instance pod. With the profile overridden to `Unconfined` through the chart's values, the webhook path of ADR 0028 works end to end.
+PLAN.md §12.3 step 4's corpus case runs cert-manager v1.19.1's chart under `kubemu up --executor real`. Every cert-manager pod (controller, webhook, cainjector, the startupapicheck Job) sets `securityContext.seccompProfile.type: RuntimeDefault` at pod level, and ADR 0017 fails such containers with `CreateContainerConfigError`, because libcontainer applies seccomp only with its `libseccomp` feature, which links the C `libseccomp`. CloudNativePG 1.27.1 (step 5) is the same: its operator Deployment sets `RuntimeDefault`, and `pkg/specs/pods.go` puts the Cluster's seccomp profile, `RuntimeDefault` by default, on every instance pod. With the profile overridden to `Unconfined` through the chart's values, the webhook path of ADR 0028 works end to end.
 
 containerd turns `RuntimeDefault` into its default profile: an allow-list of syscalls, extra ones allowed per capability. Most of what it blocks already needs capabilities a container lacks; what it blocks regardless includes unprivileged user namespaces (`unshare -U`, rootless builds in a pod), the kernel keyring (`keyctl`, `add_key`) and, without their capabilities, `bpf` and `perf_event_open`. Protecting the host is not a goal (ADR 0004), and upstream runs pods unconfined unless they ask.
 
@@ -20,7 +20,7 @@ containerd turns `RuntimeDefault` into its default profile: an allow-list of sys
 **Option 3.** Supporting the profile is deferred: low priority, revisit if a corpus case depends on a blocked syscall.
 
 - `kubemu-runtime` accepts `RuntimeDefault` (container's profile, else the pod's) and builds no seccomp section. `Localhost` profiles keep failing with `CreateContainerConfigError`.
-- The kubelet records a `Warning` Event `SeccompNotApplied` ("seccompProfile RuntimeDefault is not applied: kubemu runs containers unconfined") on each container that asks for it, when it starts (README §1.6), under either executor. `kubemu up --executor real` says so in its startup notice.
+- The kubelet records a `Warning` Event `SeccompNotApplied` ("seccompProfile RuntimeDefault is not applied: kubemu runs containers unconfined") on each container that asks for it, when it starts (PLAN.md §1.6), under either executor. `kubemu up --executor real` says so in its startup notice.
 
 ## Consequences
 

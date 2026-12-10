@@ -2,7 +2,7 @@
 //!   [--reference CHART --helm PATH --state-dir DIR]
 //!   [--corpus CASE --kubectl PATH [--helm PATH] [--manifest FILE] --state-dir DIR]`
 //!
-//! Measures the resource and latency budgets of README §4.4 and compares
+//! Measures the resource and latency budgets of PLAN.md §4.4 and compares
 //! them with the budgets and with `baseline.json`. Without `--reference`,
 //! those of an empty cluster:
 //!
@@ -59,7 +59,7 @@ const MIB: f64 = 1024.0 * 1024.0;
 struct Metric {
     name: &'static str,
     unit: &'static str,
-    /// README §4.4; `None`: tracked only.
+    /// PLAN.md §4.4; `None`: tracked only.
     budget: Option<f64>,
     /// Median over the runs.
     value: f64,

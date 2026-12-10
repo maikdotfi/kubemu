@@ -6,7 +6,7 @@
 
 ## Context
 
-ADR 0010 chose JSON only on the wire and said it would be revisited if a common client sends protobuf with no JSON fallback. That check has failed (README §12.1 step 8, §14). Observed against `kubemu up` on 2026-11-28:
+ADR 0010 chose JSON only on the wire and said it would be revisited if a common client sends protobuf with no JSON fallback. That check has failed (PLAN.md §12.1 step 8, §14). Observed against `kubemu up` on 2026-11-28:
 
 - **Typed client-go clients send protobuf bodies.** kubectl 1.37.3 (`kubectl create configmap`) sends `Content-Type: application/vnd.kubernetes.protobuf` with `Accept: application/vnd.kubernetes.protobuf,application/json`. It gets a 415 and fails. It does not retry with JSON.
 - **Helm 4.3.2 can't install anything.** Its first write, the release Secret, goes through the typed clientset and gets 415. This happens with and without `--server-side`.
@@ -71,7 +71,7 @@ For `/openapi/v2`:
   - This removes Helm's first blocker, the release Secret.
   - `helm install` with Helm 4's default `--server-side` still needs server-side apply (M3, still 415), so until M3 Helm works only with `--server-side=false`.
   - Whatever Helm hits after the Secret hasn't been observed yet. It gets checked as soon as decoding lands.
-- **Protobuf and JSON requests round-trip differently.** Protobuf bodies come out faithful to Go's typed round trip (zero values omitted the way Go omits them). JSON bodies keep the README §12.2 gap (`hostNetwork: false` stays). The two can differ for the same logical object. The trace differential normalises this until the JSON gap is closed.
+- **Protobuf and JSON requests round-trip differently.** Protobuf bodies come out faithful to Go's typed round trip (zero values omitted the way Go omits them). JSON bodies keep the PLAN.md §12.2 gap (`hostNetwork: false` stays). The two can differ for the same logical object. The trace differential normalises this until the JSON gap is closed.
 - **Maintenance:**
   - Two more vendored artefacts, the wire table and the v2 protobuf, are regenerated on each Kubernetes bump (ADR 0007) and pin-checked.
   - The table's size is tracked. It's expected to be a few hundred KB for all of `k8s.io/api`.

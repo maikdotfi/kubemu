@@ -5,7 +5,7 @@
 
 ## Context
 
-See README §6 ("Ingress: built in (Pingora or hyper)"), §3.3 (the ingress proxy is a fault injection point) and §12.3 step 8. Every cluster gets a built-in Ingress controller that routes by host and path (`Exact`, `Prefix`, `ImplementationSpecific`), uses `spec.defaultBackend`, terminates TLS with certificates from Secrets, writes `status.loadBalancer`, listens on one host port per cluster (a `kubemu up` flag), and leaves Ingresses of other IngressClasses alone so ingress-nginx and the like run as normal workloads. The reference chart of step 10 serves its traffic through it.
+See PLAN.md §6 ("Ingress: built in (Pingora or hyper)"), §3.3 (the ingress proxy is a fault injection point) and §12.3 step 8. Every cluster gets a built-in Ingress controller that routes by host and path (`Exact`, `Prefix`, `ImplementationSpecific`), uses `spec.defaultBackend`, terminates TLS with certificates from Secrets, writes `status.loadBalancer`, listens on one host port per cluster (a `kubemu up` flag), and leaves Ingresses of other IngressClasses alone so ingress-nginx and the like run as normal workloads. The reference chart of step 10 serves its traffic through it.
 
 ADR 0001 puts every decision in the core under DST: which Ingress rule and backend match a request, which certificate a TLS client gets, and the routing table built from Ingresses, IngressClasses, Services, EndpointSlices and Secrets. What is not decided:
 
@@ -52,10 +52,10 @@ Constraints: core crates stay runtime-free (`scripts/check-core-deps.sh`); real 
 
 ## Consequences
 
-- **Amends ADR 0001's crate list:** `kubemu-ingress` becomes a core crate (runtime-free, checked by `scripts/check-core-deps.sh`), and the ingress proxy moves to the shell crate `kubemu-runtime` (README §2.3 listed `kubemu-ingress` as the controller and proxy together). Pingora is not used for now.
+- **Amends ADR 0001's crate list:** `kubemu-ingress` becomes a core crate (runtime-free, checked by `scripts/check-core-deps.sh`), and the ingress proxy moves to the shell crate `kubemu-runtime` (PLAN.md §2.3 listed `kubemu-ingress` as the controller and proxy together). Pingora is not used for now.
 
 - One new dependency (`tokio-rustls`); the HTTP stack is shared with the API server shell, and no C toolchain is needed.
 - Routing, defaulting of classes, certificate choice and status run under DST with invariants on the table (every route's backends are ready endpoints of the named Service, no route for an Ingress kubemu does not own, the oldest Ingress wins each host/path).
 - The shell is thin but owns HTTP framing and TLS handshakes, which DST does not cover; privileged CI checks them against real pods (by host, by path, with TLS).
-- Not now: HTTP/2 to clients, ssl-redirect, TLS passthrough, ingress-nginx annotations (rewrites, auth, rate limits), Gateway API (README §2.2 "later"), fault injection hooks (the injection point exists).
+- Not now: HTTP/2 to clients, ssl-redirect, TLS passthrough, ingress-nginx annotations (rewrites, auth, rate limits), Gateway API (PLAN.md §2.2 "later"), fault injection hooks (the injection point exists).
 - Alternatives stay open: if Pingora's rustls support matures and we need its pooling, the shell can be swapped behind the same `IngressDataplane` without touching the core.

@@ -1,4 +1,4 @@
-//! The resources kubemu serves (README §5). Read only by `build.rs`, which
+//! The resources kubemu serves (PLAN.md §5). Read only by `build.rs`, which
 //! joins this table with the vendored upstream spec (ADR 0012): verbs,
 //! schemas and OpenAPI paths come from the spec, never from here. What is
 //! here is what the spec does not say: which resources and subresources are

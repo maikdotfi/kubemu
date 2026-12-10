@@ -5,7 +5,7 @@
 
 ## Context
 
-See README §2.2, §5, ADR 0001, ADR 0002. M1 brings the API server, which is the first tokio code (ADR 0001). The questions are where request handling lives, how the tokio HTTP layer reaches the synchronous core, and what M1 serves (transport, auth, how many clusters).
+See PLAN.md §2.2, §5, ADR 0001, ADR 0002. M1 brings the API server, which is the first tokio code (ADR 0001). The questions are where request handling lives, how the tokio HTTP layer reaches the synchronous core, and what M1 serves (transport, auth, how many clusters).
 
 ### Prior art: Turso's Postgres frontend
 

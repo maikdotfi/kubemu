@@ -1,4 +1,4 @@
-# Determinism boundary (README §1.2, §3.1).
+# Determinism boundary (PLAN.md §1.2, §3.1).
 # All nondeterminism goes through `kubemu_env::Env`. Only `kubemu-env-real` may
 # touch the real world; it opts out with a crate-level `#![allow(...)]`.
 # Core crates must not depend on tokio at all (ADR 0001, checked by

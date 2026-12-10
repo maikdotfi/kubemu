@@ -1,4 +1,4 @@
-//! `SimExecutor` (README §4.1, ADR 0015): a deterministic model of a
+//! `SimExecutor` (PLAN.md §4.1, ADR 0015): a deterministic model of a
 //! container runtime on `Env`. Nothing runs; containers only have times.
 //!
 //! - A sandbox is ready after a seeded 100-1000 ms.

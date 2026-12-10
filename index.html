@@ -155,7 +155,7 @@
     <div class="wrap">
       <div class="masthead">
         <span class="brand">kubemu</span>
-        <span class="eyebrow">Engineering guide · <a href="README.md#12-milestones">M2 in progress</a></span>
+        <span class="eyebrow">Engineering guide · <a href="PLAN.md#12-milestones">M2 in progress</a></span>
       </div>
       <div class="hero-body">
         <div>
@@ -198,7 +198,7 @@
             <span class="chip">Real containers</span>
             <h3>Does the process recover?</h3>
             <p>The rootful Linux smoke test exercises real process exit codes, HTTP and TCP probes inside a pod, a shared <code>emptyDir</code>, and SIGKILL after a grace period. Application-level assertions through a Service or Ingress still need M2 networking and routing.</p>
-            <p class="source"><a href="scripts/real-pod-check.sh">Real pod check</a><a href="README.md#121-known-gaps">Known gaps</a></p>
+            <p class="source"><a href="scripts/real-pod-check.sh">Real pod check</a><a href="PLAN.md#121-known-gaps">Known gaps</a></p>
           </article>
         </div>
         <details>
@@ -228,7 +228,7 @@ expect "$(k -n smoke get svc web -o jsonpath='{.spec.clusterIP}')" "$svcip" "re-
             <li><strong>Assert and replay</strong><small>Check rollout and whether a request succeeds after recovery. Keep the seed and fault trace for a failure.</small></li>
           </ol>
           <p class="caption">The app + Postgres + Ingress reference chart is the M2 exit test. Snapshot-backed isolation and scripted fault replay are M4 work. Keep app-level assertions in the test suite.</p>
-          <p class="source"><a href="README.md#12-milestones">Milestones</a><a href="README.md#121-known-gaps">Known gaps</a></p>
+          <p class="source"><a href="PLAN.md#12-milestones">Milestones</a><a href="PLAN.md#121-known-gaps">Known gaps</a></p>
         </figure>
       </section>
 
@@ -341,7 +341,7 @@ seed=88 trace=c7a9a377b6d2cb85 lines=1394 faults=8 forks=3 relists=7
         <p class="source">Recorded on Linux at the revision covered by this guide. Changes to simulation behavior can change the trace hash.</p>
         <p class="source"><a href="testing/sim/regressions.txt">StatefulSet regression seed</a></p>
         <p class="callout"><strong>Replay boundary.</strong> Current DST replays simulated control-plane behavior. The separate client-go harness uses seeded faults over real HTTP, where request interleavings can vary. M4 targets replay of a fault schedule against real workloads. Application timing, random input, and thread ordering can still vary across those runs.</p>
-        <p class="source"><a href="README.md#121-known-gaps">HTTP informer replay gap</a><a href="README.md#32-the-determinism-ladder-for-workloads">Workload determinism scope</a></p>
+        <p class="source"><a href="PLAN.md#121-known-gaps">HTTP informer replay gap</a><a href="PLAN.md#32-the-determinism-ladder-for-workloads">Workload determinism scope</a></p>
       </section>
 
       <section id="forks" aria-labelledby="forks-title">
@@ -356,10 +356,10 @@ seed=88 trace=c7a9a377b6d2cb85 lines=1394 faults=8 forks=3 relists=7
             <div class="branch"><strong>Fork B</strong><small>Inject a fault and verify recovery.</small></div>
           </div>
           <p class="caption">The in-process fork shares persistent map data and the watch log until either side writes. The M4 design also copies writable data, preferably using filesystem copy-on-write. Pods restart from specs. Memory, live connections, and in-flight work are discarded.</p>
-          <p class="source"><a href="docs/adr/0002-store-snapshots-and-watch-cache.md">Store fork ADR</a><a href="README.md#43-snapshot-and-fork">Snapshot design</a></p>
+          <p class="source"><a href="docs/adr/0002-store-snapshots-and-watch-cache.md">Store fork ADR</a><a href="PLAN.md#43-snapshot-and-fork">Snapshot design</a></p>
         </figure>
         <p><strong>Today’s isolation boundary is the object store.</strong> Real PVs record absolute host paths, so forks still refer to the same directories. They also inherit the same CIDRs. Separate writable data and safe network isolation are prerequisites for parallel full-stack fork tests.</p>
-        <p class="source"><a href="docs/adr/0018-dir-backed-volumes.md">PVC ADR</a><a href="README.md#122-open-action-items">Fork networking gap</a></p>
+        <p class="source"><a href="docs/adr/0018-dir-backed-volumes.md">PVC ADR</a><a href="PLAN.md#122-open-action-items">Fork networking gap</a></p>
         <details>
           <summary>Code · The store fork</summary>
           <p><code>ClusterStore::clone</code> shares persistent structures, so the cost of cloning cluster state stays constant as the object count grows. The cluster-name map still registers a new entry.</p>
@@ -386,7 +386,7 @@ Ok(self.clusters.entry(to).or_insert(forked))</code></pre>
             </tbody>
           </table>
         </div>
-        <p class="source"><a href="README.md#5-kubernetes-api-scope-compatibility-tiers">API tiers</a><a href="README.md#121-known-gaps">Known gaps</a><a href="crates/kubemu-scheduler/src/lib.rs">Scheduler behavior</a><a href="docs/adr/0011-api-server-shell.md">HTTP API boundary</a><a href="docs/adr/0006-turso-boundary.md">Open Turso ADR</a></p>
+        <p class="source"><a href="PLAN.md#5-kubernetes-api-scope-compatibility-tiers">API tiers</a><a href="PLAN.md#121-known-gaps">Known gaps</a><a href="crates/kubemu-scheduler/src/lib.rs">Scheduler behavior</a><a href="docs/adr/0011-api-server-shell.md">HTTP API boundary</a><a href="docs/adr/0006-turso-boundary.md">Open Turso ADR</a></p>
 
         <div class="grid three">
           <article class="card">
@@ -405,20 +405,20 @@ Ok(self.clusters.entry(to).or_insert(forked))</code></pre>
             <p>Control of workload time and randomness is research. Full deterministic thread scheduling and live process checkpointing are out of the current plan.</p>
           </article>
         </div>
-        <p class="source"><a href="README.md#32-the-determinism-ladder-for-workloads">Determinism ladder</a><a href="README.md#43-snapshot-and-fork">Process checkpoint scope</a></p>
+        <p class="source"><a href="PLAN.md#32-the-determinism-ladder-for-workloads">Determinism ladder</a><a href="PLAN.md#43-snapshot-and-fork">Process checkpoint scope</a></p>
       </section>
 
       <section id="speed" aria-labelledby="speed-title">
         <h2 id="speed-title">Where the speed advantage comes from</h2>
         <p class="lead">Kubemu keeps the control plane in one process, uses a logical node and built-in controllers, and can reuse state through copy-on-write. Kind bootstraps Kubernetes on containerized nodes and is the fidelity reference for behavior beyond kubemu's supported surface.</p>
-        <p class="source"><a href="README.md#1-core-principles-hard-constraints">Kubemu design</a><a href="https://kind.sigs.k8s.io/">Kind design overview</a></p>
+        <p class="source"><a href="PLAN.md#1-core-principles-hard-constraints">Kubemu design</a><a href="https://kind.sigs.k8s.io/">Kind design overview</a></p>
         <dl class="metrics">
           <div><dt>Empty API ready</dt><dd>4.112 ms</dd></div>
           <div><dt>Idle process RSS</dt><dd>4.109 MiB</dd></div>
           <div><dt>Store fork, 10k objects</dt><dd>0.851 µs</dd></div>
         </dl>
         <p>Recorded release baseline on a 2-vCPU orb. API readiness means the default ServiceAccount answers over HTTP. The fork benchmark measures the in-memory API fork with 10,000 ConfigMaps. These figures cover control-plane startup, memory, and clone cost. Reference-app readiness and end-to-end suite speed against kind remain unmeasured in the repo.</p>
-        <p class="source"><a href="testing/bench/baseline.json">Recorded baseline</a><a href="testing/bench/README.md">Benchmark method</a><a href="README.md#44-resource-budgets-initial-targets-validated-in-m1-and-gated-in-ci-after">Resource budgets</a></p>
+        <p class="source"><a href="testing/bench/baseline.json">Recorded baseline</a><a href="testing/bench/README.md">Benchmark method</a><a href="PLAN.md#44-resource-budgets-initial-targets-validated-in-m1-and-gated-in-ci-after">Resource budgets</a></p>
         <details>
           <summary>Local Linux benchmark run</summary>
           <p>One Linux arm64 Podman run recorded 5.474 ms to API readiness and 0.625 µs to fork 10,000 objects. It recorded 22.688 MiB idle RSS and failed the 20 MiB memory gate.</p>
@@ -437,7 +437,7 @@ Ok(self.clusters.entry(to).or_insert(forked))</code></pre>
           <p class="caption">The README targets a fork under 50 ms, a warm reference app reaching Ready in under 3 seconds, and 10 reference-app clusters running on a 4-vCPU / 8-GB runner. Compare the same app behavior on both systems. Once available, time snapshot creation, data restore, and app readiness separately.</p>
         </figure>
         <p>A fast smoke test, a seeded DST sweep, a Go-oracle comparison, and a kind run answer different questions. The smoke test checks client and controller integration, DST explores ordering and invariants, Go-oracle fuzzing compares selected semantics with upstream code, and a kind run exercises the real Kubernetes stack. Whole-response and watch-trace comparison against kind is still open.</p>
-        <p class="source"><a href="testing/README.md">Test harnesses</a><a href=".github/workflows/ci.yml">CI jobs</a><a href="README.md#121-known-gaps">Open trace comparison</a></p>
+        <p class="source"><a href="testing/README.md">Test harnesses</a><a href=".github/workflows/ci.yml">CI jobs</a><a href="PLAN.md#121-known-gaps">Open trace comparison</a></p>
       </section>
 
       <footer>Source walkthrough based on <code>fa4c31e</code>. <a href="#top">Back to top</a></footer>

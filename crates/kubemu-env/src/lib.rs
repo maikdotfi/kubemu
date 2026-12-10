@@ -1,4 +1,4 @@
-//! The determinism boundary (README §1.2, §3.1).
+//! The determinism boundary (PLAN.md §1.2, §3.1).
 //!
 //! Every source of nondeterminism is reached through [`Env`]. Code outside
 //! `kubemu-env-real` is linted (see `clippy.toml`) so it cannot touch the

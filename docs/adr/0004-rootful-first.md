@@ -5,7 +5,7 @@
 
 ## Context
 
-See README §4.1 and §11. M2 starts real pods: mount namespaces and overlay mounts for root filesystems (ADR 0005), network namespaces, veths and a bridge (ADR 0003), and PID, IPC and UTS namespaces. Each of these needs `CAP_SYS_ADMIN` or `CAP_NET_ADMIN` in the initial namespaces, or a user namespace that grants them.
+See PLAN.md §4.1 and §11. M2 starts real pods: mount namespaces and overlay mounts for root filesystems (ADR 0005), network namespaces, veths and a bridge (ADR 0003), and PID, IPC and UTS namespaces. Each of these needs `CAP_SYS_ADMIN` or `CAP_NET_ADMIN` in the initial namespaces, or a user namespace that grants them.
 
 Forces:
 - CI is the main user, and CI jobs run on throwaway VMs. People will run kubemu as root, and kubemu exists to make tests realistic, not to protect the host from the workloads.

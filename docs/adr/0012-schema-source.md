@@ -5,7 +5,7 @@
 
 ## Context
 
-See README §5 (T0 includes discovery and OpenAPI v2/v3), §1.4. Several parts of M1 need the same facts about each resource: its group, version, kind, plural name, short names, scope (namespaced or cluster-wide), verbs and schema.
+See PLAN.md §5 (T0 includes discovery and OpenAPI v2/v3), §1.4. Several parts of M1 need the same facts about each resource: its group, version, kind, plural name, short names, scope (namespaced or cluster-wide), verbs and schema.
 - **Discovery:** `/api`, `/apis`, the per-group-version lists, and the aggregated discovery v2 that kubectl 1.37 asks for first.
 - **OpenAPI:** `/openapi/v2` and `/openapi/v3`. kubectl uses these for `explain`, client-side validation and, in some code paths, the patch strategy.
 - **Strategic merge patch** (`kubemu-patch`): merge keys and strategies (`x-kubernetes-patch-merge-key`, `x-kubernetes-patch-strategy`, `x-kubernetes-list-type`).
@@ -36,6 +36,6 @@ Upstream publishes all of this as generated files in `kubernetes/kubernetes` und
 ## Consequences
 
 - One source of truth that matches the Go oracle's version, because both are pinned by ADR 0007.
-- Binary size grows by the compressed filtered specs. That size is tracked (README §4.4), with no hard target.
+- Binary size grows by the compressed filtered specs. That size is tracked (PLAN.md §4.4), with no hard target.
 - A minor version bump refreshes the vendored files in the same commit as the other pins.
 - `kubemu-patch` reads SMP metadata from the schema, not from a hand-kept table. The differential fuzz checks both sides use the same metadata.

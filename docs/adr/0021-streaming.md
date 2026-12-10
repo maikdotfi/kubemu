@@ -5,7 +5,7 @@
 
 ## Context
 
-See README §12.3 step 7 and step 10's exit criteria (`kubectl logs|exec|port-forward` in the smoke test). ADR 0011 already says streams live in the shell and every decision worth testing (routing, option parsing, which container and which log, error Statuses) lives in `kubemu-api`. ADR 0015 says log and exec streams are executor features outside the lifecycle commands, without saying how the shell reaches them. Open questions:
+See PLAN.md §12.3 step 7 and step 10's exit criteria (`kubectl logs|exec|port-forward` in the smoke test). ADR 0011 already says streams live in the shell and every decision worth testing (routing, option parsing, which container and which log, error Statuses) lives in `kubemu-api`. ADR 0015 says log and exec streams are executor features outside the lifecycle commands, without saying how the shell reaches them. Open questions:
 
 1. **How the shell reaches a pod's streams.** The `WorkloadExecutor` (ADR 0015) is synchronous, lives in the core and is owned by the controller `Manager` behind the API lock. Streams are long-lived, bidirectional byte pipes that must never hold that lock.
 2. **Which wire protocols.** kubectl 1.37 (client-go v0.37.3, read in `tools/remotecommand` and `tools/portforward`):

@@ -1,4 +1,4 @@
-//! The reference app's budgets (README §4.4), under
+//! The reference app's budgets (PLAN.md §4.4), under
 //! `kubemu up --executor real`, so as root:
 //!
 //! - `ref_install_ready_ms`: from spawning `helm install` of

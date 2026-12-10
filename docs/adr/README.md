@@ -1,6 +1,6 @@
 # Architecture decision records
 
-The decisions in README §14 are written here first. Copy `0000-template.md`, take the next number, and open a PR. Status moves Proposed → Accepted; superseded ADRs stay, with a pointer.
+The decisions in PLAN.md §14 are written here first. Copy `0000-template.md`, take the next number, and open a PR. Status moves Proposed → Accepted; superseded ADRs stay, with a pointer.
 
 | ADR | Topic | Status |
 |---|---|---|

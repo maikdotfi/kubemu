@@ -6,7 +6,7 @@
 
 ## Context
 
-M4 snapshots and forks clusters (README §4.3, §12). The use case is many BDD scenarios forked from one shared base (a cluster with the app installed), each run in isolation; a fork per scenario is what makes chaos runs cheap. `Api::fork_cluster` copies the parent's `ClusterNetwork`, so a fork has its parent's pod and Service CIDRs, pod IPs, `clusterIP`s and gateway. Under ADR 0003 every cluster's bridge, gateway address and Service addresses sit in the host's network namespace. Two bridges on one subnet break routing there, so a fork cannot run on the same host as its parent ([#35](https://github.com/maikdotfi/kubemu/issues/35)). It has to come before the fork work.
+M4 snapshots and forks clusters (PLAN.md §4.3, §12). The use case is many BDD scenarios forked from one shared base (a cluster with the app installed), each run in isolation; a fork per scenario is what makes chaos runs cheap. `Api::fork_cluster` copies the parent's `ClusterNetwork`, so a fork has its parent's pod and Service CIDRs, pod IPs, `clusterIP`s and gateway. Under ADR 0003 every cluster's bridge, gateway address and Service addresses sit in the host's network namespace. Two bridges on one subnet break routing there, so a fork cannot run on the same host as its parent ([#35](https://github.com/maikdotfi/kubemu/issues/35)). It has to come before the fork work.
 
 The addresses a fork carries go well beyond IPAM records:
 - Service `spec.clusterIP` is immutable and is copied into pods' `*_SERVICE_HOST` variables, EndpointSlices and the `kubernetes` Service's endpoints.

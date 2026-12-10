@@ -103,7 +103,7 @@ dir = "testing/informer-go"
 run = "go run . -kubemu ../../target/debug/kubemu"
 
 [tasks.bench]
-description = "Budget benchmarks (README §4.4), checked against testing/bench/baseline.json"
+description = "Budget benchmarks (PLAN.md §4.4), checked against testing/bench/baseline.json"
 run = [
   "cargo build -q --release -p kubemu-cli -p kubemu-bench",
   "target/release/kubemu-bench --kubemu target/release/kubemu",
@@ -118,14 +118,14 @@ run = [
 ]
 
 [tasks.bench-reference]
-description = "The reference app's budgets (README §4.4) under `kubemu up --executor real` (needs sudo and network; CI's reference-app job)"
+description = "The reference app's budgets (PLAN.md §4.4) under `kubemu up --executor real` (needs sudo and network; CI's reference-app job)"
 run = [
   "cargo build -q --release -p kubemu-cli -p kubemu-bench",
   'sudo -E HELM_CACHE_HOME=target/bench-ref/helm HELM_CONFIG_HOME=target/bench-ref/helm HELM_DATA_HOME=target/bench-ref/helm target/release/kubemu-bench --kubemu target/release/kubemu --reference testing/corpus/reference-app --helm "$(mise which helm)" --state-dir /tmp/kubemu-bench-ref',
 ]
 
 [tasks.bench-corpus]
-description = "The cert-manager and CloudNativePG corpus cases' budgets (README §4.4) under `kubemu up --executor real` (needs sudo and network; CI's cert-manager and cloudnative-pg jobs)"
+description = "The cert-manager and CloudNativePG corpus cases' budgets (PLAN.md §4.4) under `kubemu up --executor real` (needs sudo and network; CI's cert-manager and cloudnative-pg jobs)"
 run = [
   "cargo build -q --release -p kubemu-cli -p kubemu-bench",
   "mkdir -p target/bench-corpus && cd target/bench-corpus && curl -fsSLO https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v$(cat ../../testing/corpus/cloudnative-pg/VERSION)/cnpg-$(cat ../../testing/corpus/cloudnative-pg/VERSION).yaml && sha256sum -c ../../testing/corpus/cloudnative-pg/cnpg-*.yaml.sha256",

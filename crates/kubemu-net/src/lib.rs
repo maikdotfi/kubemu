@@ -1,4 +1,4 @@
-//! Cluster networking (README §6, ADR 0003).
+//! Cluster networking (PLAN.md §6, ADR 0003).
 //!
 //! The deterministic core of pod networking: IPAM, each cluster's pod and
 //! Service CIDRs ([`ClusterNetwork`]) and picking free addresses in them

@@ -5,7 +5,7 @@
 
 ## Context
 
-README §12.3 step 3. Both M3 operators (cert-manager v1.19.1, CloudNativePG 1.27.1) run controllers in pods with client-go's in-cluster config: HTTPS to `KUBERNETES_SERVICE_HOST:KUBERNETES_SERVICE_PORT`, the CA from the projected `kube-root-ca.crt`, the ServiceAccount token as a bearer token. Both hold leader-election Leases, ship Roles, ClusterRoles and bindings, and CloudNativePG creates PodDisruptionBudgets. Today (ADR 0011, ADR 0020, §12.1):
+PLAN.md §12.3 step 3. Both M3 operators (cert-manager v1.19.1, CloudNativePG 1.27.1) run controllers in pods with client-go's in-cluster config: HTTPS to `KUBERNETES_SERVICE_HOST:KUBERNETES_SERVICE_PORT`, the CA from the projected `kube-root-ca.crt`, the ServiceAccount token as a bearer token. Both hold leader-election Leases, ship Roles, ClusterRoles and bindings, and CloudNativePG creates PodDisruptionBudgets. Today (ADR 0011, ADR 0020, §12.1):
 
 - the API server speaks plain HTTP only; kubeconfigs say `http://`;
 - `kube-root-ca.crt` holds a placeholder CA whose key was discarded (`kubemu_api::token::ROOT_CA_CRT`);

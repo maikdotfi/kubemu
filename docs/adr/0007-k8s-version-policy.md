@@ -5,7 +5,7 @@
 
 ## Context
 
-See README §5, §10. Which minor version the API targets and how the Go oracle, kubectl (mise.toml) and kind are pinned to it.
+See PLAN.md §5, §10. Which minor version the API targets and how the Go oracle, kubectl (mise.toml) and kind are pinned to it.
 
 Facts as of 2026-11-27:
 - mise pins kubectl 1.37.3.

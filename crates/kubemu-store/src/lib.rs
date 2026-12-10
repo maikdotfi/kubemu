@@ -1,4 +1,4 @@
-//! Versioned in-memory object store (README §2.2, ADR 0002).
+//! Versioned in-memory object store (PLAN.md §2.2, ADR 0002).
 //!
 //! One [`Store`] holds every emulated cluster as a tenant; each tenant is a
 //! [`ClusterStore`] with its own resourceVersion sequence, like one etcd per

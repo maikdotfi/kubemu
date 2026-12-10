@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Files failures from a nightly job's log as GitHub issues (README §11):
+# Files failures from a nightly job's log as GitHub issues (PLAN.md §11):
 #   scripts/nightly-file-issues.sh dst|fuzz|informer|kind-diff LOG
 # One issue per failing seed, titled by kind, op and seed, with the replay
 # command. A seed that already has an issue gets a comment instead (and is

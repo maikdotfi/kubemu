@@ -1,285 +1,67 @@
-# kubemu: foundation plan
+# kubemu
 
-> **kubemu** (pronounced *kube emu*) is a single Rust binary that emulates enough of Kubernetes to deploy and test real workloads (app, database, ingress, operators) in one or many clusters, in CI or locally. It uses a fraction of the resources of kind/k3s, and seeded fault injection is a first-class feature.
+**Kubernetes for your tests, in one binary.** kubemu emulates the Kubernetes API server, controllers, scheduler and kubelet in a single Linux process, and runs your pods as real containers. Install your Helm chart or operator once, give every test its own copy of the cluster, break things on purpose with seeded faults, and get a JUnit report that says which faults hit which test.
 
-> **Status: M0–M5 are done; next is M6, the public alpha.** Real workloads (M2), operators such as cert-manager and CloudNativePG (M3), snapshots, forks and seeded fault injection (M4), and T3 (M5: RBAC, NetworkPolicy, dynamic provisioning, HPA and Gateway API) work and are checked in CI. RBAC passes upstream's `[sig-auth]` conformance tests and NetworkPolicy upstream's NetworkPolicy e2e tests, each minus a skip list ([`testing/conformance`](testing/conformance/README.md)). Multi-cluster comes after the alpha (M7). Turso for Postgres is postponed to the distant future ([ADR 0006](docs/adr/0006-turso-boundary.md), #51). Known gaps are [GitHub issues labelled `known-gap`](https://github.com/maikdotfi/kubemu/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-gap).
-
-**Kubernetes API supported today:** [`COMPAT.md`](COMPAT.md) lists every Kubernetes v1.37 resource, subresource, API feature, controller and pod feature, and whether kubemu supports it. §5 has the milestone tiers.
-
-**Using it:** [`docs/quickstart.md`](docs/quickstart.md) goes from nothing to `curl`ing a web app through an Ingress.
-On a MacBook, follow the [Podman Machine guide](docs/macos-podman.md) to build and run kubemu inside a Linux VM and connect to it from macOS.
-
-**Developing**
-```sh
-mise install            # Go (oracle), kubectl, helm, kind. Rust comes from rust-toolchain.toml via rustup.
-mise run ci             # fmt, clippy (incl. determinism lints), tests, k8s pins, core-deps, Go oracle, differential fuzz, kubectl smoke, 1000-seed DST sweep
-mise run sim -- --seed 42                 # replay a single seed
-mise run fuzz -- --op smp --seed 7 --cases 1   # replay one differential-fuzz case (merge|jsonpatch|smp)
-mise run smoke                            # kubectl + helm smoke test against `kubemu up`
-mise run image                            # image store tests incl. real pulls and rootful extraction (network, sudo)
-mise run reference-app                    # M2's reference chart under --executor real: helm install, ingress, uninstall (network, sudo)
-mise run bench-reference                  # its budgets: install to Ready, ten clusters (network, sudo)
-mise run openapi                          # re-vendor upstream OpenAPI at the kubectl pin (ADR 0012)
-mise run openapi-v2-pb                    # then: regenerate the served OpenAPI v2 as protobuf (ADR 0014)
-mise run wiretable                        # regenerate kubemu-proto's wire table from the Go types (ADR 0014)
-cargo run -p kubemu-cli -- help           # the kubemu binary
-cargo run -p kubemu-cli -- up --port 6443 --kubeconfig /tmp/kc   # serve one cluster; KUBECONFIG=/tmp/kc kubectl get ns
+```gherkin
+Scenario: The site survives a flaky ingress
+  Given the chart is installed in snapshot "base"
+  And the scenario runs on a fork of snapshot "base"
+  When this fault schedule is applied:
+    """yaml
+    apiVersion: kubemu.dev/v1alpha1
+    kind: FaultSchedule
+    seed: 1
+    generators:
+      - {fault: connection-reset, target: {host: site.test}, probability: 0.3}
+    """
+  Then a client that retries gets the home page 20 times
 ```
-Design decisions go in [`docs/adr/`](docs/adr/).
 
----
+## Why kubemu
 
-## 0. Vision, scope, non-goals
+- **It starts in a fraction of a second.** A cluster with its ingress serves in 0.15 s; kind with ingress-nginx takes 42 s on the same runner. Installing a Postgres-backed app and passing its checks takes 4.8 s in total, against kind's 64 s ([measurements](testing/bench/README.md)).
+- **It is small.** That app run peaks at 177 MiB of memory against kind's 1.2 GiB, so many clusters fit on one CI runner.
+- **Every test gets its own cluster.** Save a snapshot after your chart is installed, then fork it per test: the objects and volumes are copied in milliseconds, and the pods start again as after a node reboot. Tests cannot leak state into each other.
+- **Faults are data, chosen by a seed.** Reset or stall connections at the ingress and Services, fail DNS lookups, return API errors to your operator, drop watches, kill or pause pods. The same seed makes the same decisions for the same requests in every run, and every fault that fired is logged.
+- **Real clients work unchanged.** kubectl, Helm 4 and client-go talk to it as to any cluster. CI installs and checks cert-manager, CloudNativePG, ingress-nginx, Traefik and Argo CD on every change.
 
-**Goals**
-- Run real `kubectl apply` / `helm install` payloads against one or more emulated clusters, then run high-level tests (BDD or anything else) against them.
-- Use far fewer resources than kind/k3s. Many clusters per CI runner should be normal.
-- Make determinism and fault injection *possible everywhere*: fully deterministic for kubemu's own logic, seeded and replayable for faults hitting workloads.
-- Run real databases as ordinary workloads: Postgres from its image, SQLite as a file on a PVC (§7).
-- Snapshot and fork whole clusters, so every test scenario can start from a known state in milliseconds.
+## What it is not
 
-**Non-goals (explicit, written in the README)**
-- Linux only, period. No macOS or Windows host support. On a Mac you run it in a Linux VM.
-- No production use. It's not a distribution.
-- No etcd, no HA, no leader election, no separate control-plane processes.
-- Resource requests and limits are accepted and stored but **not enforced**. Scheduling ignores capacity.
-- No kubelet fidelity beyond what tests observe: probes, restarts, logs, exec, port-forward.
-- No full conformance. Conformance is a tracked metric, not a target.
+- **Linux only.** On a Mac, run it in a Linux VM ([guide](docs/macos-podman.md)).
+- **Real containers need root.** Without root, pods are only simulated: they report `Running`, but nothing runs.
+- **Not for production, and not all of Kubernetes.** One node per cluster; resource requests and limits are stored but not enforced; Services carry TCP only; `exec` and `attach` have no TTY. [`COMPAT.md`](COMPAT.md) lists every resource and feature, and the [`known-gap` issues](https://github.com/maikdotfi/kubemu/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-gap) what is missing.
+- **Alpha.** The current release is 0.1.0, and the CLI and fault schedule format can still change.
 
----
+## Get started
 
-## 1. Core principles (hard constraints)
-
-1. **One binary, one store.** Every cluster is a tenant in one in-process store. A "node" is a logical object plus, optionally, a forked worker process. It is never a separate control plane.
-2. **The determinism boundary is enforced by the compiler and linters, not by discipline.** All nondeterminism goes through an injected `Env`: clock, RNG, network, filesystem, process spawning, task scheduling. Code outside `kubemu-env-real` can't touch the real world.
-3. **Faults are data.** Every fault is a typed, serializable event in a seeded schedule. The same seed and inputs produce the same fault schedule.
-4. **Compatibility is proven against oracles.** Wherever possible we compare against real Kubernetes Go code or a real apiserver instead of guessing at semantics.
-5. **Efficiency is measured on every merge.** Resource budgets are CI gates. A run over budget fails the build.
-6. **Fidelity is opt-out, never silently degraded.** Wherever kubemu substitutes or emulates something (ignored limits, `--authorization allow-all`), it says so loudly in logs, events and test reports.
-
----
-
-## 2. Architecture
-
-### 2.1 Process model
-- **Zygote first.** At startup, before any async runtime or thread exists, the main binary forks a single-threaded zygote. Every later fork (node workers, pod init helpers) comes from the zygote, never from the multi-threaded main process.
-- **Main process.** Hosts the API server, store, controllers, scheduler, service proxy, DNS, and ingress.
-- **Pod processes.** Created through the `WorkloadExecutor` trait (see 4.1).
-- **Node workers are optional.** Start with nodes as purely logical objects. Add per-node worker processes only if fault isolation needs them (for example, "kill node" means killing a worker and its pods).
-
-### 2.2 Components
-| Component | Responsibility |
+| Guide | What you do |
 |---|---|
-| **Store** | Versioned in-memory object store per cluster: resourceVersion, watch fan-out, bookmarks, compaction, field/label indexes, finalizers, ownerReferences |
-| **API server** | HTTP/2 + TLS, discovery, OpenAPI, CRUD, list/watch, SMP, JSON merge patch, JSON patch, server-side apply, validation, defaulting, admission (built-in + webhooks), streaming (logs/exec/attach/port-forward) |
-| **Controllers** | Deployment, ReplicaSet, StatefulSet, DaemonSet, Job, CronJob, EndpointSlice, GC, Namespace lifecycle, ServiceAccount/token |
-| **Scheduler** | Trivial placement: node selectors, affinity/taints at a basic level, no capacity |
-| **Pod runtime** | Image fetch, rootfs assembly, namespaces, process lifecycle, probes, restart policy, logs |
-| **Network** | Pod IPs, Service VIPs, userspace service proxy, cluster DNS, NetworkPolicy |
-| **Ingress** | Built-in Ingress and Gateway API (HTTPRoute) controller and proxy |
-| **Fault engine** | Seeded fault schedules applied across API, network, process, clock and DNS |
-| **Snapshot engine** | Snapshot and fork of store state, databases and volumes |
-| **Control API** | kubemu's own API (CRDs plus CLI) for clusters, snapshots, faults and reports |
+| [Quickstart](docs/quickstart.md) | Install kubemu, start a cluster, deploy an app and `curl` it through an Ingress |
+| [Test your chart or operator with Gherkin](docs/testing-with-gherkin.md) | Write scenarios in plain language, run each on its own fork, add faults, get a JUnit report |
+| [Fault schedules](docs/faults.md) | Every fault, target and option, and what a seed reproduces |
+| [Run on a Mac](docs/macos-podman.md) | Build and run kubemu in a Podman Machine VM, use it from macOS |
 
----
+The short version:
 
-## 3. Determinism and fault injection
+```sh
+sudo kubemu up --ingress-port 8080 --kubeconfig /tmp/kubemu.kubeconfig
+export KUBECONFIG=/tmp/kubemu.kubeconfig     # in another terminal
+helm install myapp ./chart
+kubectl get pods
+```
 
-### 3.1 The `Env` abstraction
-Design: a **synchronous deterministic core plus a tokio shell**, modelled on Turso ([ADR 0001](docs/adr/0001-sim-executor.md)).
-- **Core** crates (store, patch, controllers, scheduler, faults, snapshot) are plain synchronous state machines. They have no async runtime, take time and randomness only through `Env` (`Clock`, `Rng`), and return actions for a driver to carry out.
-- **Shell** crates (API server HTTP layer, proxies, DNS, pod runtime, images, data) run on **tokio**. They stay thin: parse, call the core, carry out its actions.
-- Narrow effect traits (files, ...) are added to `Env` only when a core crate needs them. There is no `Tasks`/executor trait.
-- **Sim mode** is the DST harness driving the core directly: a seeded loop picks which actor steps next, which faults fire and how far virtual time moves. No simulated runtime is needed.
-- **Enforcement:**
-  - `clippy.toml` `disallowed-methods`/`disallowed-types` bans `Instant::now`, `SystemTime::now`, `std::thread::spawn`, `std::net::*`, `std::fs::*`, `std::process::Command` and `HashMap` with random state outside `kubemu-env-real`. When tokio arrives, creating sockets, files and processes through tokio is banned the same way.
-  - Core crates must not depend on tokio or any async runtime (checked in CI).
-  - Use deterministic hashers and ordered collections where iteration order leaks into behaviour.
-  - CI runs a **determinism check**: the same seed run twice must produce byte-identical event traces.
+## Working on kubemu
 
-### 3.2 The determinism ladder for workloads
-| Level | What | When |
-|---|---|---|
-| **L0** | kubemu control plane fully deterministic under sim (fake pods) | From M0 |
-| **L1** | Seeded **fault schedule** against real workloads: pod/node kill and pause, refused, reset and stalled connections, latency, DNS failure, watch delay/drop/410, API errors (409/429/500/timeouts) | M4 |
-| **L2** | Controlled inputs for workloads: seeded `getrandom` and `/dev/urandom`, virtual time where feasible (LD_PRELOAD/ptrace experiments; vDSO is the known obstacle), deterministic DNS and connection ordering through the proxy | Research track |
-| **L3** | Fully deterministic execution (thread interleavings), Hermit-style | Kept *possible* via `WorkloadExecutor`; not planned |
+The design plan, milestones and principles are in [`PLAN.md`](PLAN.md), the decisions behind them in [`docs/adr/`](docs/adr/), and the test layers in [`testing/README.md`](testing/README.md).
 
-### 3.3 Fault model
-- `FaultSchedule` is an object of kubemu's control API, one per cluster (ADR 0034; a CRD view later): a seed, a set of fault generators (with probabilities, targets and time windows) and explicit scripted faults. Each decision is seeded per injection point, target and count, so the n-th request to a target gets the same fault in every run.
-- Every injected fault is logged with its point, target, count, time and source (`kubemu faults log`, `<state-dir>/clusters/<cluster>/faults.jsonl`) and attached to the test report.
-- **Replay:** `kubemu replay --schedule S --log faults.jsonl` applies the schedule and reports the first decision that differs from the log; `kubemu faults diff` compares two runs' logs. Fault decisions are reproducible; real workloads' execution is not (ADR 0034).
-- **Injection points:**
-  - API server middleware
-  - service proxy and ingress proxy (network faults happen here, in userspace, so no eBPF is needed)
-  - DNS server
-  - pod runtime (kill and pause, per pod or the whole node)
-  - store (watch disconnects, resourceVersion-too-old)
+```sh
+mise install                      # Go, kubectl, helm, kind; Rust comes from rust-toolchain.toml
+mise run test-fast                # workspace tests, without the slow simulator ones
+mise run test                     # every workspace test
+mise run sim -- --seed 42         # replay one deterministic simulation seed
+mise run smoke                    # kubectl and Helm against `kubemu up`
+mise run reference-app            # the reference chart with real containers (network, sudo)
+cargo run -p kubemu-cli -- help   # the kubemu binary
+```
 
----
-
-## 4. Resource efficiency
-
-### 4.1 Workload runtime
-- **`WorkloadExecutor` trait** with three implementations:
-  - `YoukiExecutor`: the default, using real OCI containers via youki's `libcontainer` with user/mount/pid/net/ipc/uts namespaces.
-  - `SimExecutor`: fake pods inside DST.
-  - Experimental executors later (ptrace/seccomp-controlled, WASM).
-- Use seccomp-unotify for targeted syscall interception, with fault hooks and L2 experiments built on top.
-- **Privileges:** kubemu runs as root to start real pods; protecting the host from workloads is not a goal ([ADR 0004](docs/adr/0004-rootful-first.md)). No rootless mode is planned.
-- No cgroup limits by default. Use one cgroup per cluster only for accounting and cleanup.
-
-### 4.2 Images: where the CoW/DAX ideas pay off
-- A **content-addressed layer store** shared across all clusters, all runs and all pods on the host.
-- Convert layers to **EROFS** (composefs-style) so identical files share page cache across every pod. Use an overlay upper dir per container for writes.
-- **Fast cold pulls** without lazy pulling: layers download in parallel and extract while they download, images can be pre-seeded before pods need them, and CI caches the image store's blobs ([#64](https://github.com/maikdotfi/kubemu/issues/64)). Lazy pulling (nydus/stargz-style) was dropped: public images carry no index to pull lazily from, and it would move registry failures inside running containers (#64 has the reasoning).
-- A pull-through registry cache on the CI server, plus pre-seeded images for the corpus.
-
-### 4.3 Snapshot and fork
-- **Store snapshot:** a copy-on-write persistent data structure, so a fork is O(1) and diverging is cheap.
-- **Volume snapshot:** reflink or overlay layers.
-- **Live processes are not checkpointed.** A forked cluster restarts pods from their specs. CRIU is an explicit non-goal for now.
-- Snapshots can be exported to object storage (S3-compatible) for warm CI starts. This is the later home for SlateDB and the NBD-over-S3 ideas.
-
-### 4.4 Resource budgets (initial targets, validated in M1 and gated in CI after)
-| Metric | Initial target |
-|---|---|
-| Idle empty cluster, control-plane RSS | < 20 MB |
-| Empty cluster ready | < 100 ms |
-| Fork from snapshot | < 50 ms for a reference-app-sized snapshot (two pods, 10k objects); 100 pods < 2 s (#49) |
-| `helm install` reference app (app + Postgres + ingress) to Ready, warm image cache | < 10 s (raised from 3 s at M2, most of it Postgres's `initdb`) |
-| 10 clusters with the reference app on a 4 vCPU / 8 GB runner | Stable, no OOM |
-| cert-manager: `helm install` to its webhook answering, then a Certificate issued, warm image cache | < 30 s, then < 5 s (set at M3's exit, about 3× the measurement) |
-| CloudNativePG: operator rolled out, then a three-instance `Cluster` healthy, warm image cache | < 20 s, then < 120 s (likewise) |
-| Binary size | Tracked, no hard target |
-
-Every push to main measures these budgets, and a run over budget fails the build.
-
----
-
-## 5. Kubernetes API scope (compatibility tiers)
-
-| Tier | Contents | Milestone |
-|---|---|---|
-| **T0** | Discovery, OpenAPI v2/v3, Namespace, Pod, Service, Endpoints/EndpointSlice, ConfigMap, Secret, Event, ServiceAccount, Node (logical), list/watch with full resourceVersion semantics, SMP, JSON/merge patch, finalizers, ownerRefs + GC | M1 |
-| **T1** | Deployment, ReplicaSet, StatefulSet, DaemonSet, Job, CronJob, Ingress + IngressClass, PVC (dir-backed), logs/exec/port-forward, probes, init containers | M2 |
-| **T2** | CRDs (structural schemas, validation, defaulting, status subresource), server-side apply with managed fields, admission webhooks (validating and mutating), Leases, PodDisruptionBudget; RBAC objects stored but not enforced (operator charts ship them) | M3 |
-| **T3** | RBAC (Roles, ClusterRoles, Bindings, real authz on requests), NetworkPolicy, dynamic provisioning kept to what charts observe, HPA (no metrics), Gateway API (built-in HTTPRoutes) | M5 |
-
-T0–T3 are done; [`COMPAT.md`](COMPAT.md) lists what they cover feature by feature. T2 also serves `APIService`s as stored objects with an `Available` condition, not aggregated ([ADR 0030](docs/adr/0030-apiservices-stored-not-aggregated.md)); conversion webhooks are not in it. T3 is decided in ADRs 0036, 0037, 0039, 0040 and 0018's M5 amendment. What each tier leaves out is in the `known-gap` issues (§12.1).
-
-Unsupported resources return clear errors and appear in a compatibility report. They never fail silently.
-
----
-
-## 6. Networking, Services, DNS, Ingress
-- **Pod networking:** one netns per pod with a veth to a per-cluster bridge, and kubemu doing IPAM. The loopback-IP plus seccomp mode stays as an experimental, lighter executor option, decided in an ADR.
-- **Services:** a userspace proxy owned by kubemu covering ClusterIP, NodePort and headless Services, so all traffic crosses a fault-injectable hop. No kube-proxy or iptables complexity, with nftables as an optional fast path.
-- **DNS:** built-in (hickory-dns) for `*.svc.cluster.local`, pod DNS and upstream forwarding. DNS faults are injectable.
-- **Ingress:** built in (Pingora or hyper). Supports host/path routing and TLS from Secrets, and exposes the cluster ingress on a host port per cluster for tests. If users deploy their own ingress controller (ingress-nginx and the like), it runs as a normal workload and the built-in one stands aside per IngressClass.
-- **Multi-cluster (M7, after the public alpha):** each cluster gets its own CIDRs and DNS domain. Optional cross-cluster routing allows testing failover and mesh scenarios. Clusters can be partitioned from each other by faults.
-
----
-
-## 7. Data
-- **Postgres** runs from its real image as a normal workload (the reference app, CloudNativePG). Its data lives on a PVC, which snapshots and forks copy (ADR 0033), and its traffic crosses the fault-injectable Service proxy.
-- **SQLite** needs no support from kubemu: the app links its own SQLite and keeps the file on a PVC.
-- **Turso for Postgres is postponed to the distant future.** The plan was to let users swap their Postgres for Turso's in-process Postgres frontend with one pod annotation, at a fraction of the cost. A spike at Turso `51568be` showed the reference app's PostgREST does not start on it; [ADR 0006](docs/adr/0006-turso-boundary.md) (Deferred) keeps the design and #51 the compatibility findings, to rerun against a newer Turso.
-
----
-
-## 8. Storage
-- **M2:** PVCs bound to per-cluster directories (reflink-friendly filesystem recommended). Supports access modes in metadata only.
-- **Dynamic provisioning (M5):** the PVC behaviour charts and operators observe, not upstream's volume machinery (ADR 0018's amendment): generic ephemeral volumes get a claim owned by their pod, a grown request resizes the provisioned volume at once, and claims with a `dataSource` stay `Pending` with a `ProvisioningFailed` event. Every claim still binds at once (`WaitForFirstConsumer` ignored); no CSI kinds.
-- **Later:** volume snapshots, then the object-storage-backed block/volume track (SlateDB or NBD over S3) for warm state across runs.
-
----
-
-## 9. User-facing surface
-- **CLI:**
-  - `kubemu up` (clusters from a config file)
-  - `kubemu down`
-  - `kubemu snapshot save|fork|delete` and `kubemu down --cluster` (forks of the running `kubemu up`, ADR 0033); `export|import` later
-  - `kubemu kubeconfig`
-  - `kubemu faults apply|get|clear|log|diff` (ADR 0034)
-  - `kubemu replay`
-  - `kubemu report [--junit FILE] [--map CASE=CLUSTER] [--reset]`: every cluster the running `kubemu up` served, forks already down included, joined with the test runner's JUnit by cluster name (ADR 0035)
-- **Config file** (`kubemu.yaml`): clusters, images to pre-seed, substitutions, fault defaults, seed.
-- **Language-agnostic test integration:** everything is Kubernetes-style API objects (CRDs) plus a kubeconfig, so any test framework works. Ship thin helpers:
-  - a Rust crate: `helpers/kubemu-helper` (start or attach to `kubemu up`, fork, faults, fault log, down)
-  - a Go package: `helpers/kubemuhelper`, its own module, used from main until it is tagged (ADR 0035)
-  - a GitHub Action
-  - an example BDD suite (cucumber-style): `testing/bdd`, godog over plain Gherkin (ADR 0035)
-- **Test report:** JSON plus JUnit plus a human summary. Includes the seed, injected faults, compatibility warnings (substitutions, unsupported fields) and resource usage. `kubemu report` (ADR 0035) gives each test case its cluster's schedule, faults, kubemu's warning Events, peak pods and the process's RSS. Compatibility by observable workflow (issue #8), `testing/compat`: a versioned scenario list with a verdict per scenario and the validation gaps of the kinds it uses, as JSON and a short text view.
-- **Observability:** structured logs and an event trace (the basis for replay and determinism checks).
-
----
-
-## 10. Testing strategy
-
-| Layer | What | Runs |
-|---|---|---|
-| **Unit + property tests** | proptest on store, patch and controller logic | Every PR |
-| **DST simulation** | Whole multi-cluster scenarios with `SimExecutor`: random API clients, controllers, faults. Invariants are checked continuously: no lost watch events, resourceVersion monotonic, GC eventually consistent, desired replicas reached, no orphaned pods | PR: N seeds (minutes); nightly: large seed sweeps; failing seeds saved to a regression corpus |
-| **Determinism check** | Same seed twice gives identical trace hashes | Every PR |
-| **Differential fuzzing vs Go oracle** | Go harness (`testing/oracle-go`) wrapping `apimachinery` SMP, `structured-merge-diff` SSA, validation and defaulting. Random objects and patches fed to both, outputs diffed | PR: short run; nightly: long run |
-| **Trace differential** | kubectl sequences (ConfigMap reapply, Service IP retention, Deployment rollout and rollback, a watch replay) run against kind and kubemu, observations compared after normalization (`scripts/kind-diff.sh`) | Nightly |
-| **client-go informer harness** | client-go informers on default settings against `kubemu up` while writers churn objects and seeded faults cut, delay and fail list and watch requests; caches must converge. The seed picks the faults, but not their order, so a failing run may not repeat | Every PR (20 s); nightly (30 min) |
-| **Conformance** | Upstream e2e conformance with a maintained skip list. Current pass rate published in [`COMPAT.md`](COMPAT.md#conformance-and-coverage) | Every PR |
-| **Corpus (golden)** | kubectl examples, top Helm charts, operators (cert-manager, CloudNativePG and others). Install, wait for Ready, assert via ingress/DB, uninstall cleanly | Every PR |
-| **Fault-injection self-tests** | The reference app under a fault schedule on two forks: faults fire at every point, both runs' fault logs agree, `kubemu replay` finds no divergence; the BDD suite's chaos scenarios | Every PR |
-| **Benchmarks** | Resource and latency budgets from 4.4 | Every merge (gating) |
-
-Every failure found anywhere (DST, fuzzing, corpus) becomes a permanent regression fixture.
-
----
-
-## 11. CI and nightly infrastructure
-
-- **Forge and runners:** GitHub Actions on GitHub-hosted runners ([ADR 0008](docs/adr/0008-ci-forge.md)). Jobs that need root, namespaces, mounts or network setup run with `sudo` on the runner; each runner is a throwaway VM, so a job starts from fresh state.
-- **Reproducible toolchain:** `mise` and `rust-toolchain.toml` pin the Rust toolchain, the Go oracle toolchain, kind (for the trace differential), Helm and kubectl.
-- **Pipelines:**
-  - **Every push to main:** fmt, clippy (including the determinism lints), unit/property tests, a 1,000-seed DST sweep with the determinism check, a short differential fuzz, the informer harness, conformance, corpus, fault-injection self-tests, the BDD suite and benchmarks (gating).
-  - **Nightly:** long DST sweeps, long fuzzing, the trace differential against kind and a 30-minute informer run. Failing seeds and trace mismatches are filed as issues with replay commands.
-- **Compatibility numbers:** [`COMPAT.md`](COMPAT.md#conformance-and-coverage) holds the current conformance pass rate and corpus coverage, updated in the commit that changes them. Git keeps their history; no dashboard, recorded history or bot commits.
-
----
-
-## 12. Milestones
-
-M0 (skeleton), M1 (API core, T0), M2 (real workloads, T1), M3 (operators, T2; ADRs 0025–0031), M4 (snapshots, forks and seeded fault schedules with replay and test reports, L1; ADRs 0032–0035) and M5 (T3: RBAC, NetworkPolicy, dynamic provisioning, HPA and Gateway API; ADRs 0036–0041) are done. M5's exit criteria are met: `[sig-auth]` conformance minus `certificates.k8s.io` (`mise run conformance-auth`), and upstream's NetworkPolicy e2e tests, 44 of 51 with 7 skipped for UDP and SCTP Service ports (`mise run conformance-netpol`).
-
-| Milestone | Scope | Exit criteria |
-|---|---|---|
-| **M6: Public alpha** | The initial release: docs, GitHub Action, helpers, published compatibility table ([`COMPAT.md`](COMPAT.md)) | External users run it in CI |
-| **M7: Multi-cluster** | Cross-cluster networking, per-cluster CIDRs and DNS domains, partitions between clusters as faults (§6) | Multi-cluster failover example |
-| **Research tracks** | L2 workload determinism, object-storage-backed snapshots and volumes | Spikes with ADRs |
-| **Distant future: Turso** | Turso's Postgres in place of the real image, opted into per pod ([ADR 0006](docs/adr/0006-turso-boundary.md), Deferred) | Reference app on Turso; blocked upstream (#51) |
-
-### 12.1 Known gaps and open items
-
-Deliberate deferrals and emulation gaps are tracked as GitHub issues labelled [`known-gap`](https://github.com/maikdotfi/kubemu/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-gap), one per area (API server, admission webhooks, validation, CRDs, controllers, kubelet, images, networking, streaming, ingress, testing and CI). When a step leaves something out, add it to its area's issue rather than here.
-
-## 13. Risks and mitigations
-
-| Risk | Mitigation |
-|---|---|
-| Long tail of API semantics (SSA, watch edge cases) | Oracle-driven fuzzing and trace differential from M0; explicit tiers; compatibility report |
-| Determinism erosion over time | Lints + determinism check on every PR; any nondeterminism counts as a bug |
-| youki/libcontainer API churn | Pin versions; keep the executor trait thin |
-| Runtime privilege and security on CI host | Rootful jobs run on throwaway GitHub-hosted runners only |
-| Scope creep toward "real Kubernetes" | Non-goals list in the README; every new resource needs a corpus case justifying it |
-| Resource budgets drifting | Gating benchmarks per merge |
-
----
-
-## 14. Open ADRs
-ADRs live in [`docs/adr/`](docs/adr/); the accepted ones there cover M0–M5 and the license and name (ADR 0009: Apache-2.0, as Kubernetes; kubemu). None is open. New decisions are written there first and need sign-off before their milestone starts.
-
----
-
-## 15. Definition of success for v1
-- A typical app (web + Postgres + ingress + one operator) goes from `helm install` to passing BDD tests in seconds, on a small runner, alongside other clusters.
-- A failing DST or fuzz seed replays exactly, and a chaos run's fault decisions replay from its schedule.
-- Conformance pass rate and corpus coverage are published in [`COMPAT.md`](COMPAT.md#conformance-and-coverage).
-- Resource budgets hold on every merge.
+kubemu is licensed under [Apache-2.0](LICENSE).

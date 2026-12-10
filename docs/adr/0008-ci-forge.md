@@ -5,7 +5,7 @@
 
 ## Context
 
-See README §11. GitHub self-hosted runners vs Forgejo. The scaffold starts on GitHub-hosted runners for lint and unit tests.
+See PLAN.md §11. GitHub self-hosted runners vs Forgejo. The scaffold starts on GitHub-hosted runners for lint and unit tests.
 
 ## Options
 
@@ -21,7 +21,7 @@ See README §11. GitHub self-hosted runners vs Forgejo. The scaffold starts on G
   - jobs need root, namespaces or mounts (M2 youki executor, pod networking);
   - jobs need long nightly runs;
   - the hosted quota or runtime becomes a constraint.
-- Self-hosted jobs follow README §11: a throwaway nspawn container or microVM per job, and no secrets inside the sandbox.
+- Self-hosted jobs follow PLAN.md §11: a throwaway nspawn container or microVM per job, and no secrets inside the sandbox.
 
 ## Consequences
 

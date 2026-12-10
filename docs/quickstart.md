@@ -79,6 +79,11 @@ curl -H 'Host: web.test' http://127.0.0.1:8080/
 
 Press Ctrl-C in the `kubemu up` terminal. It removes its containers, network and cgroups; anything a killed `kubemu` left behind is removed by the next `kubemu up`.
 
+## Next
+
+- [Test your chart or operator with Gherkin](testing-with-gherkin.md): a fork of the cluster per scenario, faults, and a JUnit report.
+- [Fault schedules](faults.md): every fault kubemu can inject.
+
 ## Known limits
 
 - Server-side apply works for built-in kinds; apply bodies in CBOR get 415.

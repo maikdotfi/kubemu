@@ -1,6 +1,6 @@
 # conformance
 
-Upstream e2e conformance runs with a maintained skip list. The pass rate is tracked, not targeted. See README §10. [`COMPAT.md`](../../COMPAT.md#conformance-and-coverage) has the current numbers; the tables below are dated milestones.
+Upstream e2e conformance runs with a maintained skip list. The pass rate is tracked, not targeted. See PLAN.md §10. [`COMPAT.md`](../../COMPAT.md#conformance-and-coverage) has the current numbers; the tables below are dated milestones.
 
 ## [sig-auth] (M5's exit criterion, ADR 0036)
 

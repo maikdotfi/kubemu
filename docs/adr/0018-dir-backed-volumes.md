@@ -6,7 +6,7 @@
 
 ## Context
 
-See README §8 and §12.3 step 9: at M2, PersistentVolumeClaims bind to per-cluster directories, with access modes in metadata only; StorageClass/PV dynamic provisioning proper is M5+. Charts in the corpus (Postgres in the reference chart, §12.4) create PVCs, usually through a StatefulSet's `volumeClaimTemplates`, and wait for them to be `Bound`; `kubectl get pvc` shows the claim's volume, capacity, access modes and storage class; operators and `kubectl describe` follow `spec.volumeName` to the PV. Some charts set `storageClassName` (often to `standard` or `""`), most leave it unset and rely on a default class.
+See PLAN.md §8 and §12.3 step 9: at M2, PersistentVolumeClaims bind to per-cluster directories, with access modes in metadata only; StorageClass/PV dynamic provisioning proper is M5+. Charts in the corpus (Postgres in the reference chart, §12.4) create PVCs, usually through a StatefulSet's `volumeClaimTemplates`, and wait for them to be `Bound`; `kubectl get pvc` shows the claim's volume, capacity, access modes and storage class; operators and `kubectl describe` follow `spec.volumeName` to the PV. Some charts set `storageClassName` (often to `standard` or `""`), most leave it unset and rely on a default class.
 
 What is not decided:
 - whether PersistentVolume and StorageClass objects exist at all, and which component creates them;
@@ -50,7 +50,7 @@ Constraints: ADR 0001 (synchronous core, no fs), ADR 0012 (served kinds come fro
 
 ## M5 amendment (2026-12-07)
 
-M5 (README §8, §12) asks for "StorageClass/PV dynamic provisioning". kubemu emulates the behaviour of PVCs that charts, operators and tests observe; it does not reimplement upstream's volume subsystem. The gaps that make a chart or operator fail or hang today are closed, and nothing else:
+M5 (PLAN.md §8, §12) asks for "StorageClass/PV dynamic provisioning". kubemu emulates the behaviour of PVCs that charts, operators and tests observe; it does not reimplement upstream's volume subsystem. The gaps that make a chart or operator fail or hang today are closed, and nothing else:
 
 - **Generic ephemeral volumes.** For each `volumes[].ephemeral` of a pod, the volume controller creates the claim `<pod>-<volume>` from `volumeClaimTemplate` (its labels, annotations and spec), owned by the pod (`controller: true`, `blockOwnerDeletion: true`), so the garbage collector deletes it with the pod. From then on the scheduler, the kubelet and protection treat the volume as a `persistentVolumeClaim` volume of that claim. A claim of that name not owned by the pod is never used: the pod stays `Unschedulable` with upstream's message (`PVC <ns>/<name> was not created for pod <ns>/<pod> (pod is not owner)`). Before this, such pods failed with `CreateContainerConfigError`.
 - **Resize.** When a bound claim's `resources.requests.storage` grows past the capacity of its volume and the volume was provisioned by `kubemu.dev/dir`, the volume controller raises the volume's `spec.capacity` to the request; the claim's `status.capacity` follows in the next write as it already does. Directories have no size, so nothing else changes. Upstream's `allowVolumeExpansion` admission check, the `Resizing` conditions and node expansion are not ported: a resize kind would refuse succeeds on kubemu. Statically provisioned volumes are not resized (no resizer for them, as upstream).

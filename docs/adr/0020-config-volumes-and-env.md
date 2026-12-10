@@ -6,7 +6,7 @@
 
 ## Context
 
-See README §12.3 step 5, follow-up (a), and §12.2. The real executor (ADR 0017) rejects with `CreateContainerConfigError` every pod that uses `secret`, `configMap`, `projected` or `downwardAPI` volumes, `env[].valueFrom` or `envFrom`. Step 10's exit chart (app, Postgres, ingress) and most real charts use them, and almost every pod on a real cluster gets the `kube-api-access-*` projected volume (ServiceAccount token, `kube-root-ca.crt`, namespace) from admission.
+See PLAN.md §12.3 step 5, follow-up (a), and §12.2. The real executor (ADR 0017) rejects with `CreateContainerConfigError` every pod that uses `secret`, `configMap`, `projected` or `downwardAPI` volumes, `env[].valueFrom` or `envFrom`. Step 10's exit chart (app, Postgres, ingress) and most real charts use them, and almost every pod on a real cluster gets the `kube-api-access-*` projected volume (ServiceAccount token, `kube-root-ca.crt`, namespace) from admission.
 
 Users observe upstream's behaviour (v1.37.3):
 - **Env:** `envFrom` first (keys prefixed, invalid names skipped), then `env` in order; `$(VAR)` expanded from earlier entries of the container's own env only (not the image's); `valueFrom` values are not expanded; `optional` refs; `CreateContainerConfigError` with messages such as `configmap "x" not found` and `couldn't find key k in ConfigMap ns/x`; `command`/`args` expanded with the same env.
@@ -60,5 +60,5 @@ Constraints: ADR 0001 (resolution is a decision, so it runs in the core under DS
 - The executor stays free of API access and of Kubernetes semantics beyond "write these files atomically". The trait gains one command and one parameter; every executor (sim, real, test doubles) changes once.
 - Updates reach files on the next kubelet round, not after upstream's sync period plus cache TTL (up to a minute or more). Tests that rely on the delay will see the change sooner; that is a deliberate deviation in kubemu's favour.
 - Every new pod gets a `kube-api-access-*` volume with a random suffix, so existing DST seeds change outcome (the random draws shift); saved regression seeds are re-checked and kept if their invariant still holds.
-- The token and CA are honest placeholders: right shape, no security. Workloads that authenticate to the API server in-cluster still fail until TLS and authentication (README §12.2), which is now the documented next gap.
+- The token and CA are honest placeholders: right shape, no security. Workloads that authenticate to the API server in-cluster still fail until TLS and authentication (PLAN.md §12.2), which is now the documented next gap.
 - Not done: `clusterTrustBundle` projections, `subPathExpr`, Service env vars (`enableServiceLinks`, `<SVC>_SERVICE_HOST`), Secret-type checks beyond what validation already does, `immutable` Secrets and ConfigMaps skipping update checks (they simply never change).

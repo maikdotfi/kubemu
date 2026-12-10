@@ -5,7 +5,7 @@
 
 ## Context
 
-M5 (README §12) is T3. RBAC (ADR 0036), NetworkPolicy (ADR 0037), the minimal PVC scope (ADR 0018's M5 amendment) and HPA (ADR 0039) are done. README §5 lists the last item as "Gateway API (maybe through a dependency, or not at all; needs its own ADR)". kubemu is an emulator for BDD-style suites, not a real Kubernetes, so the aim is that charts and suites that use Gateway API work and see what they would see on kind, not a full conformant implementation.
+M5 (PLAN.md §12) is T3. RBAC (ADR 0036), NetworkPolicy (ADR 0037), the minimal PVC scope (ADR 0018's M5 amendment) and HPA (ADR 0039) are done. PLAN.md §5 lists the last item as "Gateway API (maybe through a dependency, or not at all; needs its own ADR)". kubemu is an emulator for BDD-style suites, not a real Kubernetes, so the aim is that charts and suites that use Gateway API work and see what they would see on kind, not a full conformant implementation.
 
 Gateway API is not built into Kubernetes. It is a set of CRDs (latest release v1.7.0, October 2026) that users install, plus a controller from some implementation (Envoy Gateway, NGINX Gateway Fabric, Istio, Cilium, ...). A suite written against kind usually does three things: `kubectl apply --server-side -f standard-install.yaml`, `helm install` an implementation, and then create a GatewayClass, a Gateway and HTTPRoutes. Increasingly, charts ship an HTTPRoute behind a value (`httpRoute.enabled`) next to or instead of their Ingress.
 
@@ -60,4 +60,4 @@ A3 with B1. Recommended because it gives BDD suites Gateway API in both executor
 - Admission policies are stored but not enforced: a suite that relies on a `ValidatingAdmissionPolicy` rejecting a request sees it accepted. This is listed in the API server known gaps (#36).
 - A real implementation can run next to or instead of the built-in one. Its CRDs install, kubemu leaves its objects alone, and it serves traffic inside the cluster. Until `LoadBalancer` Services get an address (a separate follow-up ADR), its Gateways show no address and it is reached through port-forward or from pods.
 - The ingress core grows from Ingress-only routing to two route sources in one table, so the existing ingress invariants and tests must keep passing unchanged.
-- With this, every T3 item in README §5 has an ADR. M5 is done once this lands.
+- With this, every T3 item in PLAN.md §5 has an ADR. M5 is done once this lands.

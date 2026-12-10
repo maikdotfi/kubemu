@@ -5,7 +5,7 @@
 
 ## Context
 
-M5 (README §12) is T3. RBAC (ADR 0036), NetworkPolicy (ADR 0037) and the minimal PVC scope (ADR 0018's M5 amendment) are done; README §5 lists "HPA (no-op or fake metrics)" next. (0038, a dynamic provisioning proposal, was withdrawn; its number is not reused.)
+M5 (PLAN.md §12) is T3. RBAC (ADR 0036), NetworkPolicy (ADR 0037) and the minimal PVC scope (ADR 0018's M5 amendment) are done; PLAN.md §5 lists "HPA (no-op or fake metrics)" next. (0038, a dynamic provisioning proposal, was withdrawn; its number is not reused.)
 
 Today `autoscaling` is not served at all: `/apis/autoscaling/v1/.../horizontalpodautoscalers` is a 404 and only the `autoscaling/v1` `Scale` view of the scale subresource exists. Many charts ship an HPA behind a value (`autoscaling.enabled`, `hpa.enabled`), and `helm create`'s template hard-codes `autoscaling/v2` while Bitnami's common chart picks it from `.Capabilities.APIVersions`. With it on, `helm install` fails with "no matches for kind HorizontalPodAutoscaler". kubemu is an emulator for BDD-style suites, not a real Kubernetes: the aim is that such charts install and that what a suite can observe of an HPA behaves as on kind, without metrics machinery.
 

@@ -5,11 +5,11 @@
 
 ## Context
 
-See README §4.3, §2.2. Forking a cluster must be O(1), so the store needs a persistent (copy-on-write) map. The scaffold uses BTreeMap plus a bounded event log as a placeholder.
+See PLAN.md §4.3, §2.2. Forking a cluster must be O(1), so the store needs a persistent (copy-on-write) map. The scaffold uses BTreeMap plus a bounded event log as a placeholder.
 
 Forces:
 - Deterministic, ordered iteration (AGENTS.md: `BTreeMap` where order leaks). List results come back in key order.
-- Budgets (README §4.4): fork < 50 ms, idle cluster < 20 MB RSS.
+- Budgets (PLAN.md §4.4): fork < 50 ms, idle cluster < 20 MB RSS.
 - Watch semantics: resume from a resourceVersion, `410 Gone` after compaction, bookmarks, fan-out to many watchers (informers in every controller and operator).
 - Lists filter by resource, namespace, labels and fields. A label or field index is just another ordered map.
 

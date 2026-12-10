@@ -5,7 +5,7 @@
 
 ## Context
 
-README §12.2 step 5, the last step of M3: a `testing/corpus/cloudnative-pg` case and CI job in which the CloudNativePG 1.27.1 operator installs, a three-instance `Cluster` becomes ready, `psql` through its `-rw` Service writes a row that a replica reads, a switchover and a deleted primary pod recover, and deleting the Cluster leaves nothing.
+PLAN.md §12.2 step 5, the last step of M3: a `testing/corpus/cloudnative-pg` case and CI job in which the CloudNativePG 1.27.1 operator installs, a three-instance `Cluster` becomes ready, `psql` through its `-rw` Service writes a row that a replica reads, a switchover and a deleted primary pod recover, and deleting the Cluster leaves nothing.
 
 This ADR is drafted from a first run of the published release manifest (`cnpg-1.27.1.yaml`, server-side applied) against `kubemu up --executor real` at `7a0a9b6`, with no kubemu changes. Each blocker was worked around in the run, outside kubemu or with a throwaway patch that was not kept, so that the run could reach the next one.
 
@@ -51,7 +51,7 @@ Constraints: decisions worth testing stay in the core and under DST (ADR 0001); 
 
 ## Decision
 
-**A1, B1, C1, D1, E1, F1.** Then M3's exit, as README §12.2 says: the README status, §5 and §12 brought up to date, and the cert-manager and CloudNativePG cases' budgets measured in `testing/bench`.
+**A1, B1, C1, D1, E1, F1.** Then M3's exit, as PLAN.md §12.2 says: the README status, §5 and §12 brought up to date, and the cert-manager and CloudNativePG cases' budgets measured in `testing/bench`.
 
 ### Checks
 - A: a shell test with an HTTPS server on loopback (self-signed certificate; 200, 500 and a TLS failure); `scripts/real-pod-check.sh` adds an HTTPS readiness probe.

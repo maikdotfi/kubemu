@@ -1068,7 +1068,7 @@ fn report_started(r: &mut Round<'_>, state: &mut PodState, pod: &Value, prt: &Po
         r.event(name, NORMAL, "Pulled", msg);
         r.event(name, NORMAL, "Created", "Container created".into());
         r.event(name, NORMAL, "Started", "Container started".into());
-        // Loud, not silent (README §1.6): the profile is not applied (ADR 0029).
+        // Loud, not silent (PLAN.md §1.6): the profile is not applied (ADR 0029).
         let profile = |sc: &Value| sc["seccompProfile"]["type"].as_str().map(str::to_owned);
         let effective = profile(
             &r.pod["spec"]["containers"]

@@ -25,7 +25,7 @@ ADR 0017's sandbox is pinned namespaces with no pause process: network, IPC and 
 **Option 4.** Another sandbox shape is not worth it for one chart's default, which a values override avoids. Reconsider if more workloads need the field.
 
 - The real executor keeps failing such containers with `CreateContainerConfigError: shareProcessNamespace is not supported by kubemu yet`, and `kubemu up --executor real` keeps listing it in its startup notice.
-- The kubelet records upstream's `Warning` Event `Failed` (`Error: <message>`) once per attempt for every `CreateContainerConfigError` the executor reports, as it already did for the ones the core finds. Every gap the executor refuses is then visible in `kubectl get events` and `describe`, so users can find the workaround (README §1.6).
+- The kubelet records upstream's `Warning` Event `Failed` (`Error: <message>`) once per attempt for every `CreateContainerConfigError` the executor reports, as it already did for the ones the core finds. Every gap the executor refuses is then visible in `kubectl get events` and `describe`, so users can find the workaround (PLAN.md §1.6).
 
 ## Consequences
 

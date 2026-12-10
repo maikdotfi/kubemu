@@ -25,7 +25,7 @@ Compile rules at CRD admission using types derived from their schema locations. 
 
 The registry and compiled rules occupy memory per installed CRD version. A generation swap must keep in-flight schema references valid. Registry updates and snapshot restore need tests for stale routes, discovery documents and compiled programs.
 
-Differential tests against the pinned apiextensions-apiserver cover admission, transition rules, error details and cost boundaries. The end-to-end acceptance check installs cert-manager and CloudNativePG CRDs and compares documented valid and invalid objects against kind. Integrate custom-resource SSA if step 1 has landed by completion and record its actual status in README §12.3.
+Differential tests against the pinned apiextensions-apiserver cover admission, transition rules, error details and cost boundaries. The end-to-end acceptance check installs cert-manager and CloudNativePG CRDs and compares documented valid and invalid objects against kind. Integrate custom-resource SSA if step 1 has landed by completion and record its actual status in PLAN.md §12.3.
 
 ## Amendment — evaluator compatibility (accepted by the project owner, 2026-12-03)
 

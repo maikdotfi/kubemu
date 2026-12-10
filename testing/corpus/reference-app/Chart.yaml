@@ -1,7 +1,7 @@
 apiVersion: v2
 name: reference-app
 description: >-
-  kubemu's M2 reference app (README §4.4): PostgREST serving
+  kubemu's M2 reference app (PLAN.md §4.4): PostgREST serving
   a Postgres StatefulSet with a PVC, credentials from a Secret, behind an
   Ingress.
 type: application

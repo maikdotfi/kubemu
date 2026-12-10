@@ -1,4 +1,4 @@
-//! DST harness (README §10). Drives the API frontend (`kubemu-api`) with
+//! DST harness (PLAN.md §10). Drives the API frontend (`kubemu-api`) with
 //! random clients under a seeded [`SimEnv`], checks invariants
 //! continuously, and records a trace whose hash must be identical for
 //! identical seeds.

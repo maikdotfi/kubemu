@@ -6,7 +6,7 @@
 
 ## Context
 
-M4's remaining exit criteria are "fault replay identical across runs" and "example BDD suite with chaos" (README §12). README §3.2 L1 lists the faults: pod and node kill, network partition, latency, packet loss, connection resets, DNS failure, watch delay and drop, API errors (409/429/500/timeouts), disk full. §3.3 says a `FaultSchedule` holds a seed, generators (probability, targets, time window) and scripted faults; every injected fault is logged with its seed, logical time and target; and `kubemu replay --seed X --trace run.json` reproduces the schedule.
+M4's remaining exit criteria are "fault replay identical across runs" and "example BDD suite with chaos" (PLAN.md §12). PLAN.md §3.2 L1 lists the faults: pod and node kill, network partition, latency, packet loss, connection resets, DNS failure, watch delay and drop, API errors (409/429/500/timeouts), disk full. §3.3 says a `FaultSchedule` holds a seed, generators (probability, targets, time window) and scripted faults; every injected fault is logged with its seed, logical time and target; and `kubemu replay --seed X --trace run.json` reproduces the schedule.
 
 What exists:
 - `kubemu-faults` has an M0 `FaultSchedule`: one `FaultConfig` of two probabilities (watch drop, watch gone), decisions drawn from `Env::rng`, each fired fault recorded as `Injected { at, target, fault }`. Only the sim uses it (`testing/sim`, the watch sync of its informers). `kubemu up` lists `kubemu faults` as an M4 command but has none.
@@ -24,7 +24,7 @@ What constrains it:
 
 **Where a schedule lives**
 1. **A control-API object per cluster.** `kubemu faults apply -f schedule.yaml --cluster C` sends it to `/kubemu/v1alpha1/clusters/C/faultschedule`; `kubemu faults get` and `kubemu faults clear` read and remove it. It is cluster data: it is saved with a snapshot and inherited by forks unless replaced. The YAML looks like a Kubernetes object (`apiVersion: kubemu.dev/v1alpha1`, `kind: FaultSchedule`), so it can become a CRD later without changing the file format.
-2. **A CRD in each cluster's own store**, as README §3.3 says. `kubectl apply` works, but the workload under test (or an operator with wide RBAC) can see, edit or delete it; it needs validation, a status and a controller that is not a cluster controller; and kubemu's own state would mix with the user's objects in snapshots, watches and the trace differential.
+2. **A CRD in each cluster's own store**, as PLAN.md §3.3 says. `kubectl apply` works, but the workload under test (or an operator with wide RBAC) can see, edit or delete it; it needs validation, a status and a controller that is not a cluster controller; and kubemu's own state would mix with the user's objects in snapshots, watches and the trace differential.
 3. **A file passed at startup** (`kubemu up --faults file`). Simplest, but a BDD scenario cannot change faults between steps, and forks could not get their own.
 
 **What decides whether a fault fires**
@@ -81,7 +81,7 @@ Fault injection is not DST. DST (ADR 0001) checks kubemu's own logic and replays
 
 ### Logging and reports
 
-Every fired fault is an `Injected` record (point, target, `n`, wall and logical time, fault and its parameters), kept per cluster in memory and appended to `<state-dir>/clusters/<cluster>/faults.jsonl`. `kubemu faults log --cluster C` prints it. A warning Event names the pod for pod and node faults, so `kubectl get events` shows them. The compat report (testing/compat) and the BDD helpers attach the log; the JUnit and JSON test reports (README §9) are a later step.
+Every fired fault is an `Injected` record (point, target, `n`, wall and logical time, fault and its parameters), kept per cluster in memory and appended to `<state-dir>/clusters/<cluster>/faults.jsonl`. `kubemu faults log --cluster C` prints it. A warning Event names the pod for pod and node faults, so `kubectl get events` shows them. The compat report (testing/compat) and the BDD helpers attach the log; the JUnit and JSON test reports (PLAN.md §9) are a later step.
 
 ### `kubemu replay`
 

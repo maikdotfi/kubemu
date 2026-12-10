@@ -8,7 +8,7 @@
 
 Issue #41 lists "`hostNetwork` pods get their own netns, not the host's". The gap is worse than that line says. The kubelet core gives a `hostNetwork` pod the node's IP (the first host of the node's podCIDR, which is the bridge gateway, ADR 0003), and the API reports it as `podIP` and `hostIP`. The real executor skips the pod's veth, but `create_pod_namespaces` still unshares a new network namespace with only `lo` in it. The pod is Running and Ready at an address nothing can reach, and nothing tells the user.
 
-This came up running a third-party resource benchmark against kubemu: its node-exporter DaemonSet (`hostNetwork: true`, `hostPID: true`) went Ready, but nothing listened on `10.64.0.1:9100` in the cluster's netns, and the exporter sat in a third namespace that was neither the host's nor the cluster's. A default kube-prometheus-stack install has the same DaemonSet, so its node targets fail to scrape for no visible reason. README §1.6 says fidelity is never silently degraded.
+This came up running a third-party resource benchmark against kubemu: its node-exporter DaemonSet (`hostNetwork: true`, `hostPID: true`) went Ready, but nothing listened on `10.64.0.1:9100` in the cluster's netns, and the exporter sat in a third namespace that was neither the host's nor the cluster's. A default kube-prometheus-stack install has the same DaemonSet, so its node targets fail to scrape for no visible reason. PLAN.md §1.6 says fidelity is never silently degraded.
 
 `hostNetwork` is common in infrastructure charts: node-exporter, CNI and kube-proxy DaemonSets, ingress controllers in host mode, some operators' webhooks. kubemu's users install such charts as part of a stack, and expect them to behave as on kind.
 

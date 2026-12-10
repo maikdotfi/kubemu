@@ -1,6 +1,6 @@
 [package]
 name = "kubemu-scheduler"
-description = "Trivial placement: node selectors, taints, no capacity (README §2.2)"
+description = "Trivial placement: node selectors, taints, no capacity (PLAN.md §2.2)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

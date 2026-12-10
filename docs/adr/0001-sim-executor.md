@@ -5,12 +5,12 @@
 
 ## Context
 
-See README §1.2, §3.1. The original question was which deterministic executor the simulation should run on: madsim, turmoil or our own. Behind it is a bigger question: **where does determinism come from?**
+See PLAN.md §1.2, §3.1. The original question was which deterministic executor the simulation should run on: madsim, turmoil or our own. Behind it is a bigger question: **where does determinism come from?**
 
 Constraints and forces:
 - **kubemu uses tokio** (owner decision). We don't build our own async runtime, and we don't write I/O from scratch.
 - Principle 1.2: nondeterminism goes through `Env`, and the compiler and linters enforce that, not discipline.
-- L0 (README §3.2): the kubemu control plane must be fully deterministic under simulation. Real workloads only need seeded, replayable *faults* (L1).
+- L0 (PLAN.md §3.2): the kubemu control plane must be fully deterministic under simulation. Real workloads only need seeded, replayable *faults* (L1).
 - kubemu is mostly control-plane logic: storage, watches, controllers, scheduling, patching, fault schedules. The real I/O sits at a few edges: HTTP, proxies, DNS, process spawning and files.
 - Any of the executor-based approaches makes the async runtime the thing that guarantees determinism:
   - madsim swaps tokio out at build time;
@@ -88,7 +88,7 @@ Shell crates:
 - **The DST harness (`testing/sim`) drives the core directly.** In a seeded loop it chooses which client, controller or watcher steps next, which actions apply, which faults fire, and how far virtual time advances. Interleavings are explored by the seed: something tokio can't give us, and an executor-based sim only gives at much higher cost.
 - The determinism check stays as it is: the same seed run twice must produce byte-identical traces. This already works today, with no executor, because `kubemu-store` is core.
 - **The shell isn't part of L0.** It's covered by:
-  - integration and trace-differential tests (README §10);
+  - integration and trace-differential tests (PLAN.md §10);
   - fault injection at its own points (API middleware, proxies, DNS);
   - optionally, later: running the shell on a paused current-thread tokio runtime for end-to-end sim tests, or Antithesis for whole-system determinism. Neither is a dependency of this decision.
 

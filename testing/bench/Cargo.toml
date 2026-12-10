@@ -1,6 +1,6 @@
 [package]
 name = "kubemu-bench"
-description = "Resource and latency budgets (README §4.4): idle RSS, empty-cluster-ready time, fork time, the reference app"
+description = "Resource and latency budgets (PLAN.md §4.4): idle RSS, empty-cluster-ready time, fork time, the reference app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

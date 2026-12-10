@@ -1,4 +1,4 @@
-//! Fault schedules (README §3.3, ADR 0034): the decision engine.
+//! Fault schedules (PLAN.md §3.3, ADR 0034): the decision engine.
 //!
 //! A [`FaultSchedule`] is parsed from a `FaultSchedule` object
 //! ([`spec`]): a seed, generators (a fault, a target, a probability, a
