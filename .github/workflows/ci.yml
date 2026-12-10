@@ -292,6 +292,32 @@ jobs:
             target/release/kubemu-bench --kubemu target/release/kubemu --corpus testing/corpus/cloudnative-pg \
             --kubectl "$(mise which kubectl)" --manifest "target/bench-corpus/cnpg-$v.yaml" --state-dir /tmp/kubemu-bench-corpus
 
+  popular-charts:
+    # Popular charts a first-time user installs (issue #62): ingress-nginx
+    # and Traefik route an Ingress through their NodePorts, Argo CD
+    # installs, each under `kubemu up --executor real` with Helm 4's defaults.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: jdx/mise-action@v4
+        with:
+          install_args: kubectl helm
+      - name: popular charts
+        run: |
+          cargo build -q --release -p kubemu-cli
+          mkdir -p target/compat
+          sudo -E COMPAT_RESULTS="$PWD/target/compat/popular-charts.txt" KUBEMU=target/release/kubemu KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" scripts/popular-charts-check.sh
+      - name: Upload compatibility results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compat-results-popular-charts
+          path: target/compat/
+          if-no-files-found: ignore
+
   bench:
     # Resource and latency budgets (README §4.4, testing/bench).
     runs-on: ubuntu-latest
@@ -307,10 +333,10 @@ jobs:
 
   compat-report:
     # Compatibility by observable workflow (issue #8, testing/compat): the
-    # verdicts the smoke, real-pod, reference-app, cert-manager and cloudnative-pg jobs wrote, joined with
+    # verdicts the smoke, real-pod, reference-app, cert-manager, cloudnative-pg and popular-charts jobs wrote, joined with
     # testing/compat/scenarios.json. Scenarios without a result are
     # untested; kind-diff.yml reports the kind comparison nightly.
-    needs: [kubectl-smoke, privileged, reference-app, cert-manager, cloudnative-pg]
+    needs: [kubectl-smoke, privileged, reference-app, cert-manager, cloudnative-pg, popular-charts]
     if: always()
     runs-on: ubuntu-latest
     steps:

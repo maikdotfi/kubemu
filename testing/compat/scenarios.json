@@ -579,6 +579,42 @@
       "baseline": {"type": "real-pods", "ref": "the remaining objects listed and the operator's restart count"}
     },
     {
+      "id": "ingress-nginx-route",
+      "title": "helm install --wait of ingress-nginx 4.15.1: its certgen hook Jobs with a TTL of 0 (#65), its admission webhook with the CA its certgen Jobs inject, the controller as uid 101 with only NET_BIND_SERVICE; an Ingress routes by host through its NodePort; helm uninstall",
+      "kinds": ["ValidatingWebhookConfiguration", "Job", "Deployment", "Service", "IngressClass", "Ingress", "Pod", "Secret"],
+      "verbs": ["create", "get", "list", "watch", "patch", "delete"],
+      "executor": "real",
+      "requires": ["root", "network"],
+      "support": "supported",
+      "test": "scripts/popular-charts-check.sh",
+      "run": "mise run popular-charts",
+      "baseline": {"type": "real-pods", "ref": "the backend's answer through the controller and its 404 for another host"}
+    },
+    {
+      "id": "traefik-route",
+      "title": "helm install --wait of Traefik's chart 43.1.0 (Traefik v3.8.0): CRDs with CEL rules on format: duration strings; an Ingress routes by host through its NodePort; helm uninstall",
+      "kinds": ["CustomResourceDefinition", "Deployment", "Service", "IngressClass", "Ingress", "Pod"],
+      "verbs": ["create", "get", "list", "watch", "patch", "delete"],
+      "executor": "real",
+      "requires": ["root", "network"],
+      "support": "supported",
+      "test": "scripts/popular-charts-check.sh",
+      "run": "mise run popular-charts",
+      "baseline": {"type": "real-pods", "ref": "the backend's answer through the controller and its 404 for another host"}
+    },
+    {
+      "id": "argo-cd-install",
+      "title": "helm install --wait of Argo CD's chart 10.20.6: its CRDs, every Deployment and StatefulSet ready, argocd-server answers /healthz; helm uninstall",
+      "kinds": ["CustomResourceDefinition", "Deployment", "StatefulSet", "Service", "Secret", "Pod"],
+      "verbs": ["create", "get", "list", "watch", "patch", "delete"],
+      "executor": "real",
+      "requires": ["root", "network"],
+      "support": "supported",
+      "test": "scripts/popular-charts-check.sh",
+      "run": "mise run popular-charts",
+      "baseline": {"type": "real-pods", "ref": "the workloads' ready replicas and argocd-server's /healthz"}
+    },
+    {
       "id": "helm-upgrade-continuity",
       "title": "helm upgrade of a setting: the app serves it after the rollout, a row survives, the Service keeps its UID and IP",
       "kinds": ["Secret", "ConfigMap", "Service", "Deployment", "StatefulSet", "Ingress", "PersistentVolumeClaim", "Pod"],

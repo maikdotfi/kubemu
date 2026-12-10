@@ -163,6 +163,11 @@ description = "CloudNativePG's release manifest under `kubemu up --executor real
 depends = ["build-kubemu"]
 run = 'sudo -E KUBECTL="$(mise which kubectl)" scripts/cloudnative-pg-check.sh'
 
+[tasks.popular-charts]
+description = "ingress-nginx, Traefik and Argo CD's charts under `kubemu up --executor real` (issue #62): helm install --wait, an Ingress routed through each ingress controller's NodePort, Argo CD's server healthy, helm uninstall (needs sudo and network; CI's popular-charts job)"
+depends = ["build-kubemu"]
+run = 'sudo -E KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" scripts/popular-charts-check.sh'
+
 [tasks.bdd]
 description = "The example BDD suite (testing/bdd, ADR 0035) under `kubemu up --executor real`, then `kubemu report --junit` into target/bdd (needs sudo and network; CI's privileged job)"
 depends = ["build-kubemu"]
@@ -188,7 +193,7 @@ run = "scripts/check-k8s-pins.sh"
 [tasks.ci]
 description = "Everything the PR pipeline runs locally"
 # test-fast + test-sim: the sweep below covers the 100-seed DST test's seeds.
-depends = ["lint", "test-fast", "test-sim", "oracle", "pins", "core-deps", "fuzz", "openapi-v2-pb-check", "smoke", "informer", "bench", "image", "real-pods", "bdd", "reference-app", "reference-app-chaos", "cert-manager", "cloudnative-pg"]
+depends = ["lint", "test-fast", "test-sim", "oracle", "pins", "core-deps", "fuzz", "openapi-v2-pb-check", "smoke", "informer", "bench", "image", "real-pods", "bdd", "reference-app", "reference-app-chaos", "cert-manager", "cloudnative-pg", "popular-charts"]
 # bench-reference and bench-corpus check wall-clock budgets, so they run alone after everything else (issue #27).
 run = [
   "scripts/dst-sweep.sh 0 1000",

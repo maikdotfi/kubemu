@@ -209,6 +209,10 @@ mod tests {
             include_str!("../../../scripts/kubectl-smoke.sh"),
         ),
         (
+            "scripts/popular-charts-check.sh",
+            include_str!("../../../scripts/popular-charts-check.sh"),
+        ),
+        (
             "scripts/real-pod-check.sh",
             include_str!("../../../scripts/real-pod-check.sh"),
         ),
