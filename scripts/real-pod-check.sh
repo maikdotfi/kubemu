@@ -14,7 +14,8 @@
 # it after the grace period; RuntimeDefault seccomp runs with a
 # SeccompNotApplied warning (ADR 0029); unsupported fields fail with
 # CreateContainerConfigError; running pods add no threads to kubemu; kubectl logs (-f, --previous, --tail), exec,
-# attach and port-forward over WebSocket and SPDY (ADR 0021); env from
+# attach and port-forward over WebSocket and SPDY (ADR 0021), exec probes
+# and kubectl exec as the container's user; env from
 # ConfigMaps, Secrets and the downward API, and Secret, ConfigMap, downward
 # API and the ServiceAccount's projected volume mounted with upstream's
 # `..data` layout and modes, a ConfigMap update reaching the mounted file but
@@ -170,6 +171,9 @@ spec:
     image: $IMAGE
     command: ["sh", "-c", "trap '' TERM; while [ ! -f /data/f ]; do sleep 0.2; done; cat /data/f; while true; do sleep 1; done"]
     volumeMounts: [{name: scratch, mountPath: /data}]
+    # Exec probes and hooks run as the container's user, as runc's do.
+    securityContext: {runAsUser: 1000, runAsGroup: 1000}
+    readinessProbe: {exec: {command: ["sh", "-c", "[ \$(id -u):\$(id -g) = 1000:1000 ]"]}, periodSeconds: 1}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -418,6 +422,7 @@ expect "$(KUBECTL_REMOTE_COMMAND_WEBSOCKETS=false k exec web -c http -- cat /www
 expect "$(echo piped | k exec -i web -c http -- cat 2>&1)" "piped" "kubectl exec -i (WebSocket)"
 expect "$(echo spdy-in | KUBECTL_REMOTE_COMMAND_WEBSOCKETS=false k exec -i web -c http -- cat 2>&1)" "spdy-in" "kubectl exec -i (SPDY)"
 expect "$(k exec web -c http -- hostname 2>&1)" "web" "kubectl exec runs in the pod's UTS namespace"
+expect "$(k exec web -c stubborn -- id -u 2>&1)" "1000" "kubectl exec runs as the container's user"
 set +e
 k exec web -c http -- sh -c 'exit 4' 2>/dev/null; rc=$?
 set -e

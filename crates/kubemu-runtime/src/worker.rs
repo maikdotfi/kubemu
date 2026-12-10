@@ -12,6 +12,7 @@ use kubemu_env_real::netlink::Rtnl;
 use kubemu_env_real::{fs, linux};
 use libcontainer::container::Container;
 use libcontainer::container::builder::ContainerBuilder;
+use libcontainer::container::tenant_builder::TenantContainerBuilder;
 use libcontainer::oci_spec::runtime::Spec;
 use libcontainer::syscall::syscall::SyscallType;
 use libcontainer::workload::default::DefaultExecutor;
@@ -350,6 +351,26 @@ fn prepare_cgroup(rel: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Runs a command in a container as its process user from its
+/// `config.json`, as `runc exec` does. libcontainer's tenant builder runs
+/// it as root otherwise, and root without the dropped `CAP_KILL` cannot
+/// signal a non-root container's processes (ingress-nginx's preStop hook).
+fn as_container_user(
+    b: TenantContainerBuilder,
+    root: &Path,
+    id: &str,
+) -> Result<TenantContainerBuilder, String> {
+    let c = Container::load(root.join(id)).map_err(|e| err("container state", e))?;
+    let spec = Spec::load(c.bundle().join("config.json")).map_err(|e| err("config.json", e))?;
+    let Some(p) = spec.process() else {
+        return Ok(b);
+    };
+    let u = p.user();
+    Ok(b.with_user(Some(u.uid()))
+        .with_group(Some(u.gid()))
+        .with_additional_gids(u.additional_gids().clone().unwrap_or_default()))
+}
+
 /// Runs a command in a running container and waits for it, at most
 /// `timeoutMs`. Replies with its exit code, or an error on timeout.
 fn exec(r: &Value) -> Reply {
@@ -361,14 +382,16 @@ fn exec(r: &Value) -> Reply {
         .collect();
     let null = || fs::open(Path::new("/dev/null")).map(OwnedFd::from);
     let id = r["id"].as_str().unwrap_or("").to_owned();
-    let (pid, _) = ContainerBuilder::new(id, SyscallType::Linux)
+    let root = path(&r["root"]);
+    let b = ContainerBuilder::new(id.clone(), SyscallType::Linux)
         .with_executor(Workload)
-        .with_root_path(path(&r["root"]))
+        .with_root_path(&root)
         .map_err(|e| err("container root", e))?
         .with_stdin(null().map_err(|e| err("/dev/null", e))?)
         .with_stdout(null().map_err(|e| err("/dev/null", e))?)
         .with_stderr(null().map_err(|e| err("/dev/null", e))?)
-        .as_tenant()
+        .as_tenant();
+    let (pid, _) = as_container_user(b, &root, &id)?
         .with_container_args(args)
         .with_detach(true)
         .build()
@@ -405,14 +428,16 @@ fn exec_stream(r: &Value) -> Reply {
     let (out_r, out_w) = linux::pipe().map_err(|e| err("pipe", e))?;
     let (err_r, err_w) = linux::pipe().map_err(|e| err("pipe", e))?;
     let id = r["id"].as_str().unwrap_or("").to_owned();
-    let (pid, _) = ContainerBuilder::new(id, SyscallType::Linux)
+    let root = path(&r["root"]);
+    let b = ContainerBuilder::new(id.clone(), SyscallType::Linux)
         .with_executor(Workload)
-        .with_root_path(path(&r["root"]))
+        .with_root_path(&root)
         .map_err(|e| err("container root", e))?
         .with_stdin(in_r)
         .with_stdout(out_w)
         .with_stderr(err_w)
-        .as_tenant()
+        .as_tenant();
+    let (pid, _) = as_container_user(b, &root, &id)?
         .with_container_args(args)
         .with_detach(true)
         .build()
