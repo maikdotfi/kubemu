@@ -16,7 +16,7 @@ k.down(&name)?;
 // dropping `k` stops the kubemu up it started
 ```
 
-It lives in the kubemu workspace and is not on crates.io yet. Depend on it by git, and pin a release tag from v0.2.0 on (v0.1.0 predates the crate):
+It lives in the kubemu workspace and is not on crates.io yet. Depend on main by git; there are no version tags yet:
 
 ```toml
 kubemu-helper = { git = "https://github.com/maikdotfi/kubemu", branch = "main" }
