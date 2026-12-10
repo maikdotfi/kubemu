@@ -7,6 +7,7 @@ Status: ✅ Yes, 🚧 Partial (see the comment), ❌ No, or Not Needed (kubemu h
 ## Table of contents
 
 - [Overview](#overview)
+- [Conformance and coverage](#conformance-and-coverage)
 - [Resources](#resources)
   - [core (v1)](#core-v1)
   - [apps/v1, batch/v1, autoscaling](#appsv1-batchv1-autoscaling)
@@ -45,6 +46,21 @@ Status: ✅ Yes, 🚧 Partial (see the comment), ❌ No, or Not Needed (kubemu h
 * 🚧 Storage: directory-backed PersistentVolumes, no CSI or snapshots [[status](#storage)]
 * ❌ One cluster per `kubemu up`; multi-cluster networking comes with M7
 * ❌ One served version per built-in kind; no conversion between versions
+
+## Conformance and coverage
+
+Measured at `3aaf2e1` (2026-12-10). Conformance is tracked, not targeted (README §10). CI runs every check below on each push to main except where noted; update these numbers in the commit that changes a skip list, a scenario or a corpus case.
+
+| Upstream e2e v1.37.3 | Tests | Pass | Skipped | Why skipped | Run |
+|---|---|---|---|---|---|
+| `[sig-auth] [Conformance]` | 27 | 9 | 18 | `certificates.k8s.io` is not served (#36) | `mise run conformance-auth` |
+| `[sig-network] Netpol` | 51 | 44 | 7 | UDP and SCTP Service ports are not proxied (#43) | `mise run conformance-netpol` |
+
+Skip lists: [`testing/conformance`](testing/conformance/README.md). A run prints the suite's size (`Suite:`) and ginkgo's counts.
+
+Scenarios ([`testing/compat/scenarios.json`](testing/compat/scenarios.json), `mise run compat`): 53 observable workflows, 52 supported or partial and 1 unsupported. CI passes all 46 it runs; the 5 trace-differential scenarios against kind run nightly in `kind-diff.yml`, and `helm-upgrade-continuity` runs on demand (`reference-continuity.yml`).
+
+Corpus ([`testing/corpus`](testing/corpus/README.md)): all 7 cases install, pass their checks and uninstall cleanly in CI: the reference app, cert-manager, CloudNativePG, ingress-nginx, Traefik, Argo CD and Gateway API's standard bundle.
 
 ## Resources
 

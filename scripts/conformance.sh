@@ -89,6 +89,13 @@ cp "$log" "$out/up.log"
 
 # The summary: ginkgo's counts and the failed tests.
 grep -E '^Ran [0-9]+ of|^(SUCCESS|FAIL)!|^  \[FAIL\] ' "$out/e2e.log" | tee "$out/summary.txt" || true
+# The suite's size before the skip list, from a dry run, for COMPAT.md's
+# "N of M" (only on a full run).
+if [[ -z ${FOCUS:-} ]]; then
+  tests=$("$E2E" --provider skeleton --ginkgo.dry-run --ginkgo.no-color --ginkgo.focus "$focus" 2>/dev/null |
+    sed -nE 's/^Ran ([0-9]+) of .*/\1/p') || true
+  echo "Suite: ${tests:-?} tests before the skip list" | tee -a "$out/summary.txt"
+fi
 if [ $status != 0 ]; then
   echo "CONFORMANCE FAIL: $name tests failed (log: $out/e2e.log, kubemu's: $out/up.log)"
   tail -n 200 "$log"

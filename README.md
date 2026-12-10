@@ -226,8 +226,8 @@ Unsupported resources return clear errors and appear in a compatibility report. 
 | **Trace differential** | Recorded request sequences (kubectl, Helm, client-go informers, operators) replayed against a real apiserver (kind) and kubemu. Responses and watch streams compared after normalization | Nightly |
 | **client-go informer harness** | Go test client hammering list/watch/relist/bookmarks under faults | Nightly |
 | **Go codebase as a test source** | Mine `k8s.io/kubernetes` tests for cases (table-driven validation, patch and SSA fixtures) and convert them to data-driven fixtures. No direct porting of Go test code | Ongoing |
-| **Conformance** | Upstream e2e conformance with a maintained skip list. Pass rate tracked over time and published | Nightly |
-| **Corpus (golden)** | kubectl examples, top Helm charts, operators (cert-manager, CloudNativePG and others). Install, wait for Ready, assert via ingress/DB, uninstall cleanly | PR: small subset; nightly: full |
+| **Conformance** | Upstream e2e conformance with a maintained skip list. Current pass rate published in [`COMPAT.md`](COMPAT.md#conformance-and-coverage) | Every PR |
+| **Corpus (golden)** | kubectl examples, top Helm charts, operators (cert-manager, CloudNativePG and others). Install, wait for Ready, assert via ingress/DB, uninstall cleanly | Every PR |
 | **Fault-injection self-tests** | Reference apps with known failure behaviour. Verify faults fire and replay identically | Nightly |
 | **Benchmarks** | Resource and latency budgets from 4.4, compared with the previous run | Every merge (gating) + nightly trend |
 | **Soak** | Many clusters, hours of churn, leak detection (RSS, fds, mounts, netns, zombies) | Weekly |
@@ -248,10 +248,10 @@ Every failure found anywhere (DST, fuzzing, corpus) becomes a permanent regressi
   - a seed and regression corpus
   - artifact storage for traces and reports
 - **Pipelines:**
-  - **PR:** fmt, clippy (including the determinism lints), unit/property tests, short DST sweep, determinism check, short differential fuzz, corpus subset, benchmarks (gating).
-  - **Nightly:** long DST sweeps, long fuzzing, trace differential, informer harness, conformance, full corpus, fault self-tests. Failing seeds are auto-filed as issues with replay commands.
+  - **PR:** fmt, clippy (including the determinism lints), unit/property tests, short DST sweep, determinism check, short differential fuzz, conformance, corpus, benchmarks (gating).
+  - **Nightly:** long DST sweeps, long fuzzing, trace differential, informer harness, fault self-tests. Failing seeds are auto-filed as issues with replay commands.
   - **Weekly:** soak tests, dependency updates (youki, k8s-openapi, the Go oracle's k8s version), performance trend report.
-- **Dashboard:** a static page with the conformance pass rate, the corpus matrix, resource trends and open failing seeds.
+- **Compatibility numbers:** [`COMPAT.md`](COMPAT.md#conformance-and-coverage) holds the current conformance pass rate and corpus coverage, updated in the commit that changes them. Git keeps their history; no dashboard, recorded history or bot commits.
 - **Security:** the server runs untrusted chart images, so it needs network egress controls and must not hold secrets inside job sandboxes.
 
 ---
@@ -262,7 +262,7 @@ M0 (skeleton), M1 (API core, T0), M2 (real workloads, T1), M3 (operators, T2; AD
 
 | Milestone | Scope | Exit criteria |
 |---|---|---|
-| **M6: Public alpha** | The initial release: docs, GitHub Action, helpers, published compatibility dashboard | External users run it in CI |
+| **M6: Public alpha** | The initial release: docs, GitHub Action, helpers, published compatibility table ([`COMPAT.md`](COMPAT.md)) | External users run it in CI |
 | **M7: Multi-cluster** | Cross-cluster networking, per-cluster CIDRs and DNS domains, partitions between clusters as faults (§6) | Multi-cluster failover example |
 | **Research tracks** | L2 workload determinism, object-storage-backed snapshots and volumes | Spikes with ADRs |
 | **Distant future: Turso** | Turso's Postgres in place of the real image, opted into per pod ([ADR 0006](docs/adr/0006-turso-boundary.md), Deferred) | Reference app on Turso; blocked upstream (#51) |
@@ -292,5 +292,5 @@ ADRs live in [`docs/adr/`](docs/adr/); the accepted ones there cover M0–M5 and
 ## 15. Definition of success for v1
 - A typical app (web + Postgres + ingress + one operator) goes from `helm install` to passing BDD tests in seconds, on a small runner, alongside other clusters.
 - Any failing chaos run reproduces from its seed.
-- Conformance pass rate and corpus coverage are published and rising.
+- Conformance pass rate and corpus coverage are published in [`COMPAT.md`](COMPAT.md#conformance-and-coverage).
 - Resource budgets hold on every merge.
