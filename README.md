@@ -54,7 +54,7 @@ Design decisions go in [`docs/adr/`](docs/adr/).
 2. **The determinism boundary is enforced by the compiler and linters, not by discipline.** All nondeterminism goes through an injected `Env`: clock, RNG, network, filesystem, process spawning, task scheduling. Code outside `kubemu-env-real` can't touch the real world.
 3. **Faults are data.** Every fault is a typed, serializable event in a seeded schedule. The same seed and inputs produce the same fault schedule.
 4. **Compatibility is proven against oracles.** Wherever possible we compare against real Kubernetes Go code or a real apiserver instead of guessing at semantics.
-5. **Efficiency is measured on every merge.** Resource budgets are CI gates. A regression fails the build.
+5. **Efficiency is measured on every merge.** Resource budgets are CI gates. A run over budget fails the build.
 6. **Fidelity is opt-out, never silently degraded.** Wherever kubemu substitutes or emulates something (ignored limits, `--authorization allow-all`), it says so loudly in logs, events and test reports.
 
 ---
@@ -101,7 +101,7 @@ Design: a **synchronous deterministic core plus a tokio shell**, modelled on Tur
 | Level | What | When |
 |---|---|---|
 | **L0** | kubemu control plane fully deterministic under sim (fake pods) | From M0 |
-| **L1** | Seeded **fault schedule** against real workloads: pod/node kill, network partition, latency, packet loss, connection resets, DNS failure, watch delay/drop, API errors (409/429/500/timeouts), disk full | M4 |
+| **L1** | Seeded **fault schedule** against real workloads: pod/node kill and pause, refused, reset and stalled connections, latency, DNS failure, watch delay/drop/410, API errors (409/429/500/timeouts) | M4 |
 | **L2** | Controlled inputs for workloads: seeded `getrandom` and `/dev/urandom`, virtual time where feasible (LD_PRELOAD/ptrace experiments; vDSO is the known obstacle), deterministic DNS and connection ordering through the proxy | Research track |
 | **L3** | Fully deterministic execution (thread interleavings), Hermit-style | Kept *possible* via `WorkloadExecutor`; not planned |
 
@@ -113,7 +113,7 @@ Design: a **synchronous deterministic core plus a tokio shell**, modelled on Tur
   - API server middleware
   - service proxy and ingress proxy (network faults happen here, in userspace, so no eBPF is needed)
   - DNS server
-  - pod runtime (signals, OOM-kill emulation, restarts)
+  - pod runtime (kill and pause, per pod or the whole node)
   - store (watch disconnects, resourceVersion-too-old)
 
 ---
@@ -153,7 +153,7 @@ Design: a **synchronous deterministic core plus a tokio shell**, modelled on Tur
 | CloudNativePG: operator rolled out, then a three-instance `Cluster` healthy, warm image cache | < 20 s, then < 120 s (likewise) |
 | Binary size | Tracked, no hard target |
 
-Every merge runs a benchmark suite that compares results with the previous run. A regression above the threshold fails the build.
+Every push to main measures these budgets, and a run over budget fails the build.
 
 ---
 
@@ -211,7 +211,7 @@ Unsupported resources return clear errors and appear in a compatibility report. 
   - a GitHub Action
   - an example BDD suite (cucumber-style): `testing/bdd`, godog over plain Gherkin (ADR 0035)
 - **Test report:** JSON plus JUnit plus a human summary. Includes the seed, injected faults, compatibility warnings (substitutions, unsupported fields) and resource usage. `kubemu report` (ADR 0035) gives each test case its cluster's schedule, faults, kubemu's warning Events, peak pods and the process's RSS. Compatibility by observable workflow (issue #8), `testing/compat`: a versioned scenario list with a verdict per scenario and the validation gaps of the kinds it uses, as JSON and a short text view.
-- **Observability:** structured logs, an event trace (the basis for replay and determinism checks), and an optional Prometheus endpoint.
+- **Observability:** structured logs and an event trace (the basis for replay and determinism checks).
 
 ---
 
@@ -223,14 +223,12 @@ Unsupported resources return clear errors and appear in a compatibility report. 
 | **DST simulation** | Whole multi-cluster scenarios with `SimExecutor`: random API clients, controllers, faults. Invariants are checked continuously: no lost watch events, resourceVersion monotonic, GC eventually consistent, desired replicas reached, no orphaned pods | PR: N seeds (minutes); nightly: large seed sweeps; failing seeds saved to a regression corpus |
 | **Determinism check** | Same seed twice gives identical trace hashes | Every PR |
 | **Differential fuzzing vs Go oracle** | Go harness (`testing/oracle-go`) wrapping `apimachinery` SMP, `structured-merge-diff` SSA, validation and defaulting. Random objects and patches fed to both, outputs diffed | PR: short run; nightly: long run |
-| **Trace differential** | Recorded request sequences (kubectl, Helm, client-go informers, operators) replayed against a real apiserver (kind) and kubemu. Responses and watch streams compared after normalization | Nightly |
-| **client-go informer harness** | Go test client hammering list/watch/relist/bookmarks under faults | Nightly |
-| **Go codebase as a test source** | Mine `k8s.io/kubernetes` tests for cases (table-driven validation, patch and SSA fixtures) and convert them to data-driven fixtures. No direct porting of Go test code | Ongoing |
+| **Trace differential** | kubectl sequences (ConfigMap reapply, Service IP retention, Deployment rollout and rollback, a watch replay) run against kind and kubemu, observations compared after normalization (`scripts/kind-diff.sh`) | Nightly |
+| **client-go informer harness** | client-go informers on default settings against `kubemu up` while writers churn objects and seeded faults cut, delay and fail list and watch requests; caches must converge. The seed picks the faults, but not their order, so a failing run may not repeat | Every PR (20 s); nightly (30 min) |
 | **Conformance** | Upstream e2e conformance with a maintained skip list. Current pass rate published in [`COMPAT.md`](COMPAT.md#conformance-and-coverage) | Every PR |
 | **Corpus (golden)** | kubectl examples, top Helm charts, operators (cert-manager, CloudNativePG and others). Install, wait for Ready, assert via ingress/DB, uninstall cleanly | Every PR |
-| **Fault-injection self-tests** | Reference apps with known failure behaviour. Verify faults fire and replay identically | Nightly |
-| **Benchmarks** | Resource and latency budgets from 4.4, compared with the previous run | Every merge (gating) + nightly trend |
-| **Soak** | Many clusters, hours of churn, leak detection (RSS, fds, mounts, netns, zombies) | Weekly |
+| **Fault-injection self-tests** | The reference app under a fault schedule on two forks: faults fire at every point, both runs' fault logs agree, `kubemu replay` finds no divergence; the BDD suite's chaos scenarios | Every PR |
+| **Benchmarks** | Resource and latency budgets from 4.4 | Every merge (gating) |
 
 Every failure found anywhere (DST, fuzzing, corpus) becomes a permanent regression fixture.
 
@@ -238,21 +236,12 @@ Every failure found anywhere (DST, fuzzing, corpus) becomes a permanent regressi
 
 ## 11. CI and nightly infrastructure
 
-- **Forge and runners:** GitHub Actions ([ADR 0008](docs/adr/0008-ci-forge.md)): GitHub-hosted runners now, self-hosted runners on our server later for root- and namespace-heavy jobs.
-- **Job isolation:** kubemu tests need root, namespaces, mounts and network setup, so every CI job runs in a throwaway systemd-nspawn container or a microVM on the server, never directly on the host. Each job gets fresh state and a guaranteed cleanup of netns, mounts and cgroups.
-- **Reproducible toolchain:** `mise` and `rust-toolchain.toml` pin the Rust toolchain, the Go oracle toolchain, kind (for the oracle apiserver), Helm, kubectl and the conformance binaries. The server is ideally NixOS-managed.
-- **Shared caches on the server:**
-  - sccache/cargo cache
-  - a pull-through OCI registry for the corpus images
-  - pre-converted EROFS layers
-  - a seed and regression corpus
-  - artifact storage for traces and reports
+- **Forge and runners:** GitHub Actions on GitHub-hosted runners ([ADR 0008](docs/adr/0008-ci-forge.md)). Jobs that need root, namespaces, mounts or network setup run with `sudo` on the runner; each runner is a throwaway VM, so a job starts from fresh state.
+- **Reproducible toolchain:** `mise` and `rust-toolchain.toml` pin the Rust toolchain, the Go oracle toolchain, kind (for the trace differential), Helm and kubectl.
 - **Pipelines:**
-  - **PR:** fmt, clippy (including the determinism lints), unit/property tests, short DST sweep, determinism check, short differential fuzz, conformance, corpus, benchmarks (gating).
-  - **Nightly:** long DST sweeps, long fuzzing, trace differential, informer harness, fault self-tests. Failing seeds are auto-filed as issues with replay commands.
-  - **Weekly:** soak tests, dependency updates (youki, k8s-openapi, the Go oracle's k8s version), performance trend report.
+  - **Every push to main:** fmt, clippy (including the determinism lints), unit/property tests, a 1,000-seed DST sweep with the determinism check, a short differential fuzz, the informer harness, conformance, corpus, fault-injection self-tests, the BDD suite and benchmarks (gating).
+  - **Nightly:** long DST sweeps, long fuzzing, the trace differential against kind and a 30-minute informer run. Failing seeds and trace mismatches are filed as issues with replay commands.
 - **Compatibility numbers:** [`COMPAT.md`](COMPAT.md#conformance-and-coverage) holds the current conformance pass rate and corpus coverage, updated in the commit that changes them. Git keeps their history; no dashboard, recorded history or bot commits.
-- **Security:** the server runs untrusted chart images, so it needs network egress controls and must not hold secrets inside job sandboxes.
 
 ---
 
@@ -277,8 +266,8 @@ Deliberate deferrals and emulation gaps are tracked as GitHub issues labelled [`
 |---|---|
 | Long tail of API semantics (SSA, watch edge cases) | Oracle-driven fuzzing and trace differential from M0; explicit tiers; compatibility report |
 | Determinism erosion over time | Lints + determinism check on every PR; any nondeterminism counts as a bug |
-| youki/libcontainer API churn | Pin versions; keep the executor trait thin; weekly update job |
-| Runtime privilege and security on CI host | Per-job nspawn/microVM sandboxes; rootful only inside sandboxes |
+| youki/libcontainer API churn | Pin versions; keep the executor trait thin |
+| Runtime privilege and security on CI host | Rootful jobs run on throwaway GitHub-hosted runners only |
 | Scope creep toward "real Kubernetes" | Non-goals list in the README; every new resource needs a corpus case justifying it |
 | Resource budgets drifting | Gating benchmarks per merge |
 
@@ -291,6 +280,6 @@ ADRs live in [`docs/adr/`](docs/adr/); the accepted ones there cover M0–M5 and
 
 ## 15. Definition of success for v1
 - A typical app (web + Postgres + ingress + one operator) goes from `helm install` to passing BDD tests in seconds, on a small runner, alongside other clusters.
-- Any failing chaos run reproduces from its seed.
+- A failing DST or fuzz seed replays exactly, and a chaos run's fault decisions replay from its schedule.
 - Conformance pass rate and corpus coverage are published in [`COMPAT.md`](COMPAT.md#conformance-and-coverage).
 - Resource budgets hold on every merge.
