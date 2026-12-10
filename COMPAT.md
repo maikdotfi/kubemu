@@ -398,7 +398,7 @@ Upstream's field selectors on other kinds (such as ReplicaSet `status.replicas` 
 | DaemonSet                         | ✅ Yes     | |
 | Job                               | 🚧 Partial | See [batch/v1](#appsv1-batchv1-autoscaling) |
 | CronJob                           | 🚧 Partial | UTC only |
-| TTL after finished (Jobs)         | ✅ Yes     | |
+| TTL after finished (Jobs)         | ✅ Yes     | Foreground deletion, as upstream. Helm hook Jobs (`helm.sh/hook`) are deleted at least 1 s after they finish, whatever their TTL: Helm 4's hook wait misses a hook Job deleted right after it completes ([helm/helm#31786](https://github.com/helm/helm/issues/31786)), and kubemu deletes within microseconds; removed once Helm fixes it ([#65](https://github.com/maikdotfi/kubemu/issues/65)) |
 | HorizontalPodAutoscaler           | 🚧 Partial | Bounds only, no metrics |
 | Endpoints and EndpointSlice       | ✅ Yes     | |
 | Garbage collector                 | ✅ Yes     | |

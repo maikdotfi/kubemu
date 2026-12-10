@@ -12,7 +12,9 @@
 //! hostname `<job>-<index>`, env `JOB_COMPLETION_INDEX`) and complete
 //! when every index has succeeded. A suspended Job deletes its active
 //! pods. A finished Job with `spec.ttlSecondsAfterFinished` is deleted
-//! (background propagation) once that has passed.
+//! (foreground propagation, as upstream: it stays, terminating and still
+//! finished, until the garbage collector has removed its pods) once that
+//! has passed.
 //!
 //! Pods are counted as upstream does, through the
 //! `batch.kubernetes.io/job-tracking` finalizer: every pod is created with
@@ -176,13 +178,24 @@ impl JobController {
         let finished = finished_condition(job)?["lastTransitionTime"]
             .as_str()
             .and_then(object::parse_rfc3339)?;
-        let at = finished + ttl.unsigned_abs();
+        let mut ttl = ttl.unsigned_abs();
+        // Not upstream: Helm 4's hook wait misses a hook Job deleted right
+        // after it completes and waits until its timeout (helm/helm#31786).
+        // A real cluster's TTL controller leaves milliseconds between the
+        // two; kubemu leaves microseconds. Helm hook Jobs get at least 1 s
+        // (2 s from the finish time, which is truncated to the second).
+        // Remove once Helm fixes it (#65).
+        if !job["metadata"]["annotations"]["helm.sh/hook"].is_null() {
+            ttl = ttl.max(HELM_HOOK_MIN_TTL_SECS);
+        }
+        let at = finished + ttl;
         let wall = wall_secs(&self.env);
         if wall >= at {
+            // Foreground, as upstream.
             actions.push(Action::delete(
                 res("batch", "jobs"),
                 job,
-                "Background",
+                "Foreground",
                 None,
             ));
             None
@@ -1036,6 +1049,9 @@ fn set_or_remove(status: &mut Value, k: &str, v: Option<Value>) {
     }
 }
 
+/// The least `ttlSecondsAfterFinished` of a Helm hook Job (#65).
+const HELM_HOOK_MIN_TTL_SECS: u64 = 2;
+
 fn after_secs(now: MonoTime, secs: u64) -> MonoTime {
     MonoTime(now.0 + Duration::from_secs(secs).as_nanos() as u64)
 }
@@ -1396,9 +1412,50 @@ mod tests {
         c.run(Duration::from_secs(20));
         let st = c.status("t");
         assert!(cond(&st, "Complete").is_some(), "{st}");
-        c.run(Duration::from_secs(60));
+        // Foreground deletion: the Job is seen terminating, still Complete,
+        // while its pods exist, and is gone only after them.
+        let mut terminating_with_pods = false;
+        c.run_checked(Duration::from_secs(60), |c| {
+            let (s, j) = c.job("t");
+            if s == 200 && j["metadata"]["deletionTimestamp"].is_string() && !c.pods().is_empty() {
+                assert!(cond(&j["status"], "Complete").is_some(), "{j}");
+                terminating_with_pods = true;
+            }
+        });
+        assert!(
+            terminating_with_pods,
+            "the Job was never seen terminating with its pods"
+        );
         assert_eq!(c.job("t").0, 404, "deleted after its TTL");
         assert!(c.pods().is_empty(), "its pods went with it");
+    }
+
+    /// Seconds between the Job's Complete and its deletion by a TTL of 0.
+    fn ttl_zero_lifetime(annotations: Value) -> f64 {
+        let mut c = Cluster::new(9);
+        let mut j = job("h", json!({"ttlSecondsAfterFinished": 0}));
+        j["metadata"]["annotations"] = annotations;
+        c.create(&j);
+        let (mut complete, mut gone) = (None, None);
+        c.run_checked(Duration::from_secs(60), |c| {
+            let now = c.sim.env.clock.now().0;
+            let (s, j) = c.job("h");
+            if s == 404 {
+                gone.get_or_insert(now);
+            } else if cond(&j["status"], "Complete").is_some() {
+                complete.get_or_insert(now);
+            }
+        });
+        let (complete, gone) = (complete.expect("Complete"), gone.expect("deleted"));
+        (gone - complete) as f64 / 1e9
+    }
+
+    #[test]
+    fn helm_hook_jobs_outlive_a_ttl_of_zero_by_a_second() {
+        let hook = ttl_zero_lifetime(json!({"helm.sh/hook": "pre-install"}));
+        assert!(hook >= 1.0, "a Helm hook Job lived {hook}s after Complete");
+        let plain = ttl_zero_lifetime(json!({}));
+        assert!(plain < 1.0, "a plain Job lived {plain}s after Complete");
     }
 
     #[test]
