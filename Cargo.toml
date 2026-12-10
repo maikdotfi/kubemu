@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
 exclude = ["vendor/cel-core"]
-members = ["crates/*", "testing/sim", "testing/oracle-fuzz", "testing/bench", "testing/compat"]
-default-members = ["crates/*", "testing/sim", "testing/oracle-fuzz", "testing/bench", "testing/compat"]
+members = ["crates/*", "helpers/kubemu-helper", "testing/sim", "testing/oracle-fuzz", "testing/bench", "testing/compat"]
+default-members = ["crates/*", "helpers/kubemu-helper", "testing/sim", "testing/oracle-fuzz", "testing/bench", "testing/compat"]
 
 [workspace.package]
 version = "0.1.0"

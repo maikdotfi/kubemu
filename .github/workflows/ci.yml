@@ -170,7 +170,8 @@ jobs:
       # `kubemu report --junit`.
       - name: BDD suite
         run: |
-          (cd testing/bdd && go vet ./... && go test ./kubemuhelper && go test -c -o ../../target/bdd.test .)
+          (cd helpers/kubemuhelper && go vet ./... && go test ./...)
+          (cd testing/bdd && go vet ./... && go test -c -o ../../target/bdd.test .)
           sudo -E KUBECTL="$(mise which kubectl)" HELM="$(mise which helm)" scripts/bdd-check.sh
       - name: Test report summary
         if: always()

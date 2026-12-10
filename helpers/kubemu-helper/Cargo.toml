@@ -1,0 +1,16 @@
+[package]
+name = "kubemu-helper"
+description = "Drive a running `kubemu up` from Rust tests through its CLI: fork, apply a FaultSchedule, read the fault log, take the fork down"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kubemu-env-real.workspace = true
+serde_json.workspace = true

@@ -122,6 +122,48 @@ pub mod process {
             .output()
     }
 
+    /// Runs `program` to completion with `input` on its stdin, capturing its
+    /// stdout and stderr (`kubemu faults apply -f -` in `kubemu-helper`).
+    pub fn output_with_stdin(
+        program: &std::path::Path,
+        args: &[&str],
+        input: &[u8],
+    ) -> std::io::Result<std::process::Output> {
+        use std::io::Write;
+        let mut child = std::process::Command::new(program)
+            .args(args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()?;
+        let written = child
+            .stdin
+            .take()
+            .map_or(Ok(()), |mut s| s.write_all(input));
+        let out = child.wait_with_output()?;
+        // A program that exits without reading its stdin breaks the pipe;
+        // its exit status and stderr say why.
+        match written {
+            Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => Err(e),
+            _ => Ok(out),
+        }
+    }
+
+    /// Reads `r` to its end on a thread of its own and drops what it reads,
+    /// so a child that keeps logging to a pipe nobody reads never blocks.
+    pub fn discard(mut r: impl std::io::Read + Send + 'static) {
+        std::thread::spawn(move || std::io::copy(&mut r, &mut std::io::sink()));
+    }
+
+    /// Sends SIGINT, as Ctrl-C does (how `kubemu up` stops cleanly).
+    pub fn interrupt(child: &std::process::Child) -> std::io::Result<()> {
+        let pid = rustix::process::Pid::from_child(child);
+        Ok(rustix::process::kill_process(
+            pid,
+            rustix::process::Signal::INT,
+        )?)
+    }
+
     /// Resident set size of a live process in bytes, from `/proc` (Linux).
     pub fn rss_bytes(pid: u32) -> std::io::Result<u64> {
         let status = std::fs::read_to_string(format!("/proc/{pid}/status"))?;

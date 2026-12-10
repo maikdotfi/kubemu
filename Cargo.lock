@@ -1321,6 +1321,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kubemu-helper"
+version = "0.1.0"
+dependencies = [
+ "kubemu-env-real",
+ "serde_json",
+]
+
+[[package]]
 name = "kubemu-image"
 version = "0.1.0"
 dependencies = [

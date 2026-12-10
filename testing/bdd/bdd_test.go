@@ -30,7 +30,7 @@ import (
 
 	"github.com/cucumber/godog"
 
-	"github.com/maikdotfi/kubemu/testing/bdd/kubemuhelper"
+	"github.com/maikdotfi/kubemu/helpers/kubemuhelper"
 )
 
 const greeting = `"greeting":"hello from postgres"`
