@@ -156,10 +156,10 @@ sequenceDiagram
     I->>I: check: cache equals server list,<br/>handler state equals cache,<br/>resourceVersions never go backwards
 ```
 
-**Why a seed does not reproduce.** Every request takes the next number from one shared `math/rand` stream, so the faults depend on the order in which requests arrive. That order comes from goroutine scheduling, socket timing and the real clock, none of which the seed controls. A run that fails with seed 7 may pass with seed 7 the next time. This is the gap in `known-gap` issue #46, and the code admits it in `injector.roll`: "Faults depend on the seed, but the interleaving with the server does not, so runs are not exactly replayable."
+**Why a seed does not reproduce.** Every request takes the next number from one shared `math/rand` stream, so the faults depend on the order in which requests arrive. That order comes from goroutine scheduling, socket timing and the real clock, none of which the seed controls. A run that fails with seed 7 may pass with seed 7 the next time. The code says so in `injector.roll`: "Faults depend on the seed, but the interleaving with the server does not, so runs are not exactly replayable." This is accepted: README §10 describes the harness as not replayable, and v1 does not promise it.
 
 The informer behaviors themselves are also tested deterministically. The DST simulator's informers do paginated lists, watches with bookmarks, injected drops and 410s, and relists, all in virtual time. The Go harness exists to check that the real client-go code gets along with kubemu's real HTTP server, which the simulator does not run.
 
-## What this means for v1
+## What v1 promises
 
-README §15 asks that "any failing chaos run reproduces from its seed". That holds today for the DST simulator, the fuzzer, and the fault decisions in chaos runs. It does not hold for the informer harness. Two fixes would close the gap. One gives the injector a decision per request, keyed like ADR 0034's points by resource, namespace and request count, so the same request gets the same fault even when arrival order changes. The other narrows the v1 promise to the layers whose order kubemu controls. Neither fix makes client-go's own goroutine timing replayable.
+README §15 asks that "a failing DST or fuzz seed replays exactly, and a chaos run's fault decisions replay from its schedule". The informer harness is outside that promise: its job is to show that real client-go code converges against kubemu's real HTTP server, and a failure there is debugged from its log, not replayed.
