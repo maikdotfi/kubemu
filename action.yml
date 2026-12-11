@@ -1,0 +1,200 @@
+name: kubemu
+description: Start an emulated Kubernetes cluster with real containers (kubemu up) for the rest of the job; stop it with maikdotfi/kubemu/stop.
+author: maikdotfi
+branding:
+  icon: box
+  color: blue
+
+# Starts `kubemu up` as root in the background, waits until it is ready
+# and exports KUBECONFIG. maikdotfi/kubemu/stop (stop/action.yml), run
+# with `if: always()`, writes `kubemu report`, stops it, uploads the
+# report and fault logs and saves the image cache. Docs: docs/github-action.md.
+#
+# The image cache holds <state-dir>/images/blobs only (#64): extracted
+# layers are root-owned and carry whiteout devices and overlay xattrs,
+# which actions/cache cannot save or restore as the runner user. kubemu
+# skips the download of every blob it finds and extracts it locally. Cache
+# keys are kubemu-blobs-store<image store version>-<os>-<arch>-<hash of
+# the images input>-<hash of the blob names>; a run restores the newest
+# entry for its store version, platform and image list, and the stop action
+# saves a new one when the run added blobs.
+
+inputs:
+  version:
+    description: Release of kubemu to download, such as v0.1.0, or latest.
+    default: latest
+  kubemu:
+    description: Path to a kubemu binary to use instead of downloading a release.
+    default: ""
+  cluster:
+    description: The cluster's name (kubemu up --cluster).
+    default: kubemu
+  port:
+    description: The API server's port on 127.0.0.1 (kubemu up --port).
+    default: "6443"
+  ingress-port:
+    description: The built-in ingress's port on 127.0.0.1 (kubemu up --ingress-port); empty serves no Ingresses.
+    default: "8080"
+  state-dir:
+    description: Images, logs and fault logs (kubemu up --state-dir); not on overlayfs.
+    default: /var/lib/kubemu
+  images:
+    description: The images the job pulls, whitespace-separated; part of the image cache's key.
+    default: ""
+  cache:
+    description: Cache downloaded image layers between runs (true or false).
+    default: "true"
+  args:
+    description: More `kubemu up` flags, such as --seed 42.
+    default: ""
+  timeout:
+    description: Seconds to wait for the cluster to be ready.
+    default: "60"
+
+outputs:
+  kubeconfig:
+    description: The cluster's kubeconfig, also exported as KUBECONFIG.
+    value: ${{ steps.up.outputs.kubeconfig }}
+  server:
+    description: The API server's URL.
+    value: ${{ steps.up.outputs.server }}
+  ingress-port:
+    description: The ingress's port; empty without one.
+    value: ${{ steps.up.outputs.ingress-port }}
+  seed:
+    description: "The process's seed; pass it back with `args: --seed N` to rerun with the same keys and decisions."
+    value: ${{ steps.up.outputs.seed }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install kubemu
+      id: install
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        KUBEMU_BIN: ${{ inputs.kubemu }}
+      run: |
+        set -euo pipefail
+        bin=$KUBEMU_BIN
+        if [[ -z $bin ]]; then
+          case $(uname -m) in
+            x86_64) arch=amd64 ;;
+            aarch64) arch=arm64 ;;
+            *) echo "::error::kubemu has no release for $(uname -m)"; exit 1 ;;
+          esac
+          v=$VERSION
+          if [[ $v == latest ]]; then
+            v=$(curl -fsSLI --retry 3 -o /dev/null -w '%{url_effective}' https://github.com/maikdotfi/kubemu/releases/latest)
+            v=${v##*/}
+          fi
+          name=kubemu-$v-linux-$arch
+          dir=$RUNNER_TEMP/kubemu-download
+          mkdir -p "$dir"
+          for f in "$name.tar.gz" "$name.tar.gz.sha256"; do
+            curl -fsSL --retry 3 -o "$dir/$f" "https://github.com/maikdotfi/kubemu/releases/download/$v/$f"
+          done
+          (cd "$dir" && sha256sum -c "$name.tar.gz.sha256" && tar -xzf "$name.tar.gz")
+          bin=$dir/$name/kubemu
+        fi
+        sudo install -m 0755 "$bin" /usr/local/bin/kubemu
+        version=$(kubemu version)
+        echo "$version"
+        # 0.1.0 does not print its image store's version, which is 1.
+        store=$(sed -n 's/.*(image store \([0-9]*\)).*/\1/p' <<<"$version")
+        echo "store=${store:-1}" >>"$GITHUB_OUTPUT"
+
+    - name: Prepare the image cache
+      id: cache
+      if: inputs.cache == 'true'
+      shell: bash
+      env:
+        STATE_DIR: ${{ inputs.state-dir }}
+        IMAGES: ${{ inputs.images }}
+        STORE: ${{ steps.install.outputs.store }}
+      run: |
+        set -euo pipefail -f
+        # Owned by the runner user, so actions/cache can restore into it;
+        # kubemu, as root, adds its blobs beside.
+        blobs=$STATE_DIR/images/blobs
+        sudo mkdir -p "$blobs/sha256"
+        sudo chown -R "$(id -u):$(id -g)" "$blobs"
+        # shellcheck disable=SC2086 # split on whitespace; -f stops globbing
+        images=$(printf '%s\n' $IMAGES | sort -u | sha256sum | cut -c1-16)
+        echo "path=$blobs" >>"$GITHUB_OUTPUT"
+        echo "prefix=kubemu-blobs-store$STORE-$RUNNER_OS-$RUNNER_ARCH-$images-" >>"$GITHUB_OUTPUT"
+
+    - name: Restore the image cache
+      id: restore
+      if: inputs.cache == 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ steps.cache.outputs.path }}
+        key: ${{ steps.cache.outputs.prefix }}
+        restore-keys: ${{ steps.cache.outputs.prefix }}
+
+    - name: Start kubemu up
+      id: up
+      shell: bash
+      env:
+        CLUSTER: ${{ inputs.cluster }}
+        PORT: ${{ inputs.port }}
+        INGRESS_PORT: ${{ inputs.ingress-port }}
+        STATE_DIR: ${{ inputs.state-dir }}
+        ARGS: ${{ inputs.args }}
+        TIMEOUT: ${{ inputs.timeout }}
+        CACHE_PATH: ${{ steps.cache.outputs.path }}
+        CACHE_PREFIX: ${{ steps.cache.outputs.prefix }}
+        CACHE_MATCHED: ${{ steps.restore.outputs.cache-matched-key }}
+      run: |
+        set -euo pipefail
+        dir=$RUNNER_TEMP/kubemu
+        mkdir -p "$dir"
+        log=$dir/up.log kubeconfig=$dir/kubeconfig pidfile=$dir/up.pid
+        rm -f "$pidfile"
+        ingress=()
+        [[ -n $INGRESS_PORT ]] && ingress=(--ingress-port "$INGRESS_PORT")
+        # The shell writes its PID, then becomes kubemu, so the stop action
+        # can send kubemu itself the Ctrl-C it cleans up on.
+        # The log is the runner user's, so later steps can read it.
+        # shellcheck disable=SC2086,SC2024 # ARGS are flags to split
+        sudo sh -c 'echo $$ >"$1"; shift; exec "$@"' sh "$pidfile" \
+          kubemu up --executor real --state-dir "$STATE_DIR" --cluster "$CLUSTER" --port "$PORT" \
+          "${ingress[@]}" --kubeconfig "$kubeconfig" $ARGS </dev/null >"$log" 2>&1 &
+        ready() { grep -q '^kubemu: cluster ".*" ready, serving on ' "$log"; }
+        for _ in $(seq $((TIMEOUT * 10))); do
+          ready && break
+          [[ -s $pidfile ]] && ! sudo kill -0 "$(cat "$pidfile")" 2>/dev/null && break
+          sleep 0.1
+        done
+        cat "$log"
+        if ! ready; then
+          if sudo kill -0 "$(cat "$pidfile")" 2>/dev/null; then
+            echo "::error::kubemu up was not ready within ${TIMEOUT}s"
+          else
+            echo "::error::kubemu up exited; its log is above"
+          fi
+          exit 1
+        fi
+        sudo chown "$(id -u):$(id -g)" "$kubeconfig"
+        server=$(sed -n 's|^kubemu: cluster ".*" ready, serving on \(https://[^ ]*\) .*|\1|p' "$log")
+        seed=$(sed -n 's|^kubemu: cluster ".*" ready, .*(seed \([0-9]*\);.*|\1|p' "$log")
+        iport=$(sed -n 's/^kubemu: ingress on [0-9.]*:\([0-9]*\) .*/\1/p' "$log")
+        {
+          echo "kubeconfig=$kubeconfig"
+          echo "server=$server"
+          echo "seed=$seed"
+          echo "ingress-port=$iport"
+        } >>"$GITHUB_OUTPUT"
+        # KUBEMU_SERVER_PORT and KUBEMU_CLUSTER are what the example BDD
+        # suite (testing/bdd) reads; KUBEMU_ACTION_* is for the stop action.
+        {
+          echo "KUBECONFIG=$kubeconfig"
+          echo "KUBEMU_SERVER_PORT=${server##*:}"
+          echo "KUBEMU_CLUSTER=$CLUSTER"
+          echo "KUBEMU_ACTION_DIR=$dir"
+          echo "KUBEMU_ACTION_STATE_DIR=$STATE_DIR"
+          echo "KUBEMU_ACTION_CACHE_PATH=$CACHE_PATH"
+          echo "KUBEMU_ACTION_CACHE_PREFIX=$CACHE_PREFIX"
+          echo "KUBEMU_ACTION_CACHE_MATCHED=$CACHE_MATCHED"
+        } >>"$GITHUB_ENV"

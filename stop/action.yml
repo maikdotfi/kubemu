@@ -1,0 +1,123 @@
+name: kubemu stop
+description: Write the kubemu report, stop the kubemu up that maikdotfi/kubemu started, upload the report and fault logs, and save the image cache.
+author: maikdotfi
+branding:
+  icon: box
+  color: blue
+
+# Run with `if: always()`, so a failed test still gets its report. Reads
+# what maikdotfi/kubemu (action.yml) exported as KUBEMU_*.
+
+inputs:
+  junit:
+    description: The test runner's JUnit file, joined with each cluster by name (kubemu report --junit); empty writes one case per cluster.
+    default: ""
+  report-args:
+    description: More `kubemu report` flags, such as --map CASE=CLUSTER.
+    default: ""
+  path:
+    description: Directory to write the report, fault logs and kubemu's log to; default $RUNNER_TEMP/kubemu-report.
+    default: ""
+  artifact-name:
+    description: Name of the uploaded artifact; empty uploads nothing.
+    default: kubemu-report
+
+outputs:
+  path:
+    description: The directory with report.json, report.xml, summary.txt, kubemu-up.log and faults/<cluster>.jsonl.
+    value: ${{ steps.report.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Write the kubemu report
+      id: report
+      # Every step says always(): composite steps are skipped after a failed
+      # job step otherwise, even when the job runs this action.
+      if: always()
+      shell: bash
+      env:
+        JUNIT: ${{ inputs.junit }}
+        REPORT_ARGS: ${{ inputs.report-args }}
+        OUT: ${{ inputs.path }}
+      run: |
+        set -uo pipefail
+        out=$(realpath -m "${OUT:-$RUNNER_TEMP/kubemu-report}")
+        mkdir -p "$out/faults"
+        echo "path=$out" >>"$GITHUB_OUTPUT"
+        if [[ -z ${KUBEMU_ACTION_DIR:-} ]]; then
+          echo "::warning::kubemu was not started by maikdotfi/kubemu in this job"
+          exit 0
+        fi
+        junit=()
+        if [[ -s $JUNIT ]]; then
+          junit=(--junit "$JUNIT")
+        elif [[ -n $JUNIT ]]; then
+          echo "::warning::$JUNIT is missing or empty: the report has one case per cluster"
+        fi
+        # shellcheck disable=SC2086 # REPORT_ARGS are flags to split
+        if kubemu report "${junit[@]}" $REPORT_ARGS --json "$out/report.json" --junit-out "$out/report.xml" \
+          --server-port "$KUBEMU_SERVER_PORT" >"$out/summary.txt"; then
+          cat "$out/summary.txt"
+          { echo '### kubemu report'; echo '```'; cat "$out/summary.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+        else
+          echo "::warning::kubemu report failed"
+        fi
+
+    - name: Stop kubemu up
+      if: always() && env.KUBEMU_ACTION_DIR != ''
+      shell: bash
+      env:
+        OUT: ${{ steps.report.outputs.path }}
+      run: |
+        set -uo pipefail
+        dir=$KUBEMU_ACTION_DIR
+        pid=$(cat "$dir/up.pid" 2>/dev/null)
+        # Ctrl-C: kubemu removes its containers, networks and cgroups and
+        # waits for its zygote before it exits.
+        if [[ -n $pid ]] && sudo kill -INT "$pid" 2>/dev/null; then
+          for _ in $(seq 600); do sudo kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+          sudo kill -0 "$pid" 2>/dev/null && echo "::warning::kubemu up (pid $pid) did not stop within 60s"
+        fi
+        cp "$dir/up.log" "$OUT/kubemu-up.log"
+        # The fault logs of the clusters this run served: each starts
+        # empty with its cluster, after the PID file was written.
+        sudo find "$KUBEMU_ACTION_STATE_DIR/clusters" -mindepth 2 -maxdepth 2 -name faults.jsonl \
+          -newer "$dir/up.pid" -print0 2>/dev/null |
+          while IFS= read -r -d '' f; do
+            c=${f%/faults.jsonl}
+            sudo cp "$f" "$OUT/faults/${c##*/}.jsonl"
+          done
+        sudo chown -R "$(id -u):$(id -g)" "$OUT"
+        ls -l "$OUT" "$OUT/faults"
+
+    - name: Upload the report
+      if: always() && inputs.artifact-name != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.report.outputs.path }}
+        if-no-files-found: ignore
+
+    - name: Key the image cache
+      id: cache
+      if: always() && env.KUBEMU_ACTION_CACHE_PREFIX != ''
+      shell: bash
+      run: |
+        set -euo pipefail
+        # Named after its blobs: a run that added none saves nothing.
+        key=$KUBEMU_ACTION_CACHE_PREFIX$(ls "$KUBEMU_ACTION_CACHE_PATH/sha256" | sha256sum | cut -c1-16)
+        echo "key=$key" >>"$GITHUB_OUTPUT"
+        if [[ $key == "$KUBEMU_ACTION_CACHE_MATCHED" ]]; then
+          echo "save=false" >>"$GITHUB_OUTPUT"
+          echo "the image cache $key is up to date"
+        else
+          echo "save=true" >>"$GITHUB_OUTPUT"
+        fi
+
+    - name: Save the image cache
+      if: always() && steps.cache.outputs.save == 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ env.KUBEMU_ACTION_CACHE_PATH }}
+        key: ${{ steps.cache.outputs.key }}

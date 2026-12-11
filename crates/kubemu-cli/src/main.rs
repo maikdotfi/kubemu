@@ -44,7 +44,7 @@ fn usage() {
         env!("CARGO_PKG_VERSION")
     );
     println!("usage: kubemu <command>\n\ncommands:");
-    println!("  version      print version");
+    println!("  version      print version and the image store's version");
     for (name, help, milestone) in COMMANDS {
         match *milestone {
             "" => println!("  {name:<12} {help}"),
@@ -989,7 +989,12 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("version" | "--version" | "-V") => {
-            println!("kubemu {}", env!("CARGO_PKG_VERSION"));
+            // The store version keys CI caches of the image store (#60, #64).
+            println!(
+                "kubemu {} (image store {})",
+                env!("CARGO_PKG_VERSION"),
+                kubemu_image::store::STORE_VERSION
+            );
             ExitCode::SUCCESS
         }
         Some("down") => match down(&args[1..]) {

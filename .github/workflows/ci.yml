@@ -318,6 +318,84 @@ jobs:
           path: target/compat/
           if-no-files-found: ignore
 
+  action:
+    # The GitHub Action (action.yml, stop/action.yml, #60) on the reference
+    # app, with this commit's kubemu, so a change to the log lines or flags
+    # it reads can't break it silently: Helm installs the chart, PostgREST
+    # answers through the ingress, a fault fires, and the stop action
+    # writes the report and the fault log. Images come from the cache.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: jdx/mise-action@v4
+        with:
+          install_args: kubectl helm
+      - run: cargo build -q --release -p kubemu-cli
+      - uses: ./
+        id: kubemu
+        with:
+          kubemu: target/release/kubemu
+          images: docker.io/postgrest/postgrest:v12.2.12 docker.io/library/postgres:17.6-alpine
+      - name: reference app on the action's cluster
+        env:
+          INGRESS: http://127.0.0.1:${{ steps.kubemu.outputs.ingress-port }}
+        run: |
+          helm install ref testing/corpus/reference-app --set "postgres.password=$(openssl rand -hex 12)" --wait --timeout 5m
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 2 -H 'Host: app.test' "$INGRESS/info" | grep '"greeting":"hello from postgres"'
+          kubemu faults apply --server-port "$KUBEMU_SERVER_PORT" -f - <<'EOF'
+          apiVersion: kubemu.dev/v1alpha1
+          kind: FaultSchedule
+          generators:
+            - fault: api-error
+              target: {verbs: [get], resources: [configmaps], names: [action-fault-check]}
+              status: 500
+          EOF
+          if kubectl get configmap action-fault-check; then exit 1; fi
+          echo '<testsuite name="action"><testcase name="kubemu" classname="reference-app"/></testsuite>' >"$RUNNER_TEMP/junit.xml"
+      - uses: ./stop
+        id: stop
+        if: always()
+        with:
+          junit: ${{ runner.temp }}/junit.xml
+          artifact-name: action-report
+      - name: the stop action's report, fault log and shutdown
+        env:
+          OUT: ${{ steps.stop.outputs.path }}
+        run: |
+          grep '<property name="kubemu.faults" value="[1-9]' "$OUT/report.xml"
+          grep '"fault":"api-error status=500"' "$OUT/faults/kubemu.jsonl"
+          grep '^kubemu: shutting down' "$OUT/kubemu-up.log"
+          ! pgrep -x kubemu
+
+  action-release:
+    # The action as users run it: the latest release, downloaded, serving
+    # an Ingress.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: jdx/mise-action@v4
+        with:
+          install_args: kubectl
+      - uses: ./
+        id: kubemu
+        with:
+          images: docker.io/traefik/whoami:v1.11
+      - name: whoami through the ingress
+        run: |
+          kubectl create deployment web --image=docker.io/traefik/whoami:v1.11 --port=80
+          kubectl expose deployment web --port=80
+          kubectl create ingress web --rule='web.test/*=web:80'
+          kubectl wait --for=condition=Available deployment/web --timeout=180s
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 2 -H 'Host: web.test' \
+            "http://127.0.0.1:${{ steps.kubemu.outputs.ingress-port }}/" | grep '^Hostname: web-'
+      - uses: ./stop
+        if: always()
+        with:
+          artifact-name: action-release-report
+
   bench:
     # Resource and latency budgets (README §4.4, testing/bench).
     runs-on: ubuntu-latest

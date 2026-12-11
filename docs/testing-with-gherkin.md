@@ -400,6 +400,4 @@ Every field is in [Fault schedules](faults.md).
 
 ## In CI
 
-The suite needs root for real containers. On GitHub-hosted Ubuntu runners, start `kubemu up` with `sudo` in the background, wait for the line `kubemu: cluster "kubemu" ready`, run the suite, then upload `report.xml`. kubemu's own BDD suite does this in [`scripts/bdd-check.sh`](../scripts/bdd-check.sh); its scenarios are in [`testing/bdd`](../testing/bdd).
-
-Pass `--state-dir` to keep the image store in a directory you can cache between runs, so later runs don't pull the images again.
+The suite needs root for real containers. On GitHub Actions, the [kubemu action](github-action.md) starts `kubemu up`, and its stop action joins your JUnit with each scenario's fork (`junit: junit.xml`), uploads the report and caches the images between runs. Elsewhere, start `kubemu up` with `sudo` in the background, wait for the line `kubemu: cluster "kubemu" ready`, run the suite, then run `kubemu report --junit`. kubemu's own BDD suite does this in [`scripts/bdd-check.sh`](../scripts/bdd-check.sh); its scenarios are in [`testing/bdd`](../testing/bdd).

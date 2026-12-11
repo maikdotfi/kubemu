@@ -38,6 +38,7 @@ Scenario: The site survives a flaky ingress
 |---|---|
 | [Quickstart](docs/quickstart.md) | Install kubemu, start a cluster, deploy an app and `curl` it through an Ingress |
 | [Test your chart or operator with Gherkin](docs/testing-with-gherkin.md) | Write scenarios in plain language, run each on its own fork, add faults, get a JUnit report |
+| [Run kubemu in GitHub Actions](docs/github-action.md) | Start a cluster in a workflow, upload the test report and fault logs, cache images between runs |
 | [Fault schedules](docs/faults.md) | Every fault, target and option, and what a seed reproduces |
 | [Run on a Mac](docs/macos-podman.md) | Build and run kubemu in a Podman Machine VM, use it from macOS |
 

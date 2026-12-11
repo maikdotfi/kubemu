@@ -187,7 +187,7 @@ Unsupported resources return clear errors and appear in a compatibility report. 
 - **Language-agnostic test integration:** everything is Kubernetes-style API objects (CRDs) plus a kubeconfig, so any test framework works. Ship thin helpers:
   - a Rust crate: `helpers/kubemu-helper` (start or attach to `kubemu up`, fork, faults, fault log, down)
   - a Go package: `helpers/kubemuhelper`, its own module, used from main until it is tagged (ADR 0035)
-  - a GitHub Action
+  - a GitHub Action: `action.yml` starts `kubemu up`, `stop/action.yml` writes the report and uploads it with the fault logs; it caches the image store's blobs ([docs/github-action.md](docs/github-action.md), #60)
   - an example BDD suite (cucumber-style): `testing/bdd`, godog over plain Gherkin (ADR 0035)
 - **Test report:** JSON plus JUnit plus a human summary. Includes the seed, injected faults, compatibility warnings (substitutions, unsupported fields) and resource usage. `kubemu report` (ADR 0035) gives each test case its cluster's schedule, faults, kubemu's warning Events, peak pods and the process's RSS. Compatibility by observable workflow (issue #8), `testing/compat`: a versioned scenario list with a verdict per scenario and the validation gaps of the kinds it uses, as JSON and a short text view.
 - **Observability:** structured logs and an event trace (the basis for replay and determinism checks).
