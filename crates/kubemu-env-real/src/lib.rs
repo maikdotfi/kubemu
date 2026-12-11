@@ -180,6 +180,43 @@ pub mod process {
         std::thread::sleep(d);
     }
 
+    /// Runs `f` on every item, on at most `workers` threads at once, and
+    /// returns the results in item order once all have run. Blocking: for
+    /// synchronous shell code (layer downloads) that is already off the
+    /// async runtime. One item, or one worker, runs on the calling thread.
+    pub fn map_concurrent<T: Sync, R: Send>(
+        items: &[T],
+        workers: usize,
+        f: impl Fn(&T) -> R + Sync,
+    ) -> Vec<R> {
+        let workers = workers.min(items.len());
+        if workers <= 1 {
+            return items.iter().map(f).collect();
+        }
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let out: Vec<std::sync::Mutex<Option<R>>> =
+            items.iter().map(|_| std::sync::Mutex::new(None)).collect();
+        std::thread::scope(|s| {
+            for _ in 0..workers {
+                s.spawn(|| {
+                    loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(item) = items.get(i) else { break };
+                        let r = f(item);
+                        *out[i].lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
+                    }
+                });
+            }
+        });
+        out.into_iter()
+            .map(|m| {
+                m.into_inner()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .expect("every item ran")
+            })
+            .collect()
+    }
+
     /// Whether this process runs as root (effective UID 0), which privileged
     /// paths such as rootful layer extraction need (ADR 0004).
     pub fn is_root() -> bool {

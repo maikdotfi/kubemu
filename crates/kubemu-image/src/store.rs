@@ -36,6 +36,10 @@ pub const STORE_VERSION: u64 = 1;
 /// Overlay's practical lower-layer limit (ADR 0005).
 pub const MAX_LAYERS: usize = 500;
 
+/// Layers one pull downloads at once, as containerd's
+/// `max_concurrent_downloads` default.
+pub const CONCURRENT_LAYERS: usize = 3;
+
 /// Plain overlay over extracted layers (ADR 0005, option 1).
 pub struct OverlayStore {
     root: PathBuf,
@@ -55,6 +59,22 @@ impl<R: Read> Read for Cancellable<'_, R> {
             return Err(io::Error::other("pull cancelled"));
         }
         self.0.read(buf)
+    }
+}
+
+/// Copies everything read through it to `out`, counting it.
+struct Tee<R, W> {
+    inner: R,
+    out: W,
+    n: u64,
+}
+
+impl<R: Read, W: io::Write> Read for Tee<R, W> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.out.write_all(&buf[..n])?;
+        self.n += n as u64;
+        Ok(n)
     }
 }
 
@@ -256,7 +276,10 @@ impl OverlayStore {
         Ok(buf)
     }
 
-    /// Extracts a layer unless its tree is already there.
+    /// Extracts a layer unless its tree is already there: from its stored
+    /// blob, or as it downloads, writing the blob on the way, so extraction
+    /// ends when the download does. Blob and tree are renamed into place
+    /// only once the blob's digest and the tree's diffID both match.
     fn ensure_layer(
         &self,
         image: &Reference,
@@ -268,13 +291,56 @@ impl OverlayStore {
         if fs::symlink_metadata(&dest).is_ok() {
             return Ok(());
         }
-        let blob = self.ensure_blob(image, desc, creds)?;
-        let (tmp, ()) = self
+        let blob = self.blob_path(&desc.digest);
+        let stored = fs::symlink_metadata(&blob).is_ok();
+        let body = if stored {
+            None
+        } else {
+            let body = self
+                .source
+                .blob(image, &desc.digest, creds)
+                .map_err(|e| Error::Pull(format!("{image}: {e}")))?;
+            Some(body)
+        };
+        let (tree, ()) = self
             .with_temp(|p| fs::create_dir(p, 0o755))
             .map_err(|e| store_err("tmp", e))?;
+        let mut blob_tmp = None;
         let res = (|| {
-            let f = fs::open(&blob).map_err(|e| store_err(&desc.digest, e))?;
-            let x = layer::extract(Cancellable(f, &self.cancelled), &tmp, self.mode)
+            let unpacked = match body {
+                None => {
+                    let f = fs::open(&blob).map_err(|e| store_err(&desc.digest, e))?;
+                    layer::extract(Cancellable(f, &self.cancelled), &tree, self.mode)
+                }
+                Some(body) => {
+                    let (tmp, f) = self
+                        .with_temp(|p| fs::create_new(p, 0o644))
+                        .map_err(|e| store_err("tmp", e))?;
+                    blob_tmp = Some(tmp);
+                    let mut r = Tee {
+                        inner: HashingReader::new(
+                            Cancellable(body, &self.cancelled).take(desc.size + 1),
+                        ),
+                        out: f,
+                        n: 0,
+                    };
+                    let unpacked = layer::extract(&mut r, &tree, self.mode);
+                    // The rest of the blob (compression trailers), also after
+                    // a failed extraction: a corrupt download explains it.
+                    io::copy(&mut r, &mut io::sink())
+                        .map_err(|e| Error::Pull(format!("{image}: blob {}: {e}", desc.digest)))?;
+                    let n = r.n;
+                    let got = r.inner.finish().map_err(|e| store_err(&desc.digest, e))?;
+                    if n != desc.size || got != desc.digest {
+                        return Err(Error::Pull(format!(
+                            "{image}: blob {} arrived as {got} ({n} bytes, want {})",
+                            desc.digest, desc.size
+                        )));
+                    }
+                    unpacked
+                }
+            };
+            let x = unpacked
                 .map_err(|e| Error::Pull(format!("{image}: layer {}: {e}", desc.digest)))?;
             if &x.diff_id != diff_id {
                 return Err(Error::Pull(format!(
@@ -282,18 +348,24 @@ impl OverlayStore {
                     desc.digest, x.diff_id
                 )));
             }
-            match fs::rename(&tmp, &dest) {
+            if let Some(tmp) = &blob_tmp {
+                fs::rename(tmp, &blob).map_err(|e| store_err(&desc.digest, e))?;
+            }
+            match fs::rename(&tree, &dest) {
                 Ok(()) => Ok(()),
-                // Another process extracted it first.
+                // Another process (or pull) extracted it first.
                 Err(_) if fs::symlink_metadata(&dest).is_ok() => {
-                    let _ = fs::remove_dir_all(&tmp);
+                    let _ = fs::remove_dir_all(&tree);
                     Ok(())
                 }
                 Err(e) => Err(store_err(diff_id, e)),
             }
         })();
         if res.is_err() {
-            let _ = fs::remove_dir_all(&tmp);
+            let _ = fs::remove_dir_all(&tree);
+            if let Some(tmp) = &blob_tmp {
+                let _ = fs::remove_file(tmp);
+            }
         }
         res
     }
@@ -372,8 +444,29 @@ impl OverlayStore {
         let config_path = self.ensure_blob(r, &m.config, creds)?;
         let config_bytes = self.read_small(&config_path)?;
         let image = self.image_from(r, repo_digest, manifest_digest, &m, &config_bytes)?;
+        // Each distinct layer once: two pulls of one layer would download it
+        // twice and race to rename the same tree.
+        let mut layers: Vec<(&Descriptor, &Digest)> = Vec::new();
         for (desc, diff_id) in m.layers.iter().zip(&image.config.diff_ids) {
-            self.ensure_layer(r, desc, diff_id, creds)?;
+            if !layers.iter().any(|(_, d)| *d == diff_id) {
+                layers.push((desc, diff_id));
+            }
+        }
+        let mut errors: Vec<Error> = kubemu_env_real::process::map_concurrent(
+            &layers,
+            CONCURRENT_LAYERS,
+            |(desc, diff_id)| self.ensure_layer(r, desc, diff_id, creds),
+        )
+        .into_iter()
+        .filter_map(Result::err)
+        .collect();
+        match errors.len() {
+            0 => {}
+            1 => return Err(errors.remove(0)),
+            _ => {
+                let all: Vec<String> = errors.iter().map(ToString::to_string).collect();
+                return Err(Error::Pull(all.join("; ")));
+            }
         }
         let record = json!({
             "repoDigest": image.repo_digest.to_string(),

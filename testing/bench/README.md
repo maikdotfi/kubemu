@@ -11,6 +11,7 @@ Benchmarks for the resource and latency budgets in PLAN.md §4.4 (`kubemu-bench`
 | `fork_10k_objects_us` | the same with 10k ConfigMaps | < 50 ms | budget |
 | `ref_install_ready_ms` | `helm install` of [`testing/corpus/reference-app`](../corpus/reference-app) under `kubemu up --executor real` until `GET /info` through the ingress answers 200 (PostgREST answers only once it read Postgres), images cached | < 10 s | budget |
 | `ref_kubemu_rss_mib` | RSS of that `kubemu up` with the app running | - | tracked |
+| `ref_cold_pull_ms` | `kubemu image pull` of the reference app's images (its `values.yaml`'s `image:` lines) into an empty store, once, before the installs ([#64](https://github.com/maikdotfi/kubemu/issues/64)) | - | tracked |
 | `ten_clusters_ready_ms` | ten `kubemu up`s (own CIDRs), the app installed in all at once, until all ten answer | - | tracked |
 | `ten_clusters_mem_mib` | host memory in use (`MemTotal - MemAvailable`) with the ten running, above what the host used before | < 8 GiB | budget |
 | `ten_clusters_cpu_cores` | host CPU busy (`/proc/stat`) over 10 s, after 10 s of the ten running | < 4 cores | budget |
@@ -34,6 +35,8 @@ Each is the median of 5 runs (store forks: of 50, scenario forks: of 11; `--runs
 Reference app, measured on a 2-vCPU, 7.5 GiB orb on 2026-11-30 (release build): 5.8 s from `helm install` to serving, of which Postgres's `initdb` and init script take 3.8 s and the readiness probe period up to 1 s; `kubemu up` at 31 MiB RSS with the app running; ten clusters with the app serving after 31 s, using 649 MiB of host memory and 0.46 cores once settled, with no OOM kill. Rerun on 2026-12-04 with Helm 4's defaults (server-side apply; before, the bench passed `--server-side=false`), medians of 3, on an orb that had just run the corpus benches: 7.6 s to serving, 40 MiB RSS; ten clusters serving after 55 s, using 1660 MiB and 1.5 cores, no OOM kill. These are within budget; the difference from the earlier run is not yet explained.
 
 Operator corpus cases, measured on the same orb on 2026-12-04 (release build, medians of 3 warm runs): cert-manager installs in 9.2 s and issues a self-signed Certificate 1.5 s later, with `kubemu up` at 77 MiB RSS and 90 MiB more host memory in use. CloudNativePG's operator rolls out in 7.3 s; its three-instance Cluster is healthy 60.5 s later (`initdb`, then the two replicas cloned one after the other), with `kubemu up` at 84 MiB RSS and 741 MiB more host memory in use, most of it the three Postgres servers. The budgets are about two to three times these numbers, for shared runners' noise. The cold priming run's Postgres image (263 MB compressed) took about 10 minutes to pull on the orb.
+
+Cold pulls, measured on a 2-vCPU orb on 2026-12-11 (release build without LTO, `kubemu image pull` into an empty store, the same binary with the old and new image store, alternating runs): up to three layers at once, each extracted while it downloads ([#64](https://github.com/maikdotfi/kubemu/issues/64)), took ingress-nginx's controller v1.15.1 (116 MB) from 14.8 s to 10.4 s, `postgres:17.6-alpine` (111 MB) from 16.6 s to 11.4 s (each the mean of 2 runs, which were within 1 s of each other) and CloudNativePG's `postgresql:18.0-system-trixie` (276 MB) from 38.5 s to 25.4 s (1 run each).
 
 ## App continuity across a Helm config change, kubemu vs kind
 

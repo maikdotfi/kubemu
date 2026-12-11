@@ -621,6 +621,30 @@ fn rejects_corrupt_blobs_and_wrong_diff_ids_without_leaving_files() {
         .unwrap_err();
     assert!(err.to_string().contains("but the config says"), "{err}");
 
+    // Layers pulled together each report their own error.
+    let other = Tar::new().file("g", b"more", 0o644).finish();
+    let mut l = Layout::new(dir.join("layout3"));
+    l.image(
+        "linux/amd64",
+        &[
+            (good.clone(), Compression::None),
+            (other.clone(), Compression::None),
+        ],
+        Some(vec![
+            Digest::of(b"x").to_string(),
+            Digest::of(b"y").to_string(),
+        ]),
+    );
+    l.tag("two-bad");
+    let (store, _) = open_store(&root, &l.root, Mode::Unprivileged, amd64());
+    let err = store
+        .ensure("x.io/a:two-bad", PullPolicy::Always, None)
+        .unwrap_err()
+        .to_string();
+    for t in [&good, &other] {
+        assert!(err.contains(&format!("layer {}", Digest::of(t))), "{err}");
+    }
+
     // A blob whose bytes do not match its digest.
     let mut l = Layout::new(dir.join("layout2"));
     l.image("linux/amd64", &[(good.clone(), Compression::None)], None);
@@ -1089,7 +1113,16 @@ fn a_cancelled_pull_stops_mid_blob_and_leaves_no_files() {
     let mut l = Layout::new(dir.join("layout"));
     // Uncompressed and large, so the blob takes many reads.
     let big = Tar::new().file("big", &vec![7u8; 1 << 20], 0o644).finish();
-    l.image("linux/amd64", &[(big.clone(), Compression::None)], None);
+    // A second layer, in flight at the same time, stops too.
+    let big2 = Tar::new().file("big2", &vec![8u8; 1 << 20], 0o644).finish();
+    l.image(
+        "linux/amd64",
+        &[
+            (big.clone(), Compression::None),
+            (big2.clone(), Compression::None),
+        ],
+        None,
+    );
     l.tag("v1");
     let root = dir.join("store");
     let flag = Arc::new(std::sync::OnceLock::new());
@@ -1109,13 +1142,163 @@ fn a_cancelled_pull_stops_mid_blob_and_leaves_no_files() {
         "{err}"
     );
     assert!(tmp_is_empty(&root));
-    assert!(!exists(
-        &root.join("blobs/sha256").join(Digest::of(&big).hex())
-    ));
-    assert!(!exists(&layer_dir(&root, &big)));
+    for t in [&big, &big2] {
+        assert!(!exists(
+            &root.join("blobs/sha256").join(Digest::of(t).hex())
+        ));
+        assert!(!exists(&layer_dir(&root, t)));
+    }
 
     // Cancelling is the store's, not the cache's: a new store pulls.
     let (store, _) = open_store(&root, &l.root, Mode::Unprivileged, amd64());
     store.ensure("x.io/a:v1", PullPolicy::Always, None).unwrap();
     assert!(is_dir(&layer_dir(&root, &big)));
+}
+
+/// What [`Gated`]'s blob bodies saw.
+#[derive(Default)]
+struct GateState {
+    started: usize,
+    in_flight: usize,
+    max_in_flight: usize,
+    /// Layers whose first file was on disk before their blob ended.
+    extracted_before_eof: usize,
+}
+
+#[derive(Default)]
+struct Gate {
+    state: std::sync::Mutex<GateState>,
+    cv: std::sync::Condvar,
+}
+
+/// Serves blobs from a layout; each layer body holds its first read until
+/// three layers have started (or 10 s pass), and at its end checks the
+/// store's `tmp/` for the layer's file `f<i>`.
+struct Gated {
+    layout: OciLayout,
+    gate: Arc<Gate>,
+    store: PathBuf,
+    /// Layer blob digest → the file name it holds.
+    files: Vec<(Digest, String)>,
+}
+
+struct GatedBody {
+    inner: Box<dyn Read + Send>,
+    gate: Arc<Gate>,
+    tmp: PathBuf,
+    file: String,
+    started: bool,
+    ended: bool,
+}
+
+impl Read for GatedBody {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if !self.started {
+            self.started = true;
+            let mut s = self.gate.state.lock().unwrap();
+            s.started += 1;
+            s.in_flight += 1;
+            s.max_in_flight = s.max_in_flight.max(s.in_flight);
+            self.gate.cv.notify_all();
+            let (s, _) = self
+                .gate
+                .cv
+                .wait_timeout_while(s, std::time::Duration::from_secs(10), |s| s.started < 3)
+                .unwrap();
+            drop(s);
+        }
+        let n = self.inner.read(buf)?;
+        if n == 0 && !self.ended {
+            self.ended = true;
+            let early = fs::read_dir_names(&self.tmp)
+                .unwrap()
+                .iter()
+                .any(|d| exists(&self.tmp.join(d).join(&self.file)));
+            let mut s = self.gate.state.lock().unwrap();
+            s.in_flight -= 1;
+            s.extracted_before_eof += usize::from(early);
+        }
+        Ok(n)
+    }
+}
+
+impl Source for Gated {
+    fn manifest(
+        &self,
+        i: &Reference,
+        r: &str,
+        c: Option<&Credentials>,
+    ) -> Result<kubemu_image::source::Fetched, String> {
+        self.layout.manifest(i, r, c)
+    }
+    fn blob(
+        &self,
+        i: &Reference,
+        d: &Digest,
+        c: Option<&Credentials>,
+    ) -> Result<Box<dyn Read + Send>, String> {
+        let body = self.layout.blob(i, d, c)?;
+        let Some((_, file)) = self.files.iter().find(|(f, _)| f == d) else {
+            return Ok(body);
+        };
+        Ok(Box::new(GatedBody {
+            inner: body,
+            gate: Arc::clone(&self.gate),
+            tmp: self.store.join("tmp"),
+            file: file.clone(),
+            started: false,
+            ended: false,
+        }))
+    }
+}
+
+/// Issue #64: a pull downloads up to three layers at once, and extracts
+/// each while it downloads.
+#[test]
+fn pulls_three_layers_at_once_and_extracts_while_downloading() {
+    let dir = scratch("parallel");
+    let mut l = Layout::new(dir.join("layout"));
+    // Uncompressed and larger than extraction's read buffer, so a layer's
+    // first file is written long before its blob ends.
+    let tars: Vec<(Vec<u8>, String)> = (0..4u8)
+        .map(|i| {
+            let name = format!("f{i}");
+            let tar = Tar::new().file(&name, &vec![i; 1 << 20], 0o644).finish();
+            (tar, name)
+        })
+        .collect();
+    let layers: Vec<(Vec<u8>, Compression)> = tars
+        .iter()
+        .map(|(t, _)| (t.clone(), Compression::None))
+        .collect();
+    l.image("linux/amd64", &layers, None);
+    l.tag("v1");
+    let root = dir.join("store");
+    let gate = Arc::new(Gate::default());
+    let source = Gated {
+        layout: OciLayout::open(&l.root).unwrap(),
+        gate: Arc::clone(&gate),
+        store: root.clone(),
+        files: tars
+            .iter()
+            .map(|(t, n)| (Digest::of(t), n.clone()))
+            .collect(),
+    };
+    let store =
+        OverlayStore::open(&root, Mode::Unprivileged, amd64(), env(), Box::new(source)).unwrap();
+    let image = store.ensure("x.io/a:v1", PullPolicy::Always, None).unwrap();
+    let s = gate.state.lock().unwrap();
+    assert_eq!(s.started, 4);
+    assert_eq!(s.max_in_flight, 3, "layers at once");
+    assert_eq!(
+        s.extracted_before_eof, 4,
+        "layers extracted while downloading"
+    );
+    drop(s);
+    assert!(tmp_is_empty(&root));
+    for (t, name) in &tars {
+        assert!(exists(&layer_dir(&root, t).join(name)));
+        assert!(exists(&root.join("blobs/sha256").join(Digest::of(t).hex())));
+    }
+    assert_eq!(store.lookup(&image.reference).unwrap(), Some(image));
 }

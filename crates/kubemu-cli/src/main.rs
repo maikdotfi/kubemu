@@ -16,7 +16,7 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     ("kubeconfig", "print a kubeconfig for a cluster", ""),
     (
         "image",
-        "load local images without a registry (image load)",
+        "put images into the host's store: from archives (image load) or registries (image pull)",
         "",
     ),
     ("snapshot", "save, fork and delete cluster snapshots", ""),
@@ -56,25 +56,143 @@ fn usage() {
     );
 }
 
-const UP_USAGE: &str = "usage: kubemu up [--cluster NAME] [--host HOST] [--port PORT] [--kubeconfig FILE] [--seed N] [--watch-log EVENTS] [--pod-cidr CIDR] [--service-cidr CIDR] [--executor sim|real] [--state-dir DIR] [--volume-dir DIR] [--ingress-port PORT] [--authorization rbac|allow-all] [--network-policy on|off]\n  --executor real runs pods as real containers (needs root, ADR 0004); sim only models them (no containers run). The default is real as root, else sim. State, images and logs live under --state-dir (default /var/lib/kubemu, not on overlayfs); the cluster's objects are in memory only, so a restart starts an empty cluster.\n  CIDRs default to 10.64.0.0/16 (pods) and 10.128.0.0/16 (Services), whatever else runs on the host: with --executor real each cluster has a network namespace of its own (ADR 0032), so pod and Service IPs are reached from pods, kubectl port-forward and exec, or `nsenter --net=/run/kubemu/netns/<pid>-<cluster>`, not from the host.\n  PersistentVolumes are provisioned as directories under DIR/<cluster> (default: <state-dir>/volumes with --executor real, else a fresh directory under the temp dir).\n  --ingress-port serves the built-in Ingress controller (IngressClass kubemu, the default) on HOST:PORT, HTTP and HTTPS on the one port; 0 picks a free port. Without it Ingresses are not served.\n  --authorization rbac (the default) enforces RBAC on every request that carries a ServiceAccount token, as kind; requests without credentials and the kubeconfig's token are cluster-admin. allow-all turns it off (ADR 0036).\n  --network-policy on (the default) enforces NetworkPolicies on connections through Services and on cluster DNS queries, as kind; pod-to-pod connections by IP are not enforced yet. off turns it off (ADR 0037).";
+const UP_USAGE: &str = "usage: kubemu up [--cluster NAME] [--host HOST] [--port PORT] [--kubeconfig FILE] [--seed N] [--watch-log EVENTS] [--pod-cidr CIDR] [--service-cidr CIDR] [--executor sim|real] [--state-dir DIR] [--volume-dir DIR] [--ingress-port PORT] [--authorization rbac|allow-all] [--network-policy on|off] [--pull REF]...\n  --executor real runs pods as real containers (needs root, ADR 0004); sim only models them (no containers run). The default is real as root, else sim. State, images and logs live under --state-dir (default /var/lib/kubemu, not on overlayfs); the cluster's objects are in memory only, so a restart starts an empty cluster.\n  CIDRs default to 10.64.0.0/16 (pods) and 10.128.0.0/16 (Services), whatever else runs on the host: with --executor real each cluster has a network namespace of its own (ADR 0032), so pod and Service IPs are reached from pods, kubectl port-forward and exec, or `nsenter --net=/run/kubemu/netns/<pid>-<cluster>`, not from the host.\n  PersistentVolumes are provisioned as directories under DIR/<cluster> (default: <state-dir>/volumes with --executor real, else a fresh directory under the temp dir).\n  --ingress-port serves the built-in Ingress controller (IngressClass kubemu, the default) on HOST:PORT, HTTP and HTTPS on the one port; 0 picks a free port. Without it Ingresses are not served.\n  --authorization rbac (the default) enforces RBAC on every request that carries a ServiceAccount token, as kind; requests without credentials and the kubeconfig's token are cluster-admin. allow-all turns it off (ADR 0036).\n  --network-policy on (the default) enforces NetworkPolicies on connections through Services and on cluster DNS queries, as kind; pod-to-pod connections by IP are not enforced yet. off turns it off (ADR 0037).\n  --pull REF (repeatable, --executor real) starts pulling REF into the image store as the cluster starts, before any pod asks for it, as `kubemu image pull` does ahead of time; a pod that needs REF before its pull ends downloads it too. Pull policies are unchanged: Always still asks the registry.";
 const KUBECONFIG_USAGE: &str = "usage: kubemu kubeconfig [--cluster NAME] [--host HOST] [--port PORT]\n  Prints an https kubeconfig for the cluster `kubemu up` serves on HOST:PORT, with its CA, which it reads from the running server (each start makes a new CA).";
-const IMAGE_USAGE: &str = "usage: kubemu image load [--state-dir DIR] [--name REF] <PATH | ->...\n  Loads images into the host's image store (DIR/images, default /var/lib/kubemu) without a registry, so pods with imagePullPolicy IfNotPresent or Never find them in every cluster on the host; no restart needed. Needs root, as `kubemu up` with real containers does (ADR 0004, 0024).\n  PATH is an OCI image layout directory (docker buildx --output type=oci, skopeo copy oci:, podman save --format oci-dir) or a docker save archive, as a directory or a tar (gzip too); - reads the tar from stdin:\n    docker save myapp:dev | sudo kubemu image load -\n  Images keep the names the archive gives them (docker save's tags; io.containerd.image.name or a full org.opencontainers.image.ref.name in an OCI layout), so myapp:dev is docker.io/library/myapp:dev. --name REF names a one-image archive instead, and is needed when it has no full name (buildx writes a bare tag like latest).\n  A same-tag rebuild loads under a new digest: new containers report the new imageID, so `kubectl rollout restart` picks it up. imagePullPolicy Always still asks the registry, as on kind.";
+const IMAGE_USAGE: &str = "usage: kubemu image load [--state-dir DIR] [--name REF] <PATH | ->...\n       kubemu image pull [--state-dir DIR] REF...\n  Both put images into the host's image store (DIR/images, default /var/lib/kubemu), so pods with imagePullPolicy IfNotPresent or Never find them in every cluster on the host; no restart needed. Both need root, as `kubemu up` with real containers does (ADR 0004, 0024).\n  pull downloads images from their registries ahead of time, anonymously (pods' imagePullSecrets are not available here), so a CI job can pull while it builds; `kubemu up --pull REF` pulls when the cluster starts instead. It always asks the registry for the tag's current image, as `docker pull` does, and skips layers the store already has.\n  load reads images without a registry. PATH is an OCI image layout directory (docker buildx --output type=oci, skopeo copy oci:, podman save --format oci-dir) or a docker save archive, as a directory or a tar (gzip too); - reads the tar from stdin:\n    docker save myapp:dev | sudo kubemu image load -\n  Images keep the names the archive gives them (docker save's tags; io.containerd.image.name or a full org.opencontainers.image.ref.name in an OCI layout), so myapp:dev is docker.io/library/myapp:dev. --name REF names a one-image archive instead, and is needed when it has no full name (buildx writes a bare tag like latest).\n  A same-tag rebuild loads under a new digest: new containers report the new imageID, so `kubectl rollout restart` picks it up. imagePullPolicy Always still asks the registry, as on kind, also for a loaded or pulled image.";
+
+/// `kubemu image load|pull` (ADR 0024).
+fn image(args: &[String]) -> ExitCode {
+    match args.first().map(String::as_str) {
+        Some("load") => image_load(&args[1..]),
+        Some("pull") => image_pull(&args[1..]),
+        _ => {
+            eprintln!("kubemu image: the image commands are load and pull\n{IMAGE_USAGE}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+/// The host's image store directory under `state_dir`, created; `cmd`
+/// names the command in errors.
+fn image_root(cmd: &str, state_dir: &std::path::Path) -> Result<std::path::PathBuf, ExitCode> {
+    if !kubemu_env_real::process::is_root() {
+        eprintln!(
+            "kubemu {cmd}: the image store holds layers with their owners, which needs root (ADR 0004); run `sudo kubemu {cmd} ...`"
+        );
+        return Err(ExitCode::FAILURE);
+    }
+    let root = state_dir.join("images");
+    if let Err(e) = kubemu_env_real::fs::create_dir_all(&root) {
+        eprintln!("kubemu {cmd}: cannot create {}: {e}", root.display());
+        return Err(ExitCode::FAILURE);
+    }
+    if kubemu_env_real::linux::is_overlayfs(&root).unwrap_or(false) {
+        eprintln!(
+            "kubemu {cmd}: {} is on overlayfs, which cannot hold image layers; pass --state-dir on another filesystem (the one `kubemu up` uses)",
+            root.display()
+        );
+        return Err(ExitCode::FAILURE);
+    }
+    Ok(root)
+}
+
+/// The host's image store at `root`, pulling from registries.
+fn registry_store(
+    root: &std::path::Path,
+    env: &kubemu_env::Env,
+) -> Result<kubemu_image::OverlayStore, kubemu_image::Error> {
+    kubemu_image::OverlayStore::open(
+        root,
+        kubemu_image::Mode::Rootful,
+        kubemu_image::Platform::host(),
+        env.clone(),
+        Box::new(kubemu_image::Registry::new()),
+    )
+}
+
+/// Makes `image` present as `policy` says, anonymously; describes what it
+/// pulled and how long that took.
+fn pull_image(
+    store: &kubemu_image::OverlayStore,
+    env: &kubemu_env::Env,
+    image: &str,
+    policy: kubemu_image::PullPolicy,
+) -> Result<String, kubemu_image::Error> {
+    use kubemu_image::ImageStore;
+    let start = env.clock.now();
+    let i = store.ensure(image, policy, None)?;
+    let took = env.clock.now().saturating_since(start);
+    Ok(format!(
+        "{} ({:.1} MB, imageID {}) in {:.1}s",
+        i.reference,
+        i.size as f64 / 1e6,
+        i.image_id(),
+        took.as_secs_f64()
+    ))
+}
+
+/// `kubemu image pull`: registry images into the store ahead of the pods
+/// that use them (issue #64).
+fn image_pull(args: &[String]) -> ExitCode {
+    let fail = |e: &str| {
+        eprintln!("kubemu image pull: {e}\n{IMAGE_USAGE}");
+        ExitCode::from(2)
+    };
+    let (mut state_dir, mut refs) = (std::path::PathBuf::from("/var/lib/kubemu"), Vec::new());
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--state-dir" => match it.next() {
+                Some(v) => state_dir = v.into(),
+                None => return fail("--state-dir needs a value"),
+            },
+            f if f.starts_with('-') => return fail(&format!("unknown argument {f:?}")),
+            r => match kubemu_image::Reference::parse(r) {
+                Ok(_) => refs.push(r.to_owned()),
+                Err(e) => return fail(&format!("{r:?}: {e}")),
+            },
+        }
+    }
+    if refs.is_empty() {
+        return fail("no image given");
+    }
+    let root = match image_root("image pull", &state_dir) {
+        Ok(r) => r,
+        Err(c) => return c,
+    };
+    let (env, _) = kubemu_env_real::real_env(None);
+    let store = match registry_store(&root, &env) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("kubemu image pull: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut code = ExitCode::SUCCESS;
+    for r in &refs {
+        match pull_image(&store, &env, r, kubemu_image::PullPolicy::Always) {
+            Ok(done) => println!("pulled {done}"),
+            Err(e) => {
+                eprintln!("kubemu image pull: {r}: {e}");
+                code = ExitCode::FAILURE;
+            }
+        }
+    }
+    code
+}
 
 /// `kubemu image load`: archives into the image store (ADR 0024).
-fn image(args: &[String]) -> ExitCode {
+fn image_load(args: &[String]) -> ExitCode {
     let fail = |e: &str| {
         eprintln!("kubemu image load: {e}\n{IMAGE_USAGE}");
         ExitCode::from(2)
     };
-    if args.first().map(String::as_str) != Some("load") {
-        return fail("the only image command is load");
-    }
     let (mut state_dir, mut name, mut paths) = (
         std::path::PathBuf::from("/var/lib/kubemu"),
         None,
         Vec::new(),
     );
-    let mut it = args[1..].iter();
+    let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--state-dir" | "--name" => {
@@ -98,24 +216,10 @@ fn image(args: &[String]) -> ExitCode {
     if name.is_some() && paths.len() > 1 {
         return fail("--name names one archive's image; give one PATH");
     }
-    if !kubemu_env_real::process::is_root() {
-        eprintln!(
-            "kubemu image load: the image store holds layers with their owners, which needs root (ADR 0004); run `sudo kubemu image load ...`"
-        );
-        return ExitCode::FAILURE;
-    }
-    let root = state_dir.join("images");
-    if let Err(e) = kubemu_env_real::fs::create_dir_all(&root) {
-        eprintln!("kubemu image load: cannot create {}: {e}", root.display());
-        return ExitCode::FAILURE;
-    }
-    if kubemu_env_real::linux::is_overlayfs(&root).unwrap_or(false) {
-        eprintln!(
-            "kubemu image load: {} is on overlayfs, which cannot hold image layers; pass --state-dir on another filesystem (the one `kubemu up` uses)",
-            root.display()
-        );
-        return ExitCode::FAILURE;
-    }
+    let root = match image_root("image load", &state_dir) {
+        Ok(r) => r,
+        Err(c) => return c,
+    };
     let (env, _) = kubemu_env_real::real_env(None);
     let platform = kubemu_image::Platform::host();
     for p in &paths {
@@ -189,6 +293,8 @@ struct Opts {
     authorization: kubemu_api::authz::Mode,
     /// Whether NetworkPolicies are enforced (ADR 0037).
     network_policy: bool,
+    /// Images to pull as the cluster starts (`--pull`, issue #64).
+    pull: Vec<String>,
 }
 
 fn parse_opts(args: &[String], allow_up: bool) -> Result<Opts, String> {
@@ -207,6 +313,7 @@ fn parse_opts(args: &[String], allow_up: bool) -> Result<Opts, String> {
         ingress_port: None,
         authorization: kubemu_api::authz::Mode::Rbac,
         network_policy: true,
+        pull: Vec::new(),
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -266,6 +373,11 @@ fn parse_opts(args: &[String], allow_up: bool) -> Result<Opts, String> {
                     v => return Err(format!("--network-policy is on or off, not {v:?}")),
                 }
             }
+            "--pull" if allow_up => {
+                let r = val()?;
+                kubemu_image::Reference::parse(&r).map_err(|e| format!("--pull {r:?}: {e}"))?;
+                o.pull.push(r);
+            }
             other => return Err(format!("unknown argument {other:?}")),
         }
     }
@@ -286,6 +398,12 @@ fn network(o: &Opts) -> Result<kubemu_api::ClusterNetwork, String> {
 /// snapshots that `kubemu snapshot fork` starts in this process (ADR 0033).
 fn up(o: Opts) -> ExitCode {
     let real = o.real.unwrap_or_else(kubemu_env_real::process::is_root);
+    if !real && !o.pull.is_empty() {
+        eprintln!(
+            "kubemu up: --pull needs --executor real: simulated pods use no images\n{UP_USAGE}"
+        );
+        return ExitCode::from(2);
+    }
     let net = match network(&o) {
         Ok(n) => n,
         Err(e) => {
@@ -367,6 +485,7 @@ fn up(o: Opts) -> ExitCode {
         }
     };
     let (env, seed) = kubemu_env_real::real_env(o.seed);
+    let pull_env = env.clone();
     let mut api = kubemu_api::Api::with_log_capacity(env.clone(), o.watch_log);
     api.set_authorization(o.authorization);
     api.add_cluster_with(&o.cluster, net);
@@ -491,6 +610,7 @@ fn up(o: Opts) -> ExitCode {
             "; under the sim executor they are synthetic: logs are lifecycle lines, exec runs a few builtins (echo, cat, true, false, hostname, sh -c 'exit N'), attach and port-forward echo"
         }
     );
+    let pull_cancel = (!o.pull.is_empty()).then(|| prepull(&rt, pull_env, &o));
     rt.block_on(async {
         let _ = tokio::signal::ctrl_c().await;
         eprintln!("kubemu: shutting down");
@@ -503,6 +623,9 @@ fn up(o: Opts) -> ExitCode {
     // it has removed the rest, so waiting for it means nothing is left
     // when `kubemu up` exits.
     host.close_all();
+    if let Some(c) = pull_cancel {
+        c.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
     rt.shutdown_timeout(std::time::Duration::from_secs(5));
     if let Some(z) = &host.zygote {
         let z = z.lock().expect("zygote poisoned");
@@ -510,6 +633,39 @@ fn up(o: Opts) -> ExitCode {
         let _ = kubemu_env_real::zygote::wait(z.pid());
     }
     ExitCode::SUCCESS
+}
+
+/// `kubemu up --pull`: pulls the images into the host's store on a
+/// blocking thread, one after another, unless present. Returns the flag
+/// that abandons them at shutdown.
+fn prepull(
+    rt: &tokio::runtime::Runtime,
+    env: kubemu_env::Env,
+    o: &Opts,
+) -> Arc<std::sync::atomic::AtomicBool> {
+    let root = o.state_dir.join("images");
+    let store = match registry_store(&root, &env) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("kubemu: WARNING: --pull: {e}");
+            return Arc::default();
+        }
+    };
+    let cancel = store.cancel_flag();
+    let cancelled = Arc::clone(&cancel);
+    let images = o.pull.clone();
+    eprintln!("kubemu: pulling {} image(s) (--pull)", images.len());
+    rt.spawn_blocking(move || {
+        for i in &images {
+            match pull_image(&store, &env, i, kubemu_image::PullPolicy::IfNotPresent) {
+                Ok(done) => eprintln!("kubemu: pulled {done}"),
+                // Abandoned at shutdown: nothing to report.
+                Err(_) if cancelled.load(std::sync::atomic::Ordering::Relaxed) => return,
+                Err(e) => eprintln!("kubemu: WARNING: --pull {i}: {e}"),
+            }
+        }
+    });
+    cancel
 }
 
 const SNAPSHOT_USAGE: &str = "usage: kubemu snapshot save NAME [--cluster C] | fork NAME --to F [--port P] [--ingress-port P] [--kubeconfig FILE] [--wait] | fork --from C --to F [...] | delete NAME   [--host HOST] [--server-port PORT]\n  Snapshots and forks live in the running `kubemu up` (ADR 0033), reached on HOST:PORT (default 127.0.0.1:6443, its --host and --port).\n  save freezes the cluster's pods, captures its objects and copies its volumes, then thaws them.\n  fork starts cluster F from a snapshot (or, with --from, from a fresh one of a live cluster) with the same objects, addresses and keys; its pods restart as after a node reboot, its volumes are copy-on-write. Its API server and ingress get free ports unless given; --kubeconfig writes its kubeconfig, else the reply prints its server. --wait returns once every pod that was Ready in the snapshot is Ready again. Forks do not serve NodePorts on the host.\n  delete removes a snapshot no running fork uses.";

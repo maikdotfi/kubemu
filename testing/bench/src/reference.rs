@@ -6,6 +6,8 @@
 //!   answers 200, which PostgREST does only once it has read the database;
 //!   with a warm image cache (one install and uninstall first).
 //! - `ref_kubemu_rss_mib`: `kubemu up`'s RSS with the app running.
+//! - `ref_cold_pull_ms`: `kubemu image pull` of the app's images (its
+//!   `values.yaml`'s `image:`s) into an empty store, first; tracked.
 //! - `ten_clusters_*`: ten `kubemu up`s, each with its own CIDRs and the
 //!   app installed at once; how long until all ten answer, then the host
 //!   memory in use (`MemTotal - MemAvailable`) above what it used before
@@ -184,6 +186,7 @@ pub fn measure(env: &Env, t: &Tools, runs: usize) -> Result<Vec<Metric>, String>
     }
     fs::create_dir_all(t.state).map_err(|e| e.to_string())?;
     let ms = |d: Duration| d.as_secs_f64() * 1e3;
+    let cold_pull = cold_pull(env, t)?;
 
     // One cluster: install to ready, warm, `runs` times.
     let c = Cluster::start(t.kubemu, t.state, 0)?;
@@ -250,6 +253,7 @@ pub fn measure(env: &Env, t: &Tools, runs: usize) -> Result<Vec<Metric>, String>
             crate::median(ready),
         ),
         Metric::new("ref_kubemu_rss_mib", "MiB", None, rss),
+        Metric::new("ref_cold_pull_ms", "ms", None, ms(cold_pull)),
         Metric::new("ten_clusters_ready_ms", "ms", None, ms(all_ready)),
         Metric::new(
             "ten_clusters_mem_mib",
@@ -259,6 +263,34 @@ pub fn measure(env: &Env, t: &Tools, runs: usize) -> Result<Vec<Metric>, String>
         ),
         Metric::new("ten_clusters_cpu_cores", "cores", Some(4.0), cores),
     ])
+}
+
+/// How long `kubemu image pull` of the chart's images takes into an empty
+/// store next to the benchmark's (issue #64). Once: the registry's and the
+/// network's speed vary more between runs than a median would hide.
+fn cold_pull(env: &Env, t: &Tools) -> Result<Duration, String> {
+    let values = read(&t.chart.join("values.yaml").to_string_lossy())?;
+    let images: Vec<&str> = values
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("image: "))
+        .collect();
+    let dir = t.state.join("cold-pull");
+    let dir_arg = dir.to_string_lossy();
+    let mut args = vec!["image", "pull", "--state-dir", &dir_arg];
+    args.extend(&images);
+    let _ = fs::remove_dir_all(&dir);
+    let start = env.clock.now();
+    let out = process::output(t.kubemu, &args).map_err(|e| format!("kubemu image pull: {e}"))?;
+    let took = env.clock.now().saturating_since(start);
+    let _ = fs::remove_dir_all(&dir);
+    if !out.status.success() {
+        return Err(format!(
+            "kubemu image pull {}: {}",
+            images.join(" "),
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    }
+    Ok(took)
 }
 
 /// `MemTotal - MemAvailable` in bytes.

@@ -354,6 +354,7 @@ Upstream's field selectors on other kinds (such as ReplicaSet `status.replicas` 
 | `postStart` and `preStop` hooks          | ✅ Yes     | |
 | Graceful termination                     | ✅ Yes     | |
 | Restart policies and CrashLoopBackOff    | ✅ Yes     | |
+| Image pulls                              | ✅ Yes     | Up to 3 layers at once, each extracted as it downloads; no pull progress. Pre-pull with `kubemu image pull` or `kubemu up --pull` |
 | Image pull secrets                       | 🚧 Partial | No wildcard or path-scoped keys, no credential provider plugins |
 | Resource requests and limits             | ❌ No      | Not enforced; OOM kills are reported as `Error` |
 | Ephemeral containers                     | ❌ No      | |

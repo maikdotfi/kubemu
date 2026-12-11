@@ -59,6 +59,8 @@ kubectl create deployment myapp --image=myapp:dev
 
 `kubemu image load` also takes a file or directory: `docker save -o` output, or an OCI layout from `docker buildx build --output type=oci`, `skopeo copy oci:` or `podman save --format oci-dir` (add `--name myapp:dev` when the layout carries only a bare tag, as buildx's does). Every cluster on the host sees the image at once. After a rebuild under the same tag, load it again and `kubectl rollout restart deployment/myapp`; the pods' `imageID` shows the new digest. Pass the same `--state-dir` as `kubemu up` if you changed it.
 
+Registry images can go in ahead of the pods too, so a CI job pulls them while it builds: `sudo kubemu image pull docker.io/library/postgres:17.6-alpine ...`, or `kubemu up --pull REF` (repeatable) to start pulling as the cluster starts. Pulls are anonymous, and `imagePullPolicy: Always` still asks the registry.
+
 Helm charts install with Helm 4's defaults, which apply server-side:
 
 ```sh
