@@ -174,13 +174,16 @@ fn not_pods_own(pod: &Value, v: &Value, claim: &Value) -> bool {
     v["ephemeral"].is_object() && !controlled_by(claim, object::uid(pod).unwrap_or(""))
 }
 
-/// Whether an unfinished pod in the claim's namespace mounts it
-/// (`podUsesPVC`): an ephemeral volume only uses its own claim, so a
-/// same-named claim another pod owns, or no pod does, is not held.
+/// Whether an unfinished, scheduled pod in the claim's namespace mounts
+/// it (`podUsesPVCForDeletion`): a pod without a node never starts with a
+/// deleting claim, so it does not hold one, and an ephemeral volume only
+/// uses its own claim, so a same-named claim another pod owns, or no pod
+/// does, is not held.
 fn in_use(pods: &[&Value], claim: &Value) -> bool {
     pods.iter().any(|p| {
         object::namespace(p) == object::namespace(claim)
             && !is_terminal(p)
+            && p["spec"]["nodeName"].as_str().is_some_and(|n| !n.is_empty())
             && p["spec"]["volumes"]
                 .as_array()
                 .into_iter()

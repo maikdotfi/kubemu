@@ -299,6 +299,24 @@ fn ephemeral_volumes_get_a_claim_owned_by_their_pod() {
 }
 
 #[test]
+fn a_pod_without_a_node_does_not_protect_its_claim() {
+    let mut c = Cluster::new(8);
+    let mut pod = ephemeral_pod("web");
+    pod["spec"].as_object_mut().unwrap().remove("nodeName");
+    c.post(PODS, pod);
+    c.run(1);
+    let first = c.claim("web-scratch");
+    assert!(object::finalizers(&first).contains(&PVC_PROTECTION.to_owned()));
+    // Unscheduled, so deleting its own claim completes
+    // (`podUsesPVCForDeletion`), and the pod gets a fresh one.
+    c.req("DELETE", &format!("{PVCS}/web-scratch"), None);
+    c.run(3);
+    let now = c.claim("web-scratch");
+    assert!(!object::is_deleting(&now), "still held: {now}");
+    assert_ne!(object::uid(&now), object::uid(&first));
+}
+
+#[test]
 fn an_ephemeral_volume_never_uses_a_claim_its_pod_does_not_own() {
     let mut c = Cluster::new(7);
     c.post(PVCS, claim("web-scratch", "1Gi", None));
