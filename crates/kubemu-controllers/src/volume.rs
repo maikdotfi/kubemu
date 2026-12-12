@@ -183,7 +183,9 @@ fn in_use(pods: &[&Value], claim: &Value) -> bool {
     pods.iter().any(|p| {
         object::namespace(p) == object::namespace(claim)
             && !is_terminal(p)
-            && p["spec"]["nodeName"].as_str().is_some_and(|n| !n.is_empty())
+            && p["spec"]["nodeName"]
+                .as_str()
+                .is_some_and(|n| !n.is_empty())
             && p["spec"]["volumes"]
                 .as_array()
                 .into_iter()
