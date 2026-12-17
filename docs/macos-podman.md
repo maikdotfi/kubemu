@@ -6,7 +6,7 @@ Kubemu builds and runs on Linux. On macOS, use Podman Machine for Linux and run 
 
 Have Podman and `kubectl` installed on the Mac, and run these commands from a checkout under your macOS home directory, which the default Podman Machine shares with the VM. The examples use `podman-machine-default` and assume it is Podman's default connection.
 
-If you don't have a machine yet, run `podman machine init --memory 8192 podman-machine-default` to give the Rust build room. Run `podman machine start podman-machine-default` if it is stopped.
+If you don't have a machine yet, run `podman machine init --memory 8192 podman-machine-default` to give the Rust build room. Run `podman machine start podman-machine-default` if it is stopped, and [correct the VM's clock](#correct-the-vms-clock) each time you start it.
 
 ```sh
 machine=podman-machine-default
@@ -37,7 +37,7 @@ podman machine ssh --username root "$machine" \
    systemctl enable --now kubemu.service' <<'UNIT'
 [Unit]
 Description=Kubemu local Kubernetes emulator
-After=network.target
+After=network.target time-sync.target
 
 [Service]
 Type=exec
@@ -61,6 +61,22 @@ podman machine ssh --username root "$machine" \
 ```
 
 Look for `cluster "kubemu" ready` in the logs. The service runs as root, starts with the VM, and keeps images and volumes under `/var/lib/kubemu` inside the VM. Cluster API objects live in memory and are cleared on restart.
+
+The unit starts after `time-sync.target`, but that waits for chrony only if `chrony-wait.service` is enabled, and chrony can take many minutes to find a time source after the VM boots. Correcting the clock from the Mac, below, is what keeps it right.
+
+## Correct the VM's clock
+
+A VM that was stopped for a while can boot with its clock hours off, and kubemu starts with that clock. When chrony later finds a time source, it steps the clock under the running cluster. Kubemu keeps working, but anything stamped before the step is off by the jump: node and pod ages, event times, node heartbeats, and the cluster CA's validity. A CA from a clock that was ahead is rejected by `kubectl` on the Mac until the clocks agree. Pods feel it too: a credential with a one-hour lifetime fetched before the step can expire minutes later.
+
+After every `podman machine start`, set the VM's clock from the Mac's. This does nothing when the clocks are within 30 seconds. Otherwise it also restarts kubemu if it is running, which clears cluster objects and creates a new CA, so reconnect as below afterwards.
+
+```sh
+drift=$(($(podman machine ssh --username root "$machine" 'date +%s') - $(date +%s)))
+if [ "${drift#-}" -gt 30 ]; then
+  podman machine ssh --username root "$machine" \
+    "date -u -s @$(date +%s) && systemctl try-restart kubemu.service"
+fi
+```
 
 ## Connect from macOS
 
@@ -94,7 +110,7 @@ Host kubemu-podman
 EOF
 ```
 
-Once the service is ready, run the following. After a VM restart, use the same commands to reconnect and fetch the cluster's new CA. Use the same `machine` and `config_dir` values in a new shell.
+Once the service is ready, run the following. After a VM restart, [correct its clock](#correct-the-vms-clock), then use the same commands to reconnect and fetch the cluster's new CA. Use the same `machine` and `config_dir` values in a new shell.
 
 ```sh
 ssh -F "$config_dir/ssh-config" -O check kubemu-podman ||
