@@ -23,15 +23,19 @@
     "status": {}
   },
   "apps/v1/ControllerRevision": {
+    "data": null,
     "metadata": {},
     "revision": 0
   },
   "apps/v1/DaemonSet": {
     "metadata": {},
     "spec": {
+      "selector": null,
       "template": {
         "metadata": {},
-        "spec": {}
+        "spec": {
+          "containers": null
+        }
       },
       "updateStrategy": {}
     },
@@ -45,10 +49,13 @@
   "apps/v1/Deployment": {
     "metadata": {},
     "spec": {
+      "selector": null,
       "strategy": {},
       "template": {
         "metadata": {},
-        "spec": {}
+        "spec": {
+          "containers": null
+        }
       }
     },
     "status": {}
@@ -56,9 +63,12 @@
   "apps/v1/ReplicaSet": {
     "metadata": {},
     "spec": {
+      "selector": null,
       "template": {
         "metadata": {},
-        "spec": {}
+        "spec": {
+          "containers": null
+        }
       }
     },
     "status": {
@@ -68,10 +78,13 @@
   "apps/v1/StatefulSet": {
     "metadata": {},
     "spec": {
+      "selector": null,
       "serviceName": "",
       "template": {
         "metadata": {},
-        "spec": {}
+        "spec": {
+          "containers": null
+        }
       },
       "updateStrategy": {}
     },
@@ -111,7 +124,9 @@
     "metadata": {},
     "spec": {},
     "status": {
-      "incomplete": false
+      "incomplete": false,
+      "nonResourceRules": null,
+      "resourceRules": null
     }
   },
   "authorization.k8s.io/v1/SubjectAccessReview": {
@@ -131,6 +146,7 @@
       }
     },
     "status": {
+      "currentMetrics": null,
       "desiredReplicas": 0
     }
   },
@@ -142,7 +158,9 @@
         "spec": {
           "template": {
             "metadata": {},
-            "spec": {}
+            "spec": {
+              "containers": null
+            }
           }
         }
       },
@@ -155,7 +173,9 @@
     "spec": {
       "template": {
         "metadata": {},
-        "spec": {}
+        "spec": {
+          "containers": null
+        }
       }
     },
     "status": {}
@@ -166,7 +186,9 @@
   },
   "discovery.k8s.io/v1/EndpointSlice": {
     "addressType": "",
-    "metadata": {}
+    "endpoints": null,
+    "metadata": {},
+    "ports": null
   },
   "networking.k8s.io/v1/Ingress": {
     "metadata": {},
@@ -196,7 +218,8 @@
     }
   },
   "rbac.authorization.k8s.io/v1/ClusterRole": {
-    "metadata": {}
+    "metadata": {},
+    "rules": null
   },
   "rbac.authorization.k8s.io/v1/ClusterRoleBinding": {
     "metadata": {},
@@ -207,7 +230,8 @@
     }
   },
   "rbac.authorization.k8s.io/v1/Role": {
-    "metadata": {}
+    "metadata": {},
+    "rules": null
   },
   "rbac.authorization.k8s.io/v1/RoleBinding": {
     "metadata": {},
@@ -228,7 +252,10 @@
     "metadata": {}
   },
   "v1/Event": {
+    "eventTime": null,
+    "firstTimestamp": null,
     "involvedObject": {},
+    "lastTimestamp": null,
     "metadata": {},
     "reportingComponent": "",
     "reportingInstance": "",
@@ -276,7 +303,9 @@
   },
   "v1/Pod": {
     "metadata": {},
-    "spec": {},
+    "spec": {
+      "containers": null
+    },
     "status": {}
   },
   "v1/Secret": {

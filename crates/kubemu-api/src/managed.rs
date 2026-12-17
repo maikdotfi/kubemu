@@ -354,11 +354,13 @@ pub fn custom_reset_fields(has_status: bool, sub: Option<&str>) -> Option<Set> {
 /// The empty object a create starts from and before-first-apply diffs
 /// against: Go's zero value of the kind, as the scheme's `New` makes it.
 /// Its non-pointer structs exist, such as a Deployment's `spec.template`
-/// with its `metadata` and `spec`, so nobody owns them as added; nil
-/// fields are left out. They come from `zero-objects.json`, generated
-/// from the protobuf wire table (test `zero_objects_match_the_wire_table`)
-/// so that startup does not parse the whole table. Kinds without a Go
-/// type get `spec` and `status`.
+/// with its `metadata` and `spec`, so nobody owns them as added. Nil
+/// fields without `omitempty`, such as a Pod's `spec.containers`, are
+/// `null`, so a live `null` there is unchanged rather than added. They
+/// come from `zero-objects.json`, generated from the protobuf wire table
+/// (test `zero_objects_match_the_wire_table`) so that startup does not
+/// parse the whole table. Kinds without a Go type get `spec` and
+/// `status`.
 pub fn zero_object(ty: &SchemaType, api_version: &str, kind: &str) -> Value {
     use kubemu_ssa::Type;
     static ZEROS: std::sync::OnceLock<BTreeMap<String, Value>> = std::sync::OnceLock::new();
@@ -1015,14 +1017,8 @@ mod tests {
     use super::*;
 
     /// Go's zero value of every served kind, decoded from an empty
-    /// protobuf message with nils dropped: what `zero-objects.json` holds.
+    /// protobuf message: what `zero-objects.json` holds.
     fn from_wire_table() -> BTreeMap<String, Value> {
-        fn drop_nulls(v: &mut Value) {
-            if let Value::Object(m) = v {
-                m.retain(|_, c| !c.is_null());
-                m.values_mut().for_each(drop_nulls);
-            }
-        }
         let mut out = BTreeMap::new();
         for r in kubemu_api_types::RESOURCES {
             let av = if r.group.is_empty() {
@@ -1033,7 +1029,6 @@ mod tests {
             let Ok(mut z) = kubemu_proto::decode(b"k8s\0", &av, r.kind) else {
                 continue;
             };
-            drop_nulls(&mut z);
             if let Value::Object(m) = &mut z {
                 m.remove("apiVersion");
                 m.remove("kind");
@@ -1041,6 +1036,38 @@ mod tests {
             out.insert(format!("{av}/{}", r.kind), z);
         }
         out
+    }
+
+    /// Go's zero Pod has `spec.containers: null`, so a live null there is
+    /// no change: an apply with no managed fields makes no
+    /// before-first-apply entry (oracle fuzz seed ssa 20803177734, #67).
+    #[test]
+    fn before_first_apply_skips_a_null_that_go_zero_has() {
+        let live = json!({
+            "apiVersion": "v1", "kind": "Pod",
+            "metadata": {"name": "obj", "namespace": "default"},
+            "spec": {"containers": null},
+        });
+        let apply = json!({
+            "apiVersion": "v1", "kind": "Pod",
+            "metadata": {"name": "obj", "namespace": "default"},
+            "spec": {"containers": [{"name": "app", "image": "nginx:1"}]},
+        });
+        let steps = [Step {
+            apply: true,
+            manager: "kcm".into(),
+            force: true,
+            object: apply,
+        }];
+        let out = field_manager_steps("v1", "Pod", None, live, &steps).expect("runs");
+        let obj = out[0].as_ref().expect("applies");
+        let managers: Vec<&str> = obj["metadata"]["managedFields"]
+            .as_array()
+            .expect("managed fields")
+            .iter()
+            .map(|e| e["manager"].as_str().expect("manager"))
+            .collect();
+        assert_eq!(managers, ["kcm"]);
     }
 
     #[test]
