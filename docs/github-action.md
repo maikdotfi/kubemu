@@ -23,13 +23,13 @@ jobs:
           junit: junit.xml
 ```
 
-The action first ships in a release after 0.1.0; until then, use it from `@main`. It downloads the latest kubemu release unless `version` names one. Run the stop action with `if: always()`, so a failed test still gets its report and the cluster stops cleanly. `kubectl` and `helm` are preinstalled on GitHub's Ubuntu runners.
+The action ships in releases from 0.2.0: pin it to a tag, such as `@v0.2.0`, or follow `@main`. It downloads the latest kubemu release unless `version` names one. Run the stop action with `if: always()`, so a failed test still gets its report and the cluster stops cleanly. `kubectl` and `helm` are preinstalled on GitHub's Ubuntu runners.
 
 ## Inputs
 
 | Input | Default | What it does |
 |---|---|---|
-| `version` | `latest` | The kubemu release to download, such as `v0.1.0` |
+| `version` | `latest` | The kubemu release to download, such as `v0.2.0` |
 | `kubemu` | | A kubemu binary to use instead, such as one your job built |
 | `cluster` | `kubemu` | The cluster's name |
 | `port` | `6443` | The API server's port on 127.0.0.1 |

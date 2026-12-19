@@ -7,7 +7,7 @@ From nothing to `curl`ing your app through an Ingress. Linux only; running real 
 Download a release binary for Linux amd64 or arm64 from [GitHub releases](https://github.com/maikdotfi/kubemu/releases); it runs on glibc 2.28 and later:
 
 ```sh
-v=v0.1.0 arch=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
+v=v0.2.0 arch=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
 curl -fsSLO https://github.com/maikdotfi/kubemu/releases/download/$v/kubemu-$v-linux-$arch.tar.gz
 tar -xzf kubemu-$v-linux-$arch.tar.gz
 sudo install kubemu-$v-linux-$arch/kubemu /usr/local/bin/

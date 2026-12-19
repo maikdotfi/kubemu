@@ -30,7 +30,7 @@ Scenario: The site survives a flaky ingress
 - **Linux only.** On a Mac, run it in a Linux VM ([guide](docs/macos-podman.md)).
 - **Real containers need root.** Without root, pods are only simulated: they report `Running`, but nothing runs.
 - **Not for production, and not all of Kubernetes.** One node per cluster; resource requests and limits are stored but not enforced; Services carry TCP only; `exec` and `attach` have no TTY. [`COMPAT.md`](COMPAT.md) lists every resource and feature, and the [`known-gap` issues](https://github.com/maikdotfi/kubemu/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-gap) what is missing.
-- **Alpha.** The current release is 0.1.0, and the CLI and fault schedule format can still change.
+- **Alpha.** The current release is 0.2.0, and the CLI and fault schedule format can still change.
 
 ## Get started
 
