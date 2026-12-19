@@ -4,6 +4,7 @@
 use std::fmt;
 
 use crate::digest::Digest;
+use crate::hosts;
 
 /// A normalized image reference: `nginx` is `docker.io/library/nginx:latest`.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -99,15 +100,14 @@ impl Reference {
     }
 
     /// Base URL of the registry API. Docker Hub's API lives on
-    /// `registry-1.docker.io`; loopback registries speak plain HTTP, as
-    /// Docker treats them as insecure by default.
-    pub fn api_base(&self) -> String {
+    /// `registry-1.docker.io`; loopback registries and those `insecure`
+    /// matches speak plain HTTP ([`hosts::plain_http`]).
+    pub fn api_base(&self, insecure: &[hosts::Insecure]) -> String {
         let host = match self.registry.as_str() {
             "docker.io" => "registry-1.docker.io",
             r => r,
         };
-        let bare = host.rsplit_once(':').map_or(host, |(h, _)| h);
-        let scheme = if bare == "localhost" || bare.starts_with("127.") {
+        let scheme = if hosts::plain_http(host, insecure) {
             "http"
         } else {
             "https"
@@ -283,11 +283,15 @@ mod tests {
 
     #[test]
     fn api_base() {
-        let base = |s| Reference::parse(s).unwrap().api_base();
+        let base = |s| Reference::parse(s).unwrap().api_base(&[]);
         assert_eq!(base("nginx"), "https://registry-1.docker.io");
         assert_eq!(base("ghcr.io/a/b"), "https://ghcr.io");
         assert_eq!(base("localhost:5000/a"), "http://localhost:5000");
         assert_eq!(base("127.0.0.1:5000/a"), "http://127.0.0.1:5000");
         assert_eq!(base("myhost:5000/a"), "https://myhost:5000");
+        let insecure = ["10.128.0.0/16".parse().unwrap()];
+        let base = |s| Reference::parse(s).unwrap().api_base(&insecure);
+        assert_eq!(base("10.128.0.10:5000/a"), "http://10.128.0.10:5000");
+        assert_eq!(base("10.64.0.10:5000/a"), "https://10.64.0.10:5000");
     }
 }

@@ -47,6 +47,9 @@ pub struct Host {
     pub api: Arc<Shared>,
     /// Whether NetworkPolicies are enforced (`--network-policy`, ADR 0037).
     pub network_policy: bool,
+    /// Registries every cluster pulls over plain HTTP, forks too
+    /// (`--insecure-registry`, ADR 0043).
+    pub insecure_registries: Vec<kubemu_image::hosts::Insecure>,
     state: Mutex<State>,
     /// Each cluster's open `faults.jsonl`.
     fault_logs: Arc<Mutex<BTreeMap<String, FaultLog>>>,
@@ -174,6 +177,7 @@ impl Host {
         seed: u64,
         api: Arc<Shared>,
         network_policy: bool,
+        insecure_registries: Vec<kubemu_image::hosts::Insecure>,
     ) -> Arc<Self> {
         let fault_logs: Arc<Mutex<BTreeMap<String, FaultLog>>> = Arc::default();
         let (logs, dir) = (Arc::clone(&fault_logs), state_dir.clone());
@@ -214,6 +218,7 @@ impl Host {
             seed,
             api,
             network_policy,
+            insecure_registries,
             state: Mutex::default(),
             fault_logs,
         });
@@ -376,6 +381,7 @@ impl Host {
             volume_root: self.volume_dir.join(name),
             index,
             fork,
+            insecure_registries: self.insecure_registries.clone(),
         }
     }
 

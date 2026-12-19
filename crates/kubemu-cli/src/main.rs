@@ -56,7 +56,7 @@ fn usage() {
     );
 }
 
-const UP_USAGE: &str = "usage: kubemu up [--cluster NAME] [--host HOST] [--port PORT] [--kubeconfig FILE] [--seed N] [--watch-log EVENTS] [--pod-cidr CIDR] [--service-cidr CIDR] [--executor sim|real] [--state-dir DIR] [--volume-dir DIR] [--ingress-port PORT] [--authorization rbac|allow-all] [--network-policy on|off] [--pull REF]...\n  --executor real runs pods as real containers (needs root, ADR 0004); sim only models them (no containers run). The default is real as root, else sim. State, images and logs live under --state-dir (default /var/lib/kubemu, not on overlayfs); the cluster's objects are in memory only, so a restart starts an empty cluster.\n  CIDRs default to 10.64.0.0/16 (pods) and 10.128.0.0/16 (Services), whatever else runs on the host: with --executor real each cluster has a network namespace of its own (ADR 0032), so pod and Service IPs are reached from pods, kubectl port-forward and exec, or `nsenter --net=/run/kubemu/netns/<pid>-<cluster>`, not from the host.\n  PersistentVolumes are provisioned as directories under DIR/<cluster> (default: <state-dir>/volumes with --executor real, else a fresh directory under the temp dir).\n  --ingress-port serves the built-in Ingress controller (IngressClass kubemu, the default) on HOST:PORT, HTTP and HTTPS on the one port; 0 picks a free port. Without it Ingresses are not served.\n  --authorization rbac (the default) enforces RBAC on every request that carries a ServiceAccount token, as kind; requests without credentials and the kubeconfig's token are cluster-admin. allow-all turns it off (ADR 0036).\n  --network-policy on (the default) enforces NetworkPolicies on connections through Services and on cluster DNS queries, as kind; pod-to-pod connections by IP are not enforced yet. off turns it off (ADR 0037).\n  --pull REF (repeatable, --executor real) starts pulling REF into the image store as the cluster starts, before any pod asks for it, as `kubemu image pull` does ahead of time; a pod that needs REF before its pull ends downloads it too. Pull policies are unchanged: Always still asks the registry.";
+const UP_USAGE: &str = "usage: kubemu up [--cluster NAME] [--host HOST] [--port PORT] [--kubeconfig FILE] [--seed N] [--watch-log EVENTS] [--pod-cidr CIDR] [--service-cidr CIDR] [--executor sim|real] [--state-dir DIR] [--volume-dir DIR] [--ingress-port PORT] [--authorization rbac|allow-all] [--network-policy on|off] [--pull REF]... [--insecure-registry HOST[:PORT]|CIDR]...\n  --executor real runs pods as real containers (needs root, ADR 0004); sim only models them (no containers run). The default is real as root, else sim. State, images and logs live under --state-dir (default /var/lib/kubemu, not on overlayfs); the cluster's objects are in memory only, so a restart starts an empty cluster.\n  CIDRs default to 10.64.0.0/16 (pods) and 10.128.0.0/16 (Services), whatever else runs on the host: with --executor real each cluster has a network namespace of its own (ADR 0032), so pod and Service IPs are reached from pods, kubectl port-forward and exec, or `nsenter --net=/run/kubemu/netns/<pid>-<cluster>`, not from the host.\n  PersistentVolumes are provisioned as directories under DIR/<cluster> (default: <state-dir>/volumes with --executor real, else a fresh directory under the temp dir).\n  --ingress-port serves the built-in Ingress controller (IngressClass kubemu, the default) on HOST:PORT, HTTP and HTTPS on the one port; 0 picks a free port. Without it Ingresses are not served.\n  --authorization rbac (the default) enforces RBAC on every request that carries a ServiceAccount token, as kind; requests without credentials and the kubeconfig's token are cluster-admin. allow-all turns it off (ADR 0036).\n  --network-policy on (the default) enforces NetworkPolicies on connections through Services and on cluster DNS queries, as kind; pod-to-pod connections by IP are not enforced yet. off turns it off (ADR 0037).\n  --pull REF (repeatable, --executor real) starts pulling REF into the image store as the cluster starts, before any pod asks for it, as `kubemu image pull` does ahead of time; a pod that needs REF before its pull ends downloads it too. Pull policies are unchanged: Always still asks the registry.\n  --insecure-registry HOST[:PORT] or CIDR (repeatable, --executor real) pulls from matching registries over plain HTTP, as containerd's hosts.toml does on kind; a CIDR matches registries named by an IP in it, on any port. localhost and 127.* are plain HTTP without it. Pulls of images at a pod or Service IP, such as a registry Service's clusterIP, connect from the cluster's network namespace, as a node does through kube-proxy (ADR 0043): with --insecure-registry 10.128.0.0/16, a registry:2 Service with clusterIP 10.128.0.50 serves image 10.128.0.50:5000/app:1 to pods and to builds in the cluster under the one name.";
 const KUBECONFIG_USAGE: &str = "usage: kubemu kubeconfig [--cluster NAME] [--host HOST] [--port PORT]\n  Prints an https kubeconfig for the cluster `kubemu up` serves on HOST:PORT, with its CA, which it reads from the running server (each start makes a new CA).";
 const IMAGE_USAGE: &str = "usage: kubemu image load [--state-dir DIR] [--name REF] <PATH | ->...\n       kubemu image pull [--state-dir DIR] REF...\n  Both put images into the host's image store (DIR/images, default /var/lib/kubemu), so pods with imagePullPolicy IfNotPresent or Never find them in every cluster on the host; no restart needed. Both need root, as `kubemu up` with real containers does (ADR 0004, 0024).\n  pull downloads images from their registries ahead of time, anonymously (pods' imagePullSecrets are not available here), so a CI job can pull while it builds; `kubemu up --pull REF` pulls when the cluster starts instead. It always asks the registry for the tag's current image, as `docker pull` does, and skips layers the store already has.\n  load reads images without a registry. PATH is an OCI image layout directory (docker buildx --output type=oci, skopeo copy oci:, podman save --format oci-dir) or a docker save archive, as a directory or a tar (gzip too); - reads the tar from stdin:\n    docker save myapp:dev | sudo kubemu image load -\n  Images keep the names the archive gives them (docker save's tags; io.containerd.image.name or a full org.opencontainers.image.ref.name in an OCI layout), so myapp:dev is docker.io/library/myapp:dev. --name REF names a one-image archive instead, and is needed when it has no full name (buildx writes a bare tag like latest).\n  A same-tag rebuild loads under a new digest: new containers report the new imageID, so `kubectl rollout restart` picks it up. imagePullPolicy Always still asks the registry, as on kind, also for a loaded or pulled image.";
 
@@ -295,6 +295,8 @@ struct Opts {
     network_policy: bool,
     /// Images to pull as the cluster starts (`--pull`, issue #64).
     pull: Vec<String>,
+    /// Registries pulled over plain HTTP (`--insecure-registry`, ADR 0043).
+    insecure_registries: Vec<kubemu_image::hosts::Insecure>,
 }
 
 fn parse_opts(args: &[String], allow_up: bool) -> Result<Opts, String> {
@@ -314,6 +316,7 @@ fn parse_opts(args: &[String], allow_up: bool) -> Result<Opts, String> {
         authorization: kubemu_api::authz::Mode::Rbac,
         network_policy: true,
         pull: Vec::new(),
+        insecure_registries: Vec::new(),
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -378,6 +381,11 @@ fn parse_opts(args: &[String], allow_up: bool) -> Result<Opts, String> {
                 kubemu_image::Reference::parse(&r).map_err(|e| format!("--pull {r:?}: {e}"))?;
                 o.pull.push(r);
             }
+            "--insecure-registry" if allow_up => {
+                let v = val()?;
+                o.insecure_registries
+                    .push(v.parse().map_err(|e| format!("--insecure-registry: {e}"))?);
+            }
             other => return Err(format!("unknown argument {other:?}")),
         }
     }
@@ -432,6 +440,7 @@ fn up(o: Opts) -> ExitCode {
         volume_root: volume_dir.join(&o.cluster),
         index: 0,
         fork: false,
+        insecure_registries: o.insecure_registries.clone(),
     };
     let zygote = if real {
         if let Err(e) = kubemu_runtime::check_host(&first_cfg) {
@@ -501,6 +510,7 @@ fn up(o: Opts) -> ExitCode {
         seed,
         shared,
         o.network_policy,
+        o.insecure_registries.clone(),
     );
     let control: Arc<dyn kubemu_apiserver::Control> = Arc::new(host::HostControl(host.clone()));
     if let Err(e) = host.start(host::Start {

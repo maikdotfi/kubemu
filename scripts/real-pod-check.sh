@@ -28,7 +28,9 @@
 # in the cluster's netns with upstream's DNS policy (ADR 0042), startup removes a
 # dead kubemu's links but not a running one's; a pod pulling from a local
 # registry that needs Basic auth waits in ImagePullBackOff while its
-# imagePullSecret is missing and runs once it exists; an image piped into
+# imagePullSecret is missing and runs once it exists; a pod pulls an image
+# from a registry Service by its clusterIP over plain HTTP
+# (--insecure-registry, ADR 0043); an image piped into
 # `kubemu image load -` runs with imagePullPolicy Never (ADR 0024); a kubemu killed with
 # SIGKILL together with its zygote leaves a running container, pod dirs,
 # mounts and its cgroup, which the next start in its state dir removes
@@ -67,7 +69,7 @@ stale=4194301
 while kill -0 $stale 2>/dev/null; do stale=$((stale - 1)); done
 ip link add "kmu$stale" type dummy
 "$KUBEMU" up --executor real --state-dir "$state" --port 0 --cluster real \
-  --ingress-port 0 --kubeconfig "$KUBECONFIG" 2>"$log" &
+  --ingress-port 0 --kubeconfig "$KUBECONFIG" --insecure-registry 10.128.0.0/16 2>"$log" &
 pid=$!
 # This run's zygote, by PID: other kubemus on the host (a concurrent
 # reference-app check) have zygotes of their own.
@@ -805,6 +807,52 @@ wait_for 60 "private Running with its pull secret" is private '{.status.phase}' 
 k delete pod private --grace-period=1 --wait=true --timeout=30s >/dev/null
 kill $rpid; rpid=
 
+compat_scenario real-in-cluster-registry
+# A registry inside the cluster (ADR 0043, issue #69): busybox httpd serves
+# busybox's manifest and blobs from a hostPath behind a Service with a
+# pinned clusterIP. A pod reads it at that address, as a build pushing to
+# it would, and a pod's image at the same address is pulled from the
+# cluster's network namespace, over plain HTTP (--insecure-registry
+# 10.128.0.0/16 above).
+www="$work/www"
+mkdir -p "$www/v2/app/manifests" "$www/v2/app/blobs"
+mblob="$state/images/blobs/sha256/${digest#sha256:}"
+cp "$mblob" "$www/v2/app/manifests/1"
+for d in "$digest" $(grep -o 'sha256:[0-9a-f]\{64\}' "$mblob"); do
+  cp "$state/images/blobs/sha256/${d#sha256:}" "$www/v2/app/blobs/$d"
+done
+k apply -f - <<YAML >/dev/null
+apiVersion: v1
+kind: Pod
+metadata: {name: registry, labels: {app: registry}}
+spec:
+  containers:
+  - name: httpd
+    image: $IMAGE
+    imagePullPolicy: IfNotPresent
+    command: [httpd, -f, -p, "80", -h, /www]
+    volumeMounts: [{name: www, mountPath: /www}]
+  volumes: [{name: www, hostPath: {path: $www}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: registry}
+spec:
+  clusterIP: 10.128.0.50
+  selector: {app: registry}
+  ports: [{port: 5000, targetPort: 80}]
+YAML
+wait_for 60 "the registry pod Running" is registry '{.status.phase}' Running
+k run reads --image=$IMAGE --image-pull-policy=IfNotPresent --restart=Never -- \
+  wget -qO /dev/null http://10.128.0.50:5000/v2/app/manifests/1 >/dev/null
+k run pulled --image=10.128.0.50:5000/app:1 --image-pull-policy=Always --restart=Never -- \
+  sh -c 'echo pulled' >/dev/null
+wait_for 60 "a pod reading the registry at its clusterIP" is reads '{.status.phase}' Succeeded
+wait_for 60 "the image at the registry's clusterIP pulled and run" is pulled '{.status.phase}' Succeeded
+expect "$(jp pulled '{.status.containerStatuses[0].imageID}')" "10.128.0.50:5000/app@$digest" "in-cluster imageID"
+k delete pod registry reads pulled --grace-period=1 --wait=true --timeout=30s >/dev/null
+k delete svc registry >/dev/null
+
 compat_scenario real-image-load
 # `kubemu image load -` (ADR 0024): busybox's stored manifest as an OCI
 # layout piped in as a tar under a name no registry has; a pod with
@@ -917,4 +965,4 @@ no_links() { ! ip -o link show | grep -q "kmu${pid}[: uv@]" && [ ! -e "$netns" ]
 wait_for 10 "links kmu$pid* and $netns removed after shutdown" no_links
 zygote_gone() { [ ! -d "/proc/$zpid" ]; }
 wait_for 10 "the zygote to exit after shutdown" zygote_gone
-echo "real pod check passed: run to completion, exit codes, logs, kubectl logs/exec/attach/port-forward, probes, emptyDir, ephemeral volumes, config env and volumes with updates, tokens, SIGKILL after grace, pod IPs, Service by DNS and cluster IP, NodePort, hostNetwork pods on the node IP, ingress by host, path and TLS, a Gateway with HTTPRoute filters next to it, image pull secrets, image load from stdin, in-cluster client-go over the kubernetes Service, concurrent kubemus, a SIGKILLed kubemu swept, cleanup"
+echo "real pod check passed: run to completion, exit codes, logs, kubectl logs/exec/attach/port-forward, probes, emptyDir, ephemeral volumes, config env and volumes with updates, tokens, SIGKILL after grace, pod IPs, Service by DNS and cluster IP, NodePort, hostNetwork pods on the node IP, ingress by host, path and TLS, a Gateway with HTTPRoute filters next to it, image pull secrets, an in-cluster registry by clusterIP, image load from stdin, in-cluster client-go over the kubernetes Service, concurrent kubemus, a SIGKILLed kubemu swept, cleanup"

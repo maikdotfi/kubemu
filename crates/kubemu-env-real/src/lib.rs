@@ -680,8 +680,16 @@ pub mod fs {
 /// Callers run it off the async runtime (`spawn_blocking`).
 #[cfg(feature = "http")]
 pub mod http {
-    use std::io::{self, Read};
+    use std::io::{self, Read, Write};
+    use std::net::{IpAddr, SocketAddr, TcpStream};
+    use std::sync::Arc;
     use std::time::Duration;
+
+    use ureq::unversioned::resolver::DefaultResolver;
+    use ureq::unversioned::transport::{
+        Buffers, ConnectProxyConnector, ConnectionDetails, Connector, LazyBuffers, NextTimeout,
+        RustlsConnector, TcpConnector, Transport,
+    };
 
     /// A response with its status, headers (names lowercased, in order) and
     /// a streaming body.
@@ -700,24 +708,56 @@ pub mod http {
         }
     }
 
+    /// Connections made somewhere other than the host's network namespace
+    /// (ADR 0043): to the IPs `through` accepts, with `dialer`.
+    pub struct Route {
+        pub dialer: Arc<dyn crate::net::Dialer>,
+        pub through: Box<dyn Fn(IpAddr) -> bool + Send + Sync>,
+    }
+
+    impl std::fmt::Debug for Route {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_struct("Route")
+                .field("dialer", &self.dialer)
+                .finish_non_exhaustive()
+        }
+    }
+
     #[derive(Debug)]
     pub struct Client(ureq::Agent);
+
+    const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
     impl Client {
         /// Follows up to 10 redirects, forwarding `Authorization` only to the
         /// same host (registries redirect blobs to object storage); honours
         /// the `*_PROXY` environment variables. Non-2xx statuses are returned
-        /// as responses, not errors.
-        pub fn new(user_agent: &str) -> Self {
+        /// as responses, not errors. URLs whose host is a literal IP that
+        /// `route` takes are dialed through it, bypassing any proxy.
+        pub fn new(user_agent: &str, route: Option<Route>) -> Self {
             let config = ureq::Agent::config_builder()
                 .http_status_as_error(false)
                 .max_redirects(10)
                 .redirect_auth_headers(ureq::config::RedirectAuthHeaders::SameHost)
                 .user_agent(user_agent)
-                .timeout_connect(Some(Duration::from_secs(30)))
+                .timeout_connect(Some(CONNECT_TIMEOUT))
                 .timeout_recv_response(Some(Duration::from_secs(60)))
                 .build();
-            Self(config.into())
+            let Some(route) = route else {
+                return Self(config.into());
+            };
+            // ureq's default chain, with the routed connection first: a
+            // connector that gets a transport passes it on unchanged.
+            let connector =
+                ().chain(Routed(route))
+                    .chain(ConnectProxyConnector::default())
+                    .chain(TcpConnector::default())
+                    .chain(RustlsConnector::default());
+            Self(ureq::Agent::with_parts(
+                config,
+                connector,
+                DefaultResolver::default(),
+            ))
         }
 
         pub fn get(&self, url: &str, headers: &[(&str, &str)]) -> io::Result<Response> {
@@ -740,6 +780,121 @@ pub mod http {
                 headers,
                 body: Box::new(res.into_body().into_reader()),
             })
+        }
+    }
+
+    /// Opens the connection with the route's dialer when the URL's host is
+    /// a literal IP it takes; otherwise leaves it to the rest of the chain.
+    #[derive(Debug)]
+    struct Routed(Route);
+
+    impl Connector<()> for Routed {
+        type Out = RoutedTransport;
+
+        fn connect(
+            &self,
+            details: &ConnectionDetails,
+            _: Option<()>,
+        ) -> Result<Option<RoutedTransport>, ureq::Error> {
+            let uri = details.uri;
+            let Some(ip) = uri
+                .host()
+                .and_then(|h| h.trim_start_matches('[').trim_end_matches(']').parse().ok())
+            else {
+                return Ok(None);
+            };
+            if !(self.0.through)(ip) {
+                return Ok(None);
+            }
+            let port = uri
+                .port_u16()
+                .unwrap_or(if details.needs_tls() { 443 } else { 80 });
+            let timeout = details
+                .timeout
+                .not_zero()
+                .map_or(CONNECT_TIMEOUT, |t| (*t).min(CONNECT_TIMEOUT));
+            let stream = self
+                .0
+                .dialer
+                .connect_tcp_timeout(SocketAddr::new(ip, port), timeout)?;
+            // Dialers hand out non-blocking streams; ureq's I/O blocks with
+            // socket timeouts.
+            stream.set_nonblocking(false)?;
+            stream.set_nodelay(true)?;
+            let config = details.config;
+            Ok(Some(RoutedTransport {
+                stream,
+                buffers: LazyBuffers::new(config.input_buffer_size(), config.output_buffer_size()),
+            }))
+        }
+    }
+
+    /// A blocking TCP stream as a ureq transport: what ureq's own TCP
+    /// transport does, which it does not export.
+    struct RoutedTransport {
+        stream: TcpStream,
+        buffers: LazyBuffers,
+    }
+
+    impl std::fmt::Debug for RoutedTransport {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_struct("RoutedTransport")
+                .field("stream", &self.stream)
+                .finish_non_exhaustive()
+        }
+    }
+
+    fn io_error(e: io::Error, timeout: NextTimeout) -> ureq::Error {
+        match e.kind() {
+            io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => {
+                ureq::Error::Timeout(timeout.reason)
+            }
+            _ => e.into(),
+        }
+    }
+
+    impl Transport for RoutedTransport {
+        fn buffers(&mut self) -> &mut dyn Buffers {
+            &mut self.buffers
+        }
+
+        fn transmit_output(
+            &mut self,
+            amount: usize,
+            timeout: NextTimeout,
+        ) -> Result<(), ureq::Error> {
+            let timeout = timeout.for_write();
+            self.stream
+                .set_write_timeout(timeout.not_zero().map(|t| *t))?;
+            (&self.stream)
+                .write_all(&self.buffers.output()[..amount])
+                .map_err(|e| io_error(e, timeout))
+        }
+
+        fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, ureq::Error> {
+            let timeout = timeout.for_read();
+            self.stream
+                .set_read_timeout(timeout.not_zero().map(|t| *t))?;
+            let n = loop {
+                match (&self.stream).read(self.buffers.input_append_buf()) {
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    r => break r.map_err(|e| io_error(e, timeout))?,
+                }
+            };
+            self.buffers.input_appended(n);
+            Ok(n > 0)
+        }
+
+        /// Open while a non-blocking peek finds neither EOF nor stray data.
+        fn is_open(&mut self) -> bool {
+            if self.stream.set_nonblocking(true).is_err() {
+                return false;
+            }
+            let open = matches!(
+                self.stream.peek(&mut [0u8; 1]),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock
+            );
+            self.stream.set_nonblocking(false).is_ok() && open
         }
     }
 }

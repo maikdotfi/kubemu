@@ -45,3 +45,4 @@ The decisions in PLAN.md §14 are written here first. Copy `0000-template.md`, t
 | [0040](0040-gateway-api.md) | Gateway API: the upstream CRDs install (admission policies stored, CEL IP library), a built-in HTTPRoute implementation on the ingress port | Accepted |
 | [0041](0041-shared-process-namespace.md) | `shareProcessNamespace` stays unsupported, said with an Event | Accepted |
 | [0042](0042-host-network-pods.md) | `hostNetwork` pods join their cluster's network namespace, as kind's join the node container's (amends 0017, 0032) | Accepted |
+| [0043](0043-pulls-from-in-cluster-registries.md) | Pulls from in-cluster registries: pod and Service IPs dialed from the cluster's network namespace, plain HTTP by `--insecure-registry` (amends 0005, 0032) | Accepted |

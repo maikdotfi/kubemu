@@ -7,8 +7,9 @@
 //! overlay directories and says what to mount. Mounting is the executor's
 //! job (`kubemu-runtime`).
 //!
-//! Reference parsing, manifests, platform selection and auth parsing
-//! ([`reference`], [`manifest`], [`auth`], [`digest`]) are deterministic
+//! Reference parsing, manifests, platform selection, auth parsing and
+//! registry hosts ([`reference`], [`manifest`], [`auth`], [`digest`],
+//! [`hosts`]) are deterministic
 //! and do no I/O, so they can move to a core crate when the kubelet needs
 //! them. Downloads ([`source`]), extraction ([`layer`]) and the store
 //! ([`store`]) and loading archives without a registry ([`archive`], ADR
@@ -21,6 +22,7 @@ use std::path::{Path, PathBuf};
 pub mod archive;
 pub mod auth;
 pub mod digest;
+pub mod hosts;
 pub mod layer;
 pub mod manifest;
 pub mod reference;

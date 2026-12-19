@@ -79,6 +79,8 @@ pub struct Config {
     /// A fork's volume root holds overlays on its snapshot's copies (ADR
     /// 0033), removed with the cluster.
     pub fork: bool,
+    /// Registries pulled over plain HTTP (`--insecure-registry`, ADR 0043).
+    pub insecure_registries: Vec<kubemu_image::hosts::Insecure>,
 }
 
 impl Config {
@@ -1036,7 +1038,16 @@ impl RealExecutor {
             kubemu_image::Mode::Rootful,
             kubemu_image::Platform::host(),
             env.clone(),
-            Box::new(kubemu_image::Registry::new()),
+            // Pulls reach registries at pod and Service IPs as a node
+            // with kube-proxy does (ADR 0043).
+            Box::new(kubemu_image::Registry::in_cluster(
+                net.ns.clone(),
+                [net.cluster.pod_cidr, net.cluster.service_cidr]
+                    .iter()
+                    .map(|c| kubemu_image::hosts::Cidr::new(c.network(), c.prefix()))
+                    .collect(),
+                cfg.insecure_registries.clone(),
+            )),
         )
         .map_err(io::Error::other)?;
         let (_, sock) = zygote.spawn(&cluster_close(&cfg))?.into_socket()?;

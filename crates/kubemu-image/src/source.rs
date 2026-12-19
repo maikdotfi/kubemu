@@ -4,13 +4,15 @@
 use std::collections::BTreeMap;
 use std::io::{self, Read};
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
+use kubemu_env_real::net::Dialer;
 use kubemu_env_real::{fs, http};
 use serde_json::Value;
 
 use crate::auth::{self, Challenge, Credentials};
 use crate::digest::Digest;
+use crate::hosts::{self, Cidr, Insecure};
 use crate::manifest::{self, MAX_MANIFEST_BYTES};
 use crate::reference::Reference;
 
@@ -151,14 +153,40 @@ impl Source for OciLayout {
 #[derive(Debug)]
 pub struct Registry {
     client: http::Client,
+    /// Registries that speak plain HTTP besides loopback ones.
+    insecure: Vec<Insecure>,
     /// `Authorization` header per `registry/repository` and user.
     tokens: Mutex<BTreeMap<(String, String), String>>,
 }
 
+const USER_AGENT: &str = concat!("kubemu/", env!("CARGO_PKG_VERSION"));
+
 impl Registry {
+    /// Dials every registry from the host.
     pub fn new() -> Self {
         Self {
-            client: http::Client::new(concat!("kubemu/", env!("CARGO_PKG_VERSION"))),
+            client: http::Client::new(USER_AGENT, None),
+            insecure: Vec::new(),
+            tokens: Mutex::default(),
+        }
+    }
+
+    /// A cluster's client (ADR 0043): registries at literal IPs in the
+    /// cluster's networks (`cluster`, its pod and Service CIDRs) are dialed
+    /// with `dialer`, from the cluster's network namespace, and those
+    /// `insecure` matches speak plain HTTP.
+    pub fn in_cluster(
+        dialer: Arc<dyn Dialer>,
+        cluster: Vec<Cidr>,
+        insecure: Vec<Insecure>,
+    ) -> Self {
+        let route = http::Route {
+            dialer,
+            through: Box::new(move |ip| hosts::in_cluster(ip, &cluster)),
+        };
+        Self {
+            client: http::Client::new(USER_AGENT, Some(route)),
+            insecure,
             tokens: Mutex::default(),
         }
     }
@@ -259,7 +287,7 @@ impl Source for Registry {
     ) -> Result<Fetched, String> {
         let url = format!(
             "{}/v2/{}/manifests/{reference}",
-            image.api_base(),
+            image.api_base(&self.insecure),
             image.repository
         );
         let res = self.get(image, &url, Some(manifest::ACCEPT), creds)?;
@@ -290,7 +318,7 @@ impl Source for Registry {
     ) -> Result<Box<dyn Read + Send>, String> {
         let url = format!(
             "{}/v2/{}/blobs/{digest}",
-            image.api_base(),
+            image.api_base(&self.insecure),
             image.repository
         );
         let res = self.get(image, &url, None, creds)?;

@@ -354,7 +354,7 @@ Upstream's field selectors on other kinds (such as ReplicaSet `status.replicas` 
 | `postStart` and `preStop` hooks          | ✅ Yes     | |
 | Graceful termination                     | ✅ Yes     | |
 | Restart policies and CrashLoopBackOff    | ✅ Yes     | |
-| Image pulls                              | ✅ Yes     | Up to 3 layers at once, each extracted as it downloads; no pull progress. Pre-pull with `kubemu image pull` or `kubemu up --pull` |
+| Image pulls                              | ✅ Yes     | Up to 3 layers at once, each extracted as it downloads; no pull progress. Pre-pull with `kubemu image pull` or `kubemu up --pull`. Registries at a pod or Service IP, such as an in-cluster `registry:2` Service's `clusterIP`, are reached as through kube-proxy; plain HTTP for loopback and `kubemu up --insecure-registry HOST[:PORT]\|CIDR` (ADR 0043) |
 | Image pull secrets                       | 🚧 Partial | No wildcard or path-scoped keys, no credential provider plugins |
 | Resource requests and limits             | ❌ No      | Not enforced; OOM kills are reported as `Error` |
 | Ephemeral containers                     | ❌ No      | |

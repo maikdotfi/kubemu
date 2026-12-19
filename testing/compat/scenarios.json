@@ -395,6 +395,18 @@
       "baseline": {"type": "real-pods", "ref": "kubelet ErrImagePull and ImagePullBackOff"}
     },
     {
+      "id": "real-in-cluster-registry",
+      "title": "A pod pulls its image from a registry Service by clusterIP over plain HTTP (--insecure-registry)",
+      "kinds": ["Pod", "Service"],
+      "verbs": ["create"],
+      "executor": "real",
+      "requires": ["root"],
+      "support": "supported",
+      "test": "scripts/real-pod-check.sh",
+      "run": "mise run real-pods",
+      "baseline": {"type": "real-pods", "ref": "kind local registry with containerd hosts.toml"}
+    },
+    {
       "id": "real-image-load",
       "title": "An image piped into kubemu image load runs with imagePullPolicy Never and reports its imageID",
       "kinds": ["Pod"],
