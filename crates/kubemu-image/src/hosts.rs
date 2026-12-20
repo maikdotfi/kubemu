@@ -109,7 +109,7 @@ pub fn in_cluster(ip: IpAddr, cluster: &[Cidr]) -> bool {
 }
 
 /// The literal IP of `host[:port]`, if it is one.
-fn host_ip(registry: &str) -> Option<IpAddr> {
+pub(crate) fn host_ip(registry: &str) -> Option<IpAddr> {
     if let Some(rest) = registry.strip_prefix('[') {
         return rest.split_once(']')?.0.parse().ok();
     }

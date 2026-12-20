@@ -783,6 +783,17 @@ pub mod http {
         }
     }
 
+    /// Whether `e`, from [`Client::get`] on an `https://` URL, means the
+    /// server answered the TLS handshake with something other than TLS,
+    /// such as a plain HTTP reply (rustls' `InvalidContentType`).
+    pub fn plain_http_reply(e: &io::Error) -> bool {
+        e.get_ref()
+            .and_then(|inner| inner.downcast_ref::<rustls::Error>())
+            == Some(&rustls::Error::InvalidMessage(
+                rustls::InvalidMessage::InvalidContentType,
+            ))
+    }
+
     /// Opens the connection with the route's dialer when the URL's host is
     /// a literal IP it takes; otherwise leaves it to the rest of the chain.
     #[derive(Debug)]
@@ -895,6 +906,39 @@ pub mod http {
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock
             );
             self.stream.set_nonblocking(false).is_ok() && open
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// Serves one connection: reads the request (or ClientHello), then
+        /// writes `reply` and closes.
+        fn serve_once(reply: &'static [u8]) -> SocketAddr {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = l.local_addr().unwrap();
+            std::thread::spawn(move || {
+                let (mut s, _) = l.accept().unwrap();
+                let _ = s.read(&mut [0u8; 4096]);
+                let _ = s.write_all(reply);
+            });
+            addr
+        }
+
+        #[test]
+        fn tells_a_plain_http_reply_to_https_from_other_failures() {
+            let client = Client::new("test", None);
+            // registry:2's answer to a ClientHello.
+            let http = serve_once(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n");
+            let e = client.get(&format!("https://{http}/v2/"), &[]).unwrap_err();
+            assert!(plain_http_reply(&e), "{e}");
+
+            let closed = serve_once(b"");
+            let e = client
+                .get(&format!("https://{closed}/v2/"), &[])
+                .unwrap_err();
+            assert!(!plain_http_reply(&e), "{e}");
         }
     }
 }

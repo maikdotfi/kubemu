@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::io::{self, Read};
+use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -155,6 +156,9 @@ pub struct Registry {
     client: http::Client,
     /// Registries that speak plain HTTP besides loopback ones.
     insecure: Vec<Insecure>,
+    /// Whether `kubemu up --insecure-registry` configures this client, so
+    /// a plain-HTTP hint can suggest it.
+    up: bool,
     /// `Authorization` header per `registry/repository` and user.
     tokens: Mutex<BTreeMap<(String, String), String>>,
 }
@@ -167,6 +171,7 @@ impl Registry {
         Self {
             client: http::Client::new(USER_AGENT, None),
             insecure: Vec::new(),
+            up: false,
             tokens: Mutex::default(),
         }
     }
@@ -187,6 +192,7 @@ impl Registry {
         Self {
             client: http::Client::new(USER_AGENT, Some(route)),
             insecure,
+            up: true,
             tokens: Mutex::default(),
         }
     }
@@ -214,10 +220,14 @@ impl Registry {
             if let Some(a) = accept {
                 headers.push(("Accept", a));
             }
-            let res = self
-                .client
-                .get(url, &headers)
-                .map_err(|e| format!("GET {url}: {e}"))?;
+            let res = self.client.get(url, &headers).map_err(|e| {
+                let hint = if http::plain_http_reply(&e) {
+                    self.plain_http_hint(&image.registry)
+                } else {
+                    String::new()
+                };
+                format!("GET {url}: {e}{hint}")
+            })?;
             if res.status != 401 || attempt == 1 {
                 return Ok(res);
             }
@@ -260,6 +270,25 @@ impl Registry {
             authz = Some(next);
         }
         unreachable!("the second attempt returns")
+    }
+
+    /// Why an HTTPS GET failed when the registry answered in plain HTTP.
+    /// Only a hint: ADR 0043 rules out falling back to HTTP.
+    fn plain_http_hint(&self, registry: &str) -> String {
+        if !self.up {
+            return " (the registry seems to speak plain HTTP; only localhost and 127.* \
+                    registries are pulled over plain HTTP)"
+                .into();
+        }
+        let or_cidr = if matches!(hosts::host_ip(registry), Some(IpAddr::V4(_))) {
+            " or a CIDR covering it"
+        } else {
+            ""
+        };
+        format!(
+            " (the registry seems to speak plain HTTP; start kubemu up with \
+             --insecure-registry {registry}{or_cidr})"
+        )
     }
 
     fn error(url: &str, res: http::Response) -> String {
@@ -326,5 +355,28 @@ impl Source for Registry {
             return Err(Self::error(&url, res));
         }
         Ok(res.body)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only `kubemu up` has `--insecure-registry`; a CIDR matches literal
+    /// IPs only.
+    #[test]
+    fn plain_http_hint_suggests_the_flag_only_where_it_exists() {
+        let up = Registry::in_cluster(Arc::new(kubemu_env_real::net::Host), vec![], vec![]);
+        assert!(
+            up.plain_http_hint("10.128.0.50:5000")
+                .ends_with("--insecure-registry 10.128.0.50:5000 or a CIDR covering it)")
+        );
+        assert!(
+            up.plain_http_hint("myreg:5000")
+                .ends_with("--insecure-registry myreg:5000)")
+        );
+        let hint = Registry::new().plain_http_hint("10.128.0.50:5000");
+        assert!(hint.contains("plain HTTP"), "{hint}");
+        assert!(!hint.contains("--insecure-registry"), "{hint}");
     }
 }
